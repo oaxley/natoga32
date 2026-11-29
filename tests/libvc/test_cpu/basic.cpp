@@ -68,83 +68,60 @@ TEST_CASE("CPU Basics", "[cpu][basic]") {
         REQUIRE(test.cpu.getState() == CPUState::Running);
     }
 
-    SECTION("Check the Memory vs Registers span view") {
+    SECTION("Registers of a thread are written and read through the thread context") {
         int thread_id = 6;
         int reg_num = 14;
         u32 value = 0xBAADF00D;
 
-        // retrieve the base address for Thread 6
-        u32 reg_size = THREADS_REGISTERS * sizeof(u32);
-        u32 base_addr = MMAP_THREADS_REG_BASE + thread_id * reg_size;
-        u32 reg_addr = base_addr + reg_num * sizeof(u32);
-
-        // write a value in memory
-        test.mem.write32(reg_addr, value);
-
-        // check for the register thread
+        test.setReg(reg_num, value, thread_id);
         REQUIRE(test.getReg(reg_num, thread_id) == value);
+        REQUIRE(test.getReg(reg_num, 5) == 0);
     }
 }
 
-// address of the Thread Control Block of a thread
-static u32 tcb(int tid)
-{
-    return MMAP_THREADS_TCB_BASE + tid * MMAP_THREAD_TCB_SIZE;
-}
-
-TEST_CASE("Thread Control Block lives in memory", "[cpu][threads]") {
+TEST_CASE("Thread context lives in the CPU", "[cpu][threads]") {
     InstructionTest test;
 
-    SECTION("reset writes the main thread state and PC in its TCB") {
-        REQUIRE(test.mem.read8(tcb(0)) == static_cast<u8>(ThreadState::Running));
-        REQUIRE(test.mem.read32(tcb(0) + 0x04) == RESET_DEFAULT_ADDR);
-        REQUIRE(test.mem.read8(tcb(3)) == static_cast<u8>(ThreadState::Free));
+    SECTION("reset gives the main thread state and PC") {
+        REQUIRE(test.getCtx(0).getState() == ThreadState::Running);
+        REQUIRE(test.getCtx(0).getPC() == RESET_DEFAULT_ADDR);
+        REQUIRE(test.getCtx(3).getState() == ThreadState::Free);
     }
 
-    SECTION("setPC is stored in the TCB") {
+    SECTION("setPC is kept by the thread") {
         test.getCtx(0).setPC(0x01A0'0010);
-        REQUIRE(test.mem.read32(tcb(0) + 0x04) == 0x01A0'0010);
+        REQUIRE(test.getCtx(0).getPC() == 0x01A0'0010);
     }
 
-    SECTION("sleep / wake / end are stored in the TCB") {
+    SECTION("sleep / wake / end update the thread context") {
         test.getCtx(1).sleep(100, 0x42, 50);
-        REQUIRE(test.mem.read8(tcb(1)) == static_cast<u8>(ThreadState::Sleeping));
-        REQUIRE(test.mem.read32(tcb(1) + 0x08) == 0x42);
-        REQUIRE(test.mem.read32(tcb(1) + 0x10) == 150);
-        REQUIRE(test.mem.read32(tcb(1) + 0x14) == 0);
+        REQUIRE(test.getCtx(1).getState() == ThreadState::Sleeping);
+        REQUIRE(test.getCtx(1).getWaitKey() == 0x42);
+        REQUIRE(test.getCtx(1).getSleepUntil() == 150);
 
         test.getCtx(1).wake();
-        REQUIRE(test.mem.read8(tcb(1)) == static_cast<u8>(ThreadState::Ready));
-        REQUIRE(test.mem.read32(tcb(1) + 0x08) == 0);
-        REQUIRE(test.mem.read32(tcb(1) + 0x10) == 0);
+        REQUIRE(test.getCtx(1).getState() == ThreadState::Ready);
+        REQUIRE(test.getCtx(1).getWaitKey() == 0);
+        REQUIRE(test.getCtx(1).getSleepUntil() == 0);
 
         test.getCtx(1).end();
-        REQUIRE(test.mem.read8(tcb(1)) == static_cast<u8>(ThreadState::Dead));
+        REQUIRE(test.getCtx(1).getState() == ThreadState::Dead);
     }
 
-    SECTION("total cycles are stored in the TCB") {
+    SECTION("total cycles are kept by the thread") {
         test.getCtx(0).incrementCycles();
         test.getCtx(0).incrementCycles();
-        REQUIRE(test.mem.read32(tcb(0) + 0x18) == 2);
         REQUIRE(test.getCtx(0).getTotalCycles() == 2);
     }
 
-    SECTION("memory writes (debugger path) are seen by the thread") {
-        test.mem.write32(tcb(2) + 0x08, 0x99);
-        REQUIRE(test.getCtx(2).getWaitKey() == 0x99);
-        test.mem.write8(tcb(2), static_cast<u8>(ThreadState::Sleeping));
-        REQUIRE(test.getCtx(2).getState() == ThreadState::Sleeping);
-    }
-
-    SECTION("init resets a dirty TCB") {
-        test.mem.write32(tcb(5) + 0x08, 0x1234);
-        test.mem.write32(tcb(5) + 0x10, 77);
-        test.mem.write32(tcb(5) + 0x18, 88);
+    SECTION("init resets a used thread context") {
+        test.getCtx(5).sleep(100, 0x1234, 77);
+        test.getCtx(5).incrementCycles();
         test.getCtx(5).init(test.mem, 5, 0x01A0'0100);
-        REQUIRE(test.mem.read32(tcb(5) + 0x08) == 0);
-        REQUIRE(test.mem.read32(tcb(5) + 0x10) == 0);
-        REQUIRE(test.mem.read32(tcb(5) + 0x18) == 0);
-        REQUIRE(test.mem.read32(tcb(5) + 0x04) == 0x01A0'0100);
+        REQUIRE(test.getCtx(5).getWaitKey() == 0);
+        REQUIRE(test.getCtx(5).getSleepUntil() == 0);
+        REQUIRE(test.getCtx(5).getTotalCycles() == 0);
+        REQUIRE(test.getCtx(5).getPC() == 0x01A0'0100);
         REQUIRE(test.getCtx(5).getState() == ThreadState::Free);
     }
 }

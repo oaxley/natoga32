@@ -56,6 +56,14 @@ public:
         thread_[tid].old_pc = MMAP_CODE;
     }
 
+    u32 readCsr(u16 csr) {
+        return cpu.peekCSR(csr);
+    }
+
+    void writeCsr(u16 csr, u32 value) {
+        cpu.pokeCSR(csr, value);
+    }
+
     u32 getPC(int tid = 0) {
         return getCtx(tid).getPC();
     }

@@ -38,12 +38,12 @@ constexpr u32 ENTRY_2 = MMAP_CODE + 0x200;
 
 static u32 readCsr(InstructionTest& test, u16 id)
 {
-    return test.mem.read32(MMAP_CSR_REGISTERS + id * sizeof(u32));
+    return test.readCsr(id);
 }
 
 static void writeCsr(InstructionTest& test, u16 id, u32 value)
 {
-    test.mem.write32(MMAP_CSR_REGISTERS + id * sizeof(u32), value);
+    test.writeCsr(id, value);
 }
 
 static void breakCanary(InstructionTest& test, int tid)

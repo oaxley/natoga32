@@ -11,13 +11,13 @@ constexpr u32 TRAP_HANDLER = 0x0000'0200;
 
 static u32 csr(InstructionTest& test, u16 id)
 {
-    return test.mem.read32(MMAP_CSR_REGISTERS + id * sizeof(u32));
+    return test.readCsr(id);
 }
 
 // run one load/store on addr (in x1) and return the address of the instruction
 static u32 runAccess(InstructionTest& test, u32 instr, u32 addr, u32 x2 = 0)
 {
-    test.mem.write32(MMAP_CSR_REGISTERS + CSR_MTVEC * sizeof(u32), TRAP_HANDLER);
+    test.writeCsr(CSR_MTVEC, TRAP_HANDLER);
     test.setReg(1, addr);
     test.setReg(2, x2);
     test.loadInstruction(instr);

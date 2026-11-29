@@ -39,7 +39,7 @@ TEST_CASE("cartbank CSR", "[cpu][cartridge]") {
 
         REQUIRE(test.getCtx().getCartBank() == 0x1234);
         REQUIRE(test.mem.read32(TCB0_CARTBANK) == 0x1234);
-        REQUIRE(test.mem.read32(MMAP_CSR_REGISTERS + CSR_CARTBANK * sizeof(u32)) == 0);
+        REQUIRE(test.readCsr(CSR_CARTBANK) == 0);
     }
 
     SECTION("a write is masked to 16 bits") {
@@ -96,7 +96,7 @@ constexpr u32 SW_X2_X1 = 0x0020A023;        // SW x2, 0(x1)
 
 u32 csr(InstructionTest& test, u16 id)
 {
-    return test.mem.read32(MMAP_CSR_REGISTERS + id * sizeof(u32));
+    return test.readCsr(id);
 }
 
 /// Cartridge with one 8 KiB TILS chunk holding a counting pattern
