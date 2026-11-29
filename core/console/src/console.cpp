@@ -271,7 +271,7 @@ void Console::runFrame()
         return;
     }
 
-    // A frame is CYCLES_PER_FRAME cycles of the 25 MHz clock, then the vblank event
+    // A frame is CYCLES_PER_FRAME cycles of the 18 MHz clock, then the vblank event
     run(CYCLES_PER_FRAME);
     triggerEvent(HW_VBLANK);
 }

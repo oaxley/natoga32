@@ -64,10 +64,11 @@ constexpr u32 MMAP_FRAMEBUFFER_A     = MMAP_VIDEO_RAM;
 constexpr u32 VIDEO_WIDTH            = 640;
 constexpr u32 VIDEO_HEIGHT           = 384;
 
-// console clock: 25 MHz CPU, 60 frames per second
-constexpr u32 CPU_FREQUENCY_HZ       = 25'000'000;
+// console clock: 18 MHz CPU, 60 frames per second (01 3.5: divides exactly by the frame rates, timer, audio and video)
+constexpr u32 CPU_FREQUENCY_HZ       = 18'000'000;
 constexpr u32 FRAMES_PER_SECOND      = 60;
 constexpr u32 CYCLES_PER_FRAME       = CPU_FREQUENCY_HZ / FRAMES_PER_SECOND;
+static_assert(CPU_FREQUENCY_HZ % FRAMES_PER_SECOND == 0, "the frame must have a whole number of cycles");
 
 // threads count + number of registers
 constexpr int THREADS_COUNT = 8;
