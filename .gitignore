@@ -6,6 +6,9 @@ graphify-out/**
 **/graphify-out/
 .graphifyignore
 
+# codegraph
+.codegraph
+
 # opencode config
 opencode.json
 
