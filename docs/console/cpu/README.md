@@ -7,7 +7,7 @@ This page describes the CPU of the console: its instruction set, how it counts c
 | Property | Value |
 |----------|-------|
 | Core | One 32-bit RISC-V core in machine mode |
-| Clock | 25 MHz, one instruction per cycle |
+| Clock | 18 MHz, one instruction per cycle |
 | Threads | 8, cooperative, thread 0 is the main thread. See [Threads](threads.md) |
 | Instruction size | 4 bytes, no compressed instructions |
 | Registers | `x0` to `x31` for each thread, `x0` is always 0 |
@@ -75,12 +75,12 @@ The CPU has two counters, and they can differ.
 | Counter | Where | What it counts |
 |---------|-------|----------------|
 | Global | `CPU::getTotalCycles`, [`vc_getTotalCycles`](../libvc-api.md), CSR `cycle` | Every tick since the reset: executed instructions, instructions that trap, and idle ticks |
-| Per thread | `total_cycles` in the [thread control block](threads.md#thread-control-block), CSR `instret` | Only the instructions of this thread that complete. An instruction that traps is not counted |
+| Per thread | `total_cycles` in the [thread context](threads.md#thread-context), CSR `instret` | Only the instructions of this thread that complete. An instruction that traps is not counted |
 
 A program reads them with the [counter CSRs](csr.md#counters).
 The value read is the counter before the reading instruction is counted.
 
-A frame is 416,666 cycles (25 MHz / 60).
+A frame is 300,000 cycles (18 MHz / 60).
 The host triggers the vblank event after each frame, see [libvc C API](../libvc-api.md#events).
 
 ## CPU states

@@ -114,7 +114,7 @@ If the console goes to the Error state, the window stays open and no message is 
 
 ## Frame pacing
 
-The console runs 60 frames per second (416,666 cycles of the 25 MHz clock per frame).
+The console runs 60 frames per second (300,000 cycles of the 18 MHz clock per frame).
 Only the windowed mode paces the frames.
 
 | Case | What paces the frames |

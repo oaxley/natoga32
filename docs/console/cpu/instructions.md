@@ -36,7 +36,7 @@ A thread that gives the CPU away resumes there.
 `new.t rd, rs1` starts a new thread.
 
 1. The CPU looks for the first Free thread, from thread 1 up to thread 7.
-2. It resets the slot: registers at 0, `sp` and `tp` set, control block cleared, canary written. See [Threads](threads.md).
+2. It resets the slot: registers at 0, `sp` set, `tp` 0, thread context cleared, canary written. See [Threads](threads.md).
 3. The new thread starts at the address in `rs1` and its state is Ready.
 4. `rd` receives the number of the new thread (1 to 7).
 
@@ -72,7 +72,7 @@ The CPU checks the [stack canary](threads.md#stack-canary) first.
 When the thread really sleeps, the CPU checks the [stack canary](threads.md#stack-canary) first.
 
 The registers are read as unsigned 32-bit values.
-A duration of 25,000,000 is one second.
+A duration of 18,000,000 is one second.
 The wake-up is not exact: the timers are checked when the CPU switches thread or is Idle, see [Threads](threads.md#switching-threads).
 
 ### wake.t
@@ -111,7 +111,7 @@ If every thread sleeps on a software key without a timer, the CPU raises the dea
 
 | Event | Value | Use |
 |-------|-------|-----|
-| `HW_VBLANK` | `0x8000_0001` | Triggered by the host at the end of each frame (416,666 cycles), see [libvc C API](../libvc-api.md#events) |
+| `HW_VBLANK` | `0x8000_0001` | Triggered by the host at the end of each frame (300,000 cycles), see [libvc C API](../libvc-api.md#events) |
 | `HW_HBLANK` | `0x8000_0002` | Defined, never triggered |
 
 ## Example: wait for the vblank

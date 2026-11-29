@@ -51,7 +51,7 @@ See [Cartridge insertion](cartridge/insertion.md).
 |----------|--------------|
 | `void vc_tick(console)` | Runs one CPU cycle. |
 | `void vc_run(console, cycles)` | Runs `cycles` cycles. A stretch where every thread sleeps is skipped in one jump. Stops early if the state leaves Running. |
-| `void vc_runFrame(console)` | Runs one frame, 416,666 cycles (25 MHz / 60), then triggers the vblank event `0x8000_0001`. |
+| `void vc_runFrame(console)` | Runs one frame, 300,000 cycles (18 MHz / 60), then triggers the vblank event `0x8000_0001`. |
 | `void vc_pause(console)` | Running becomes Paused. Does nothing in another state. |
 | `void vc_resume(console)` | Paused or Ready becomes Running. Does nothing in another state. |
 
@@ -111,7 +111,7 @@ It is the live memory of the console, not a copy.
 The pointer stays valid until `vc_shutdown` or `vc_destroy`, so you can keep it between frames.
 See [Framebuffer A](memory-map.md#framebuffer-a).
 
-## Memory and thread inspection
+## Memory, CPU and thread inspection
 
 These functions are for debugging. They do not run any cycle.
 
@@ -126,10 +126,18 @@ These functions are for debugging. They do not run any cycle.
 | `VC_ThreadState_t vc_getThreadState(console, thread_id)` | State of a thread. |
 | `uint32_t vc_getThreadPc(console, thread_id)` | Program counter of a thread. |
 | `uint32_t vc_getThreadRegister(console, thread_id, reg_num)` | Register `reg_num` (0 to 31) of a thread. |
+| `uint32_t vc_getThreadWaitKey(console, thread_id)` | Waitkey of a thread, 0 when none. |
+| `uint64_t vc_getThreadSleepUntil(console, thread_id)` | Global cycle at which a thread wakes, 0 when none. |
+| `uint64_t vc_getThreadInstret(console, thread_id)` | Instructions completed by a thread. |
+| `uint32_t vc_getThreadCsr(console, thread_id, csr)` | Value of a CSR, as the thread would read it. Shared CSRs give the same value for every thread. |
+| `void vc_setCsr(console, thread_id, csr, value)` | Sets a CSR for a thread (tests and debugger). |
+| `void vc_setThreadPc(console, thread_id, pc)` | Sets the program counter of a thread (tests and debugger). |
+
+The CPU and thread functions never raise a trap. An unknown CSR reads 0 and a write to it is ignored. A `thread_id` outside 0 to 7 returns 0 (the setters do nothing).
 
 A read outside the 32 MiB returns 0, and a write outside is ignored.
 A write that touches the ROM, the cartridge control zone or the cartridge window is ignored as a whole.
-These accesses do not raise faults and do not use the `cartbank` CSR, so the host can read the [private thread zone](memory-map.md#private-thread-zone).
+These accesses do not raise faults and do not use the `cartbank` CSR. The thread state is not in memory: use the functions below to read it.
 Writes to the ROM are filtered as the memory does it (see [ROM](memory-map.md#rom)).
 A `thread_id` outside 0 to 7, or a `reg_num` outside 0 to 31, returns 0.
 

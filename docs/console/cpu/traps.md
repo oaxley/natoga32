@@ -22,6 +22,7 @@ When an instruction traps, the CPU does these steps:
 
 The registers are not saved and `mstatus` is not changed.
 The handler must save what it uses.
+`mepc`, `mcause`, `mtval` and `mstatus` are per thread: a trap writes them for the thread that trapped, and the other threads keep theirs.
 
 The instruction that trapped has no other effect:
 
@@ -51,8 +52,8 @@ The address 0 cannot be a handler.
 |----------|------|-----------|---------|
 | 1 | Instruction access fault | A fetch where the 4 bytes at the PC touch the cartridge control zone or the cartridge window | The PC |
 | 2 | Illegal instruction | An opcode that does not exist, an unassigned encoding of a known opcode, a write to a read-only CSR | 0 |
-| 5 | Load access fault | A load that touches the private thread zone, or that crosses the edge of a cartridge zone | The address of the load |
-| 7 | Store access fault | A store that touches the private thread zone or a cartridge zone | The address of the store |
+| 5 | Load access fault | A load that crosses the edge of a cartridge zone | The address of the load |
+| 7 | Store access fault | A store that touches a cartridge zone | The address of the store |
 | 11 | Environment call from M-mode | `ecall` | 0 |
 | 24 | Main thread exit | `end.t` in thread 0 | 0 |
 | 25 | Thread spawn error | `new.t` with no Free slot | 0 |
@@ -69,7 +70,6 @@ For a program:
 
 | Access | Result |
 |--------|--------|
-| Load or store that touches one byte of the private thread zone `0x0020_5000` to `0x0020_5FFF` | Load access fault (5) or store access fault (7) |
 | Load fully inside the cartridge control zone or the cartridge window | Works. The window is read through `cartbank` |
 | Load that starts outside a cartridge zone and ends inside it, or the reverse | Load access fault (5) |
 | Store that touches the cartridge control zone or the cartridge window | Store access fault (7) |
@@ -77,8 +77,8 @@ For a program:
 
 "Touches" includes an access that overlaps the zone by one byte: a word at `0x0020_4FFE` faults.
 The check uses the size of the access (1, 2 or 4 bytes).
-A fetch from the private thread zone is not checked.
 Outside these rules, there is no access fault: an address beyond the 32 MiB reads 0 and a write is ignored.
+The CSR zone and the thread state have no addresses: a load or a store cannot reach them.
 
 ### Illegal instruction
 
@@ -87,7 +87,7 @@ The CPU raises an illegal instruction trap (2) for:
 - an opcode that is not in the [instruction list](README.md#instructions-decoded);
 - opcode `0x0F` with a `funct3` other than 0 (`fence`) and 1 (`fence.i`);
 - a load with `funct3` 3, 6 or 7, and a store with `funct3` above 2. The CPU checks this before any access;
-- a CSR instruction that writes a read-only CSR, see [CSR registers](csr.md#access-rules);
+- a CSR instruction that writes a read-only CSR, or that uses a CSR number not in the list, see [CSR registers](csr.md#access-rules);
 - a known opcode with an unassigned `funct3`, `funct7` or `rs2` field, see [CPU](README.md#what-the-cpu-does-with-the-rest).
 
 `ebreak` and `wfi` do not trap: they do nothing for now.
