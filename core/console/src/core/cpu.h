@@ -59,6 +59,9 @@ public:
 
     // debug access
     CPUThread& getThread(int id);
+    // CSR of a thread (shared CSRs give the same value for every thread), no trap
+    u32 peekCSR(u16 csr, int tid);
+    void pokeCSR(u16 csr, u32 value, int tid);
     int getCurrentThreadID() const;
     CPUState getState() const;
     u64 getTotalCycles() const;
@@ -71,6 +74,9 @@ private:
     u64 virtual_time_ = 0;
     bool trap_taken_ = false;       //< set by triggerTrap during the current instruction
     bool stack_overflow_ = false;   //< a stack canary was found broken: the canary is no longer checked
+    u32 mtvec_ = 0;                 //< trap vector, shared by the threads
+    u32 mie_ = 0;                   //< interrupt enable, shared
+    u32 mip_ = 0;                   //< interrupt pending, shared
 
     Memory& mem_;
     const Cartridge* cartridge_ = nullptr;
@@ -90,10 +96,9 @@ private:
     // interruption / exception trigger
     void triggerTrap(bool is_interrupt, u32 cause, u32 trap_value = 0);
 
-    // memory protection of the private thread zone and the cartridge zones
+    // memory protection of the cartridge zones
     static bool touchesZone(u32 addr, u32 size, u32 base, size_t zone_size);
     static bool insideZone(u32 addr, u32 size, u32 base, size_t zone_size);
-    bool isPrivateAccess(u32 addr, u32 size) const;
     u32 readWindow(u32 addr, u32 size) const;
     static u32 accessSize(u32 funct3);
 
@@ -102,6 +107,7 @@ private:
 
     // CSR read/write
     static bool isReadOnlyCSR(u16 csr);
+    static bool isKnownCSR(u16 csr);
     u32 readCSR(u16 csr);
     void writeCSR(u16 csr, u32 value);
 };

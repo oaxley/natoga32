@@ -25,7 +25,7 @@ static constexpr u32 encode(u32 funct7, u32 rs2, u32 rs1, u32 funct3, u32 rd, u3
 
 static u32 readCsr(InstructionTest& test, u16 id)
 {
-    return test.mem.read32(MMAP_CSR_REGISTERS + id * sizeof(u32));
+    return test.readCsr(id);
 }
 
 struct IllegalCase
@@ -83,7 +83,7 @@ TEST_CASE("Unassigned encodings raise an illegal instruction trap", "[cpu][trap]
     );
 
     InstructionTest test;
-    test.mem.write32(MMAP_CSR_REGISTERS + CSR_MTVEC * sizeof(u32), HANDLER);
+    test.writeCsr(CSR_MTVEC, HANDLER);
 
     INFO(c.name << " = 0x" << std::hex << c.instruction);
 
@@ -105,7 +105,7 @@ TEST_CASE("ebreak and wfi still move to the next instruction", "[cpu][illegal]")
     auto instruction = GENERATE(0x0010'0073u, 0x1050'0073u);
 
     InstructionTest test;
-    test.mem.write32(MMAP_CSR_REGISTERS + CSR_MTVEC * sizeof(u32), HANDLER);
+    test.writeCsr(CSR_MTVEC, HANDLER);
     test.loadInstruction(instruction);
     test.execute();
 

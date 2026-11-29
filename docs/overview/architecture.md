@@ -40,7 +40,7 @@ The host owns the loop. In a window, one turn of the loop is one frame:
 vchost                          libvc
 ------                          -----
 poll the window events
-vc_runFrame(console) ---------> run CYCLES_PER_FRAME cycles (416,666)
+vc_runFrame(console) ---------> run CYCLES_PER_FRAME cycles (300,000)
                                   CPU runs the active thread,
                                   or skips time when it is idle
                                 trigger HW_VBLANK (0x8000_0001)

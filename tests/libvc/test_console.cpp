@@ -146,9 +146,9 @@ TEST_CASE("Console frame", "[console]") {
     c.resume();
 
     SECTION("constants") {
-        REQUIRE(CPU_FREQUENCY_HZ == 25'000'000);
+        REQUIRE(CPU_FREQUENCY_HZ == 18'000'000);
         REQUIRE(FRAMES_PER_SECOND == 60);
-        REQUIRE(CYCLES_PER_FRAME == 416666);
+        REQUIRE(CYCLES_PER_FRAME == 300000);
         REQUIRE(VIDEO_WIDTH == 640);
         REQUIRE(VIDEO_HEIGHT == 384);
         REQUIRE(MMAP_FRAMEBUFFER_A == MMAP_VIDEO_RAM);

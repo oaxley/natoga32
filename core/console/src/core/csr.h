@@ -18,19 +18,37 @@
 namespace vc
 {
 
-// trap handling CSRs
-constexpr u16 CSR_MTVEC    = 0x305;      // Trap vector base address
-constexpr u16 CSR_MEPC     = 0x341;      // Exception program counter
-constexpr u16 CSR_MCAUSE   = 0x342;      // Trap cause
-constexpr u16 CSR_MTVAL    = 0x343;      // Trap value
+// machine information (read-only, constant or computed)
+constexpr u16 CSR_MVENDORID = 0xF11;     // vendor id
+constexpr u16 CSR_MARCHID   = 0xF12;     // architecture id
+constexpr u16 CSR_MIMPID    = 0xF13;     // implementation id
+constexpr u16 CSR_MHARTID   = 0xF14;     // id of the running thread
+constexpr u16 CSR_MCONFIGPTR = 0xF15;    // configuration structure pointer
 
-// status and control
-constexpr u16 CSR_MSTATUS  = 0x300;      // machine status
-constexpr u16 CSR_MIE      = 0x304;      // interrupt enable
-constexpr u16 CSR_MIP      = 0x344;      // interrupt pending
+// machine ISA and status
+constexpr u32 MISA_VALUE   = 0x4080'1102;  // RV32 IMB + X, before U-mode (01 3.2.1)
+constexpr u16 CSR_MISA     = 0x301;      // ISA description, writes ignored
+constexpr u16 CSR_MSTATUS  = 0x300;      // machine status (per thread)
+constexpr u16 CSR_MSTATUSH = 0x310;      // machine status, high bits (constant 0)
+constexpr u16 CSR_MCOUNTEREN = 0x306;    // counter enable (constant)
+constexpr u16 CSR_MENVCFG  = 0x30A;      // environment configuration (constant 0)
+constexpr u16 CSR_MENVCFGH = 0x31A;      // environment configuration, high bits (constant 0)
+
+// trap handling CSRs
+constexpr u16 CSR_MTVEC    = 0x305;      // Trap vector base address (shared)
+constexpr u16 CSR_MEPC     = 0x341;      // Exception program counter (per thread)
+constexpr u16 CSR_MCAUSE   = 0x342;      // Trap cause (per thread)
+constexpr u16 CSR_MTVAL    = 0x343;      // Trap value (per thread)
+
+// cartridge bank of the thread (removed by 01 step 4, with 07)
+constexpr u16 CSR_CARTBANK = 0x7C0;
+
+// interrupts
+constexpr u16 CSR_MIE      = 0x304;      // interrupt enable (shared)
+constexpr u16 CSR_MIP      = 0x344;      // interrupt pending (shared)
 
 // scratch register
-constexpr u16 CSR_MSCRATCH = 0x340;      // scratch register
+constexpr u16 CSR_MSCRATCH = 0x340;      // scratch register (per thread)
 
 // counters (read-only)
 constexpr u16 CSR_CYCLE    = 0xC00;      // CPU global cycle counter, low 32 bits
@@ -39,9 +57,6 @@ constexpr u16 CSR_INSTRET  = 0xC02;      // completed instructions of the curren
 constexpr u16 CSR_CYCLEH   = 0xC80;      // high 32 bits of cycle
 constexpr u16 CSR_TIMEH    = 0xC81;      // high 32 bits of time
 constexpr u16 CSR_INSTRETH = 0xC82;      // high 32 bits of instret
-
-// cartridge (per thread, stored in the Thread Control Block)
-constexpr u16 CSR_CARTBANK = 0x7C0;      // cartridge bank register, 16 bits
 
 
 } // namespace vc

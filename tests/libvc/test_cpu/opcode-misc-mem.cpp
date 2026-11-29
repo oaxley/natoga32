@@ -52,15 +52,15 @@ TEST_CASE("MISC-MEM Instructions", "[cpu][instruction][fence]") {
 TEST_CASE("MISC-MEM with a reserved funct3 traps", "[cpu][instruction][fence][trap]") {
     InstructionTest test;
     constexpr u32 HANDLER = 0x0000'0200;
-    test.mem.write32(MMAP_CSR_REGISTERS + CSR_MTVEC * sizeof(u32), HANDLER);
+    test.writeCsr(CSR_MTVEC, HANDLER);
 
     for (u32 funct3 = 2; funct3 < 8; funct3++) {
         DYNAMIC_SECTION("funct3 " << funct3) {
             test.loadInstruction(0x0000000F | (funct3 << 12));
             u32 instr_addr = test.getPC();
             test.execute();
-            REQUIRE(test.mem.read32(MMAP_CSR_REGISTERS + CSR_MCAUSE * sizeof(u32)) == CPU_MAIN_ILLEGAL_INSTRUCTION);
-            REQUIRE(test.mem.read32(MMAP_CSR_REGISTERS + CSR_MEPC * sizeof(u32)) == instr_addr);
+            REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_MAIN_ILLEGAL_INSTRUCTION);
+            REQUIRE(test.readCsr(CSR_MEPC) == instr_addr);
             REQUIRE(test.getPC() == HANDLER);
         }
     }

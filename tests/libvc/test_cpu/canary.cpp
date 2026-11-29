@@ -36,14 +36,15 @@ constexpr u32 NOP           = 0x00000013;   // addi x0, x0, 0
 constexpr u32 ENTRY_1 = MMAP_CODE + 0x100;
 constexpr u32 ENTRY_2 = MMAP_CODE + 0x200;
 
-static u32 readCsr(InstructionTest& test, u16 id)
+// the trap CSRs are per thread (01 decision 5): these tests read the thread that traps, thread 1
+static u32 readCsr(InstructionTest& test, u16 id, int tid = 1)
 {
-    return test.mem.read32(MMAP_CSR_REGISTERS + id * sizeof(u32));
+    return test.readCsr(id, tid);
 }
 
-static void writeCsr(InstructionTest& test, u16 id, u32 value)
+static void writeCsr(InstructionTest& test, u16 id, u32 value, int tid = 1)
 {
-    test.mem.write32(MMAP_CSR_REGISTERS + id * sizeof(u32), value);
+    test.writeCsr(id, value, tid);
 }
 
 static void breakCanary(InstructionTest& test, int tid)
@@ -54,7 +55,7 @@ static void breakCanary(InstructionTest& test, int tid)
 // thread 0 starts threads 1 and 2, then yields: thread 1 runs `instruction` at ENTRY_1
 static void startOnThread1(InstructionTest& test, u32 instruction)
 {
-    writeCsr(test, CSR_MTVEC, HANDLER);
+    test.writeCsr(CSR_MTVEC, HANDLER);
     test.setReg(3, ENTRY_1);
     test.setReg(4, ENTRY_2);
     test.loadInstruction(NEW_T_X2_X3);
@@ -129,8 +130,8 @@ TEST_CASE("A broken canary on thread 0 stops the other threads", "[cpu][thread][
         breakCanary(test, 0);
         test.execute();
 
-        REQUIRE(readCsr(test, CSR_MCAUSE) == CPU_THREAD_STACK_OVERFLOW_ERROR);
-        REQUIRE(readCsr(test, CSR_MEPC) == instr_addr);
+        REQUIRE(readCsr(test, CSR_MCAUSE, 0) == CPU_THREAD_STACK_OVERFLOW_ERROR);
+        REQUIRE(readCsr(test, CSR_MEPC, 0) == instr_addr);
         REQUIRE(test.getPC() == HANDLER);
         REQUIRE(test.cpu.getCurrentThreadID() == 0);
         REQUIRE(test.getCtx(0).getState() == ThreadState::Running);
@@ -141,16 +142,16 @@ TEST_CASE("A broken canary on thread 0 stops the other threads", "[cpu][thread][
         test.loadInstruction(END_T);
         breakCanary(test, 0);
         test.execute();
-        REQUIRE(readCsr(test, CSR_MCAUSE) == CPU_THREAD_STACK_OVERFLOW_ERROR);
+        REQUIRE(readCsr(test, CSR_MCAUSE, 0) == CPU_THREAD_STACK_OVERFLOW_ERROR);
     }
 
     SECTION("without a handler the CPU halts") {
-        writeCsr(test, CSR_MTVEC, 0);
+        writeCsr(test, CSR_MTVEC, 0, 0);
         test.loadInstruction(YIELD_T);
         breakCanary(test, 0);
         test.execute();
         REQUIRE(test.cpu.getState() == CPUState::Halted);
-        REQUIRE(readCsr(test, CSR_MCAUSE) == CPU_THREAD_STACK_OVERFLOW_ERROR);
+        REQUIRE(readCsr(test, CSR_MCAUSE, 0) == CPU_THREAD_STACK_OVERFLOW_ERROR);
     }
 }
 
@@ -191,10 +192,10 @@ TEST_CASE("Reset clears the overflow state", "[cpu][thread][canary]") {
 
     // the reset writes the canaries again: break thread 0's and check it traps
     test.cpu.reset();
-    writeCsr(test, CSR_MCAUSE, 0);
+    writeCsr(test, CSR_MCAUSE, 0, 0);
     test.reset();
     test.loadInstruction(YIELD_T);
     breakCanary(test, 0);
     test.execute();
-    REQUIRE(readCsr(test, CSR_MCAUSE) == CPU_THREAD_STACK_OVERFLOW_ERROR);
+    REQUIRE(readCsr(test, CSR_MCAUSE, 0) == CPU_THREAD_STACK_OVERFLOW_ERROR);
 }

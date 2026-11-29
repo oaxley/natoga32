@@ -21,13 +21,13 @@ In headless mode, if the CPU stops in error, the host prints `Console error: ...
 
 ## The clock
 
-The global clock is 25 MHz and the console runs at 60 frames per second. The values are in `core/console/src/core/constants.h`:
+The global clock is 18 MHz and the console runs at 60 frames per second. The values are in `core/console/src/core/constants.h`:
 
 | Constant | Value |
 |----------|-------|
-| `CPU_FREQUENCY_HZ` | 25,000,000 |
+| `CPU_FREQUENCY_HZ` | 18,000,000 |
 | `FRAMES_PER_SECOND` | 60 |
-| `CYCLES_PER_FRAME` | 416,666 (`CPU_FREQUENCY_HZ / FRAMES_PER_SECOND`, integer division) |
+| `CYCLES_PER_FRAME` | 300,000 (`CPU_FREQUENCY_HZ / FRAMES_PER_SECOND`, exact division) |
 
 A frame is `CYCLES_PER_FRAME` cycles of the CPU, followed by the `HW_VBLANK` event (`0x8000_0001`).
 The vblank event wakes the threads that sleep on it.

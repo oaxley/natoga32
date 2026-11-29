@@ -15,6 +15,7 @@ add_executable(vctests
     libvc/test_memory.cpp
     libvc/test_decoder.cpp
     libvc/test_console.cpp
+    libvc/test_host_api.cpp
     libvc/test_bootrom.cpp
     libvc/test_crc32.cpp
     libvc/test_cartridge.cpp
@@ -30,7 +31,7 @@ add_executable(vctests
     libvc/test_cpu/opcodes-csr.cpp
     libvc/test_cpu/idle.cpp
     libvc/test_cpu/opcodes-thread.cpp
-    libvc/test_cpu/private-zone.cpp
+    libvc/test_cpu/old-zones.cpp
     libvc/test_cpu/cartridge.cpp
     libvc/test_cpu/traps.cpp
     libvc/test_cpu/illegal.cpp

@@ -11,12 +11,12 @@ constexpr u32 HANDLER = 0x0000'0200;
 
 static u32 readCsr(InstructionTest& test, u16 id)
 {
-    return test.mem.read32(MMAP_CSR_REGISTERS + id * sizeof(u32));
+    return test.readCsr(id);
 }
 
 static void setHandler(InstructionTest& test)
 {
-    test.mem.write32(MMAP_CSR_REGISTERS + CSR_MTVEC * sizeof(u32), HANDLER);
+    test.writeCsr(CSR_MTVEC, HANDLER);
 }
 
 TEST_CASE("Traps jump to the handler and the instruction has no effect", "[cpu][trap]") {

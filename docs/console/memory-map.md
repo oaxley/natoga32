@@ -12,15 +12,7 @@ All the values are little-endian.
 0x0000_0000  +--------------------------+
              | ROM / boot loader   2 MiB|
 0x0020_0000  +--------------------------+
-             | Interrupts vector  128 B |
-0x0020_1000  +--------------------------+
-             | CSR registers      16 KiB|
-0x0020_5000  +--------------------------+
-             | Private thread zone 4 KiB|  access fault for programs
-0x0020_6000  +--------------------------+
-             | Thread TLS          2 KiB|
-0x0020_6800  +--------------------------+
-             | Unused            102 KiB|
+             | Unused            256 KiB|  plain memory
 0x0022_0000  +--------------------------+
              | Cartridge control 256 KiB|  read-only
 0x0026_0000  +--------------------------+
@@ -51,12 +43,7 @@ All the values are little-endian.
 | Zone | Start | End | Size | Access rules |
 |------|-------|-----|------|--------------|
 | ROM / boot loader | `0x0000_0000` | `0x001F_FFFF` | 2 MiB | Read-only: writes are ignored. See [ROM](#rom). |
-| Interrupts vector | `0x0020_0000` | `0x0020_007F` | 128 B | 32 words. Plain memory, not used by the CPU. |
-| Unused | `0x0020_0080` | `0x0020_0FFF` | 3,968 B | Plain memory. |
-| CSR registers | `0x0020_1000` | `0x0020_4FFF` | 16 KiB | 4096 words, the value of CSR `n` is at `0x0020_1000 + 4 * n`. Programs use the CSR instructions. |
-| Private thread zone | `0x0020_5000` | `0x0020_5FFF` | 4 KiB | Emulator only. Any load or store raises an access fault. See [Private thread zone](#private-thread-zone). |
-| Thread TLS | `0x0020_6000` | `0x0020_67FF` | 2 KiB | Plain memory. 256 B per thread. |
-| Unused | `0x0020_6800` | `0x0021_FFFF` | 102 KiB | Plain memory. |
+| Unused | `0x0020_0000` | `0x0021_FFFF` | 256 KiB | Plain memory. The CSRs and the thread state are not in memory, see [CSR registers](cpu/csr.md). |
 | Cartridge control | `0x0022_0000` | `0x0025_FFFF` | 256 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
 | S-RAM | `0x0026_0000` | `0x002D_FFFF` | 512 KiB | Reserved, not implemented. |
 | Audio RAM | `0x002E_0000` | `0x0035_FFFF` | 512 KiB | Reserved, not implemented. |
@@ -104,20 +91,11 @@ The console does not read or check it.
 | `+0x18` | u32 | Address of the font |
 | `+0x1C` | | Reserved, zero up to `+0xFF` |
 
-## Private thread zone
+## CSRs and thread state
 
-The zone `0x0020_5000` to `0x0020_5FFF` holds the state of the 8 threads.
-Only the emulator uses it.
-
-| Part | Start | End | Size | Content |
-|------|-------|-----|------|---------|
-| Registers save | `0x0020_5000` | `0x0020_53FF` | 1 KiB | 32 registers of 4 B for each of the 8 threads |
-| Thread control blocks | `0x0020_5400` | `0x0020_54FF` | 256 B | 32 B for each thread |
-| Reserved | `0x0020_5500` | `0x0020_5FFF` | 2,816 B | Not used |
-
-A program load or store that touches this zone, even by one byte, raises an access fault (a load access fault or a store access fault, see [Traps](cpu/traps.md)).
-The host can still read it with `vc_memRead*` for debugging.
-The content of the blocks is described in [Threads](cpu/threads.md).
+The CSRs and the state of the threads (registers, program counter, state, trap CSRs) are inside the CPU.
+They have no address in the memory map: a load or a store cannot read or write them.
+The host reads them through the [libvc C API](libvc-api.md#memory-cpu-and-thread-inspection).
 
 ## Cartridge zones
 

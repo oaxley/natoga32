@@ -22,24 +22,19 @@
 
 using namespace vc;
 
-constexpr u32 TCB0_CARTBANK = 0x0020'5400 + 0x0C;
-
 TEST_CASE("cartbank CSR", "[cpu][cartridge]") {
     InstructionTest test;
 
     SECTION("is 0 after reset") {
         REQUIRE(test.getCtx().getCartBank() == 0);
-        REQUIRE(test.mem.read32(TCB0_CARTBANK) == 0);
     }
 
-    SECTION("a write is stored in the TCB, not in the CSR area") {
+    SECTION("a write is stored in the thread context") {
         test.setReg(1, 0x1234);
         test.loadInstruction(0x7C009073);       // CSRRW x0, 0x7C0, x1
         test.execute();
 
         REQUIRE(test.getCtx().getCartBank() == 0x1234);
-        REQUIRE(test.mem.read32(TCB0_CARTBANK) == 0x1234);
-        REQUIRE(test.mem.read32(MMAP_CSR_REGISTERS + CSR_CARTBANK * sizeof(u32)) == 0);
     }
 
     SECTION("a write is masked to 16 bits") {
@@ -48,10 +43,9 @@ TEST_CASE("cartbank CSR", "[cpu][cartridge]") {
         test.execute();
 
         REQUIRE(test.getCtx().getCartBank() == 0xABCD);
-        REQUIRE(test.mem.read32(TCB0_CARTBANK) == 0xABCD);
     }
 
-    SECTION("a read returns the bank of the TCB") {
+    SECTION("a read returns the bank of the thread") {
         test.getCtx().setCartBank(0x42);
         test.loadInstruction(0x7C0021F3);       // CSRRS x3, 0x7C0, x0
         test.execute();
@@ -67,10 +61,8 @@ TEST_CASE("cartbank CSR", "[cpu][cartridge]") {
         REQUIRE(test.getCtx(1).getCartBank() == 7);
     }
 
-    SECTION("new.t resets the bank of a recycled TCB") {
-        u32 tcb = MMAP_THREADS_TCB_BASE + 1 * MMAP_THREAD_TCB_SIZE;
+    SECTION("new.t resets the bank of a recycled thread") {
         test.getCtx(1).setCartBank(5);
-        REQUIRE(test.mem.read32(tcb + 0x0C) == 5);
 
         test.setReg(3, MMAP_CODE + 0x100);
         test.loadInstruction(0x0001810b);       // NEW.T x2, x3
@@ -78,7 +70,6 @@ TEST_CASE("cartbank CSR", "[cpu][cartridge]") {
 
         REQUIRE(test.getReg(2) == 1);
         REQUIRE(test.getCtx(1).getCartBank() == 0);
-        REQUIRE(test.mem.read32(tcb + 0x0C) == 0);
     }
 }
 
@@ -96,7 +87,7 @@ constexpr u32 SW_X2_X1 = 0x0020A023;        // SW x2, 0(x1)
 
 u32 csr(InstructionTest& test, u16 id)
 {
-    return test.mem.read32(MMAP_CSR_REGISTERS + id * sizeof(u32));
+    return test.readCsr(id);
 }
 
 /// Cartridge with one 8 KiB TILS chunk holding a counting pattern
@@ -123,7 +114,7 @@ struct CartridgeCpuTest : InstructionTest
         cart.insert(file);
         cart.map(mem);
         cpu.setCartridge(&cart);
-        mem.write32(MMAP_CSR_REGISTERS + CSR_MTVEC * sizeof(u32), TRAP_HANDLER);
+        writeCsr(CSR_MTVEC, TRAP_HANDLER);
     }
 
     /// run one instruction with x1 = addr and x2 = x2_value, return the address of the instruction

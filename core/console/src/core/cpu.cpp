@@ -57,6 +57,11 @@ void CPU::reset()
     // the canaries are written again by the threads init
     stack_overflow_ = false;
 
+    // shared CSRs
+    mtvec_ = 0;
+    mie_ = 0;
+    mip_ = 0;
+
     // Thread 0 is the main thread
     current_thread_ = 0;
     threads_[current_thread_].setState(ThreadState::Running);
@@ -121,6 +126,33 @@ void CPU::wakeThreadOnEvent(u32 event)
     }
 
     resumeFromIdle();
+}
+
+// debug access: unknown numbers read 0 and writes to them are ignored, no trap is raised
+// the thread is selected for the access only, current_thread_ is not changed
+u32 CPU::peekCSR(u16 csr, int tid)
+{
+    if (!isKnownCSR(csr)) {
+        return 0;
+    }
+
+    int saved = current_thread_;
+    current_thread_ = tid;
+    u32 value = readCSR(csr);
+    current_thread_ = saved;
+    return value;
+}
+
+void CPU::pokeCSR(u16 csr, u32 value, int tid)
+{
+    if (!isKnownCSR(csr) || isReadOnlyCSR(csr)) {
+        return;
+    }
+
+    int saved = current_thread_;
+    current_thread_ = tid;
+    writeCSR(csr, value);
+    current_thread_ = saved;
 }
 
 void CPU::setCartridge(const Cartridge* cart)
@@ -354,7 +386,7 @@ void CPU::triggerTrap(bool is_interrupt, u32 cause, u32 trap_value)
     trap_taken_ = true;
 
     // no handler installed (mtvec = 0): stop the CPU on the faulting instruction
-    u32 addr_handler = readCSR(CSR_MTVEC);
+    u32 addr_handler = mtvec_;
     if (addr_handler == 0) {
         cpu_state_ = CPUState::Halted;
         return;
@@ -384,12 +416,6 @@ bool CPU::insideZone(u32 addr, u32 size, u32 base, size_t zone_size)
     u64 zone_start = base;
     u64 zone_end = zone_start + zone_size;
     return start >= zone_start && end <= zone_end;
-}
-
-// true when the access touches the private thread zone
-bool CPU::isPrivateAccess(u32 addr, u32 size) const
-{
-    return touchesZone(addr, size, MMAP_THREADS_PRIVATE_BASE, MMAP_THREADS_PRIVATE_SIZE);
 }
 
 // little-endian value of size bytes in the cartridge window, seen through the bank of the current thread
@@ -534,13 +560,13 @@ void CPU::execute_instruction()
                 return;
             }
 
-            // programs cannot read the private thread zone, nor an access split on the edge of a cartridge zone
+            // programs cannot read an access split on the edge of a cartridge zone
             u32 size = accessSize(funct3);
             bool in_window = insideZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE);
             bool in_control = insideZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE);
             bool split_window = !in_window && touchesZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE);
             bool split_control = !in_control && touchesZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE);
-            if (isPrivateAccess(addr, size) || split_window || split_control) {
+            if (split_window || split_control) {
                 triggerTrap(false, CPU_LOAD_ACCESS_FAULT, addr);
                 return;     // don't do PC+4, rd is unchanged
             }
@@ -579,10 +605,9 @@ void CPU::execute_instruction()
                 return;
             }
 
-            // programs cannot write the private thread zone, nor the cartridge zones
+            // programs cannot write the cartridge zones
             u32 size = accessSize(funct3);
-            if (isPrivateAccess(addr, size) ||
-                touchesZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE) ||
+            if (touchesZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE) ||
                 touchesZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE)) {
                 triggerTrap(false, CPU_STORE_ACCESS_FAULT, addr);
                 return;     // don't do PC+4, memory is unchanged
@@ -1058,7 +1083,13 @@ void CPU::execute_instruction()
                 return;
             }
 
-            u32 csr_val = readCSR(csr);
+            // a CSR instruction on an unknown number is illegal, before any side effect (01 3.2)
+            if (funct3 != 0b000 && !isKnownCSR(csr)) {
+                triggerTrap(false, CPU_MAIN_ILLEGAL_INSTRUCTION);
+                return;
+            }
+
+            u32 csr_val = (funct3 != 0b000) ? readCSR(csr) : 0;
 
             switch (funct3)
             {
@@ -1185,37 +1216,71 @@ bool CPU::isReadOnlyCSR(u16 csr)
     return (csr >> 10) == 3;
 }
 
+// CSR numbers of the table of 01 3.2; any other number is illegal
+bool CPU::isKnownCSR(u16 csr)
+{
+    switch (csr)
+    {
+        case CSR_MSTATUS: case CSR_MISA: case CSR_MIE: case CSR_MTVEC:
+        case CSR_MCOUNTEREN: case CSR_MENVCFG: case CSR_MSTATUSH: case CSR_MENVCFGH:
+        case CSR_MSCRATCH: case CSR_MEPC: case CSR_MCAUSE: case CSR_MTVAL: case CSR_MIP:
+        case CSR_CYCLE: case CSR_TIME: case CSR_INSTRET:
+        case CSR_CYCLEH: case CSR_TIMEH: case CSR_INSTRETH:
+        case CSR_MVENDORID: case CSR_MARCHID: case CSR_MIMPID: case CSR_MHARTID: case CSR_MCONFIGPTR:
+        case CSR_CARTBANK:
+            return true;
+        default:
+            return false;
+    }
+}
+
 // CSR read/write
 u32 CPU::readCSR(u16 csr)
 {
-    if (csr >= 4096) {
-        triggerTrap(false, CPU_MAIN_ILLEGAL_INSTRUCTION);
-        return 0;
-    }
+    CPUThread& current = threads_[current_thread_];
+    TrapState& trap = current.getTrapState();
 
-    // handle dynamic CSRs
     switch (csr)
     {
-        case 0xC00: // cycle (low 32 bits)
+        case CSR_CYCLE:
             return static_cast<u32>(total_cycles_);
-        case 0xC80: // cycleh (high 32 bits)
+        case CSR_CYCLEH:
             return static_cast<u32>(total_cycles_ >> 32);
 
-        case 0xC02: // instret (low 32 bits): completed instructions of the current thread
-            return static_cast<u32>(threads_[current_thread_].getTotalCycles());
-        case 0xC82: // instreth (high 32 bits)
-            return static_cast<u32>(threads_[current_thread_].getTotalCycles() >> 32);
+        case CSR_INSTRET:
+            return static_cast<u32>(current.getTotalCycles());
+        case CSR_INSTRETH:
+            return static_cast<u32>(current.getTotalCycles() >> 32);
 
-        case 0xC01: // time (low 32 bits)
+        case CSR_TIME:
             return static_cast<u32>(virtual_time_);
-        case 0xC81: // timeh (high 32 bits)
+        case CSR_TIMEH:
             return static_cast<u32>(virtual_time_ >> 32);
 
-        case CSR_CARTBANK: // cartridge bank of the current thread
-            return threads_[current_thread_].getCartBank();
+        case CSR_MHARTID:
+            return static_cast<u32>(current_thread_);
+        case CSR_MISA:
+            return MISA_VALUE;
+        case CSR_MVENDORID: case CSR_MARCHID: case CSR_MIMPID: case CSR_MCONFIGPTR:
+        case CSR_MCOUNTEREN: case CSR_MENVCFG: case CSR_MENVCFGH: case CSR_MSTATUSH:
+            return 0;
+
+        case CSR_CARTBANK:  // cartridge bank of the current thread
+            return current.getCartBank();
+
+        case CSR_MSTATUS:   return trap.mstatus;
+        case CSR_MEPC:      return trap.mepc;
+        case CSR_MCAUSE:    return trap.mcause;
+        case CSR_MTVAL:     return trap.mtval;
+        case CSR_MSCRATCH:  return trap.mscratch;
+
+        case CSR_MTVEC:     return mtvec_;
+        case CSR_MIE:       return mie_;
+        case CSR_MIP:       return mip_;
 
         default:
-            return mem_.read32(MMAP_CSR_REGISTERS + csr * sizeof(u32));
+            triggerTrap(false, CPU_MAIN_ILLEGAL_INSTRUCTION);
+            return 0;
     }
 }
 
@@ -1226,14 +1291,33 @@ void CPU::writeCSR(u16 csr, u32 value)
         return;
     }
 
-    // the cartridge bank is private to the current thread
-    if (csr == CSR_CARTBANK) {
-        threads_[current_thread_].setCartBank(static_cast<u16>(value & 0xFFFF));
-        return;
-    }
+    CPUThread& current = threads_[current_thread_];
+    TrapState& trap = current.getTrapState();
 
-    // write in the register
-    mem_.write32(MMAP_CSR_REGISTERS + csr * sizeof(u32), value);
+    switch (csr)
+    {
+        case CSR_MSTATUS:   trap.mstatus = value; return;
+        case CSR_MEPC:      trap.mepc = value; return;
+        case CSR_MCAUSE:    trap.mcause = value; return;
+        case CSR_MTVAL:     trap.mtval = value; return;
+        case CSR_MSCRATCH:  trap.mscratch = value; return;
+
+        case CSR_MTVEC:     mtvec_ = value; return;
+        case CSR_MIE:       mie_ = value; return;
+        case CSR_MIP:       mip_ = value; return;
+
+        // writes ignored: the ISA and the constant CSRs cannot change
+        case CSR_MISA: case CSR_MCOUNTEREN: case CSR_MENVCFG: case CSR_MENVCFGH: case CSR_MSTATUSH:
+            return;
+
+        case CSR_CARTBANK:  // cartridge bank of the current thread
+            current.setCartBank(static_cast<u16>(value & 0xFFFF));
+            return;
+
+        default:
+            triggerTrap(false, CPU_MAIN_ILLEGAL_INSTRUCTION);
+            return;
+    }
 }
 
 } // namespace vc

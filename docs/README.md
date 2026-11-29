@@ -21,7 +21,7 @@ The project has four parts:
 - A 32 MiB memory map with a private zone for the thread state.
 - A cartridge device: the console checks a `.n32` file at reset, reads its chunk index and exposes it through a control block and a bank-switched window.
 - A boot ROM that draws a logo with a fade-in and an "insert a cartridge" message in Framebuffer A (640x384, RGB565), and a trap screen.
-- `vchost`: window or headless run at 25 MHz and 60 fps, with the boot ROM and a cartridge given on the command line.
+- `vchost`: window or headless run at 18 MHz and 60 fps, with the boot ROM and a cartridge given on the command line.
 - `n32asm`: assembler and disassembler with a preprocessor, and the `rscv` and `rom` outputs.
 - `n32pack`: builds a `.n32` cartridge from a JSON manifest, the chunks of `n32asm` and asset files.
 
@@ -50,7 +50,7 @@ Everything else (video modes, GPU, inputs, audio, DMA, DSP, memory card) is not 
 | Page | Content |
 |------|---------|
 | [CPU](console/cpu/README.md) | The instruction set, the cycle model and the idle state |
-| [Threads](console/cpu/threads.md) | The 8 cooperative threads, their states, control blocks and stacks |
+| [Threads](console/cpu/threads.md) | The 8 cooperative threads, their states, context and stacks |
 | [Instructions](console/cpu/instructions.md) | The six thread instructions and the event codes of `sleep.t` and `wake.t` |
 | [CSR registers](console/cpu/csr.md) | The control and status registers |
 | [Traps](console/cpu/traps.md) | How a trap is taken, its causes, `ecall` and `mret` |
