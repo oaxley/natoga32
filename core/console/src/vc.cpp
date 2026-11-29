@@ -384,3 +384,57 @@ uint32_t vc_getThreadRegister(VC_Console_t* console, int thread_id, int reg_num)
     auto& thread = console->ptr->getCPU().getThread(thread_id);
     return thread.getRegisters()[reg_num];
 }
+
+uint32_t vc_getThreadWaitKey(VC_Console_t* console, int thread_id)
+{
+    if (!console || !console->ptr || thread_id < 0 || thread_id >= 8) {
+        return 0;
+    }
+
+    return console->ptr->getCPU().getThread(thread_id).getWaitKey();
+}
+
+uint64_t vc_getThreadSleepUntil(VC_Console_t* console, int thread_id)
+{
+    if (!console || !console->ptr || thread_id < 0 || thread_id >= 8) {
+        return 0;
+    }
+
+    return console->ptr->getCPU().getThread(thread_id).getSleepUntil();
+}
+
+uint64_t vc_getThreadInstret(VC_Console_t* console, int thread_id)
+{
+    if (!console || !console->ptr || thread_id < 0 || thread_id >= 8) {
+        return 0;
+    }
+
+    return console->ptr->getCPU().getThread(thread_id).getTotalCycles();
+}
+
+uint32_t vc_getThreadCsr(VC_Console_t* console, int thread_id, uint16_t csr)
+{
+    if (!console || !console->ptr || thread_id < 0 || thread_id >= 8) {
+        return 0;
+    }
+
+    return console->ptr->getCPU().peekCSR(csr, thread_id);
+}
+
+void vc_setCsr(VC_Console_t* console, int thread_id, uint16_t csr, uint32_t value)
+{
+    if (!console || !console->ptr || thread_id < 0 || thread_id >= 8) {
+        return;
+    }
+
+    console->ptr->getCPU().pokeCSR(csr, value, thread_id);
+}
+
+void vc_setThreadPc(VC_Console_t* console, int thread_id, uint32_t pc)
+{
+    if (!console || !console->ptr || thread_id < 0 || thread_id >= 8) {
+        return;
+    }
+
+    console->ptr->getCPU().getThread(thread_id).setPC(pc);
+}

@@ -129,16 +129,30 @@ void CPU::wakeThreadOnEvent(u32 event)
 }
 
 // debug access: unknown numbers read 0 and writes to them are ignored, no trap is raised
-u32 CPU::peekCSR(u16 csr)
+// the thread is selected for the access only, current_thread_ is not changed
+u32 CPU::peekCSR(u16 csr, int tid)
 {
-    return isKnownCSR(csr) ? readCSR(csr) : 0;
+    if (!isKnownCSR(csr)) {
+        return 0;
+    }
+
+    int saved = current_thread_;
+    current_thread_ = tid;
+    u32 value = readCSR(csr);
+    current_thread_ = saved;
+    return value;
 }
 
-void CPU::pokeCSR(u16 csr, u32 value)
+void CPU::pokeCSR(u16 csr, u32 value, int tid)
 {
-    if (isKnownCSR(csr) && !isReadOnlyCSR(csr)) {
-        writeCSR(csr, value);
+    if (!isKnownCSR(csr) || isReadOnlyCSR(csr)) {
+        return;
     }
+
+    int saved = current_thread_;
+    current_thread_ = tid;
+    writeCSR(csr, value);
+    current_thread_ = saved;
 }
 
 void CPU::setCartridge(const Cartridge* cart)

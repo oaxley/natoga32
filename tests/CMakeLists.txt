@@ -15,6 +15,7 @@ add_executable(vctests
     libvc/test_memory.cpp
     libvc/test_decoder.cpp
     libvc/test_console.cpp
+    libvc/test_host_api.cpp
     libvc/test_bootrom.cpp
     libvc/test_crc32.cpp
     libvc/test_cartridge.cpp

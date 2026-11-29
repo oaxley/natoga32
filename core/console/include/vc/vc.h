@@ -345,6 +345,58 @@ uint32_t vc_getThreadPc(VC_Console_t* console, int thread_id);
  */
 uint32_t vc_getThreadRegister(VC_Console_t* console, int thread_id, int reg_num);
 
+/**
+ * Get the waitkey value of a thread (0 when none)
+ * @param console Console instance
+ * @param thread_id Thread ID (0-7)
+ * @return Waitkey value
+ */
+uint32_t vc_getThreadWaitKey(VC_Console_t* console, int thread_id);
+
+/**
+ * Get the wake-up cycle of a sleeping thread (0 when none)
+ * @param console Console instance
+ * @param thread_id Thread ID (0-7)
+ * @return Cycle at which the thread wakes up
+ */
+uint64_t vc_getThreadSleepUntil(VC_Console_t* console, int thread_id);
+
+/**
+ * Get the number of instructions completed by a thread (the instret counter)
+ * @param console Console instance
+ * @param thread_id Thread ID (0-7)
+ * @return Instruction count
+ */
+uint64_t vc_getThreadInstret(VC_Console_t* console, int thread_id);
+
+/**
+ * Get a CSR of a thread. Shared CSRs give the same value for every thread.
+ * Never raises a trap: an unknown CSR number reads 0.
+ * @param console Console instance
+ * @param thread_id Thread ID (0-7)
+ * @param csr CSR number (0-4095)
+ * @return CSR value
+ */
+uint32_t vc_getThreadCsr(VC_Console_t* console, int thread_id, uint16_t csr);
+
+/**
+ * Set a CSR of a thread (tests and debugger).
+ * Never raises a trap: unknown and read-only CSR numbers are ignored.
+ * @param console Console instance
+ * @param thread_id Thread ID (0-7)
+ * @param csr CSR number (0-4095)
+ * @param value New value
+ */
+void vc_setCsr(VC_Console_t* console, int thread_id, uint16_t csr, uint32_t value);
+
+/**
+ * Set the program counter of a thread (tests and debugger)
+ * @param console Console instance
+ * @param thread_id Thread ID (0-7)
+ * @param pc New program counter
+ */
+void vc_setThreadPc(VC_Console_t* console, int thread_id, uint32_t pc);
+
 
 #ifdef __cplusplus
 }

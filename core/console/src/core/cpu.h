@@ -59,9 +59,9 @@ public:
 
     // debug access
     CPUThread& getThread(int id);
-    // CSR of the current thread (shared CSRs give the same value for every thread), no trap
-    u32 peekCSR(u16 csr);
-    void pokeCSR(u16 csr, u32 value);
+    // CSR of a thread (shared CSRs give the same value for every thread), no trap
+    u32 peekCSR(u16 csr, int tid);
+    void pokeCSR(u16 csr, u32 value, int tid);
     int getCurrentThreadID() const;
     CPUState getState() const;
     u64 getTotalCycles() const;
