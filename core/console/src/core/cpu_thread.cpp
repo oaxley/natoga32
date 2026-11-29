@@ -37,21 +37,18 @@ void CPUThread::init(Memory& mem, int tid, u32 entrypoint)
     // thread id
     id_ = tid;
 
-    // thread control block: reset all the private state
-    tcb_ = mem.memview<ThreadControlBlock>(MMAP_THREADS_TCB_BASE + tid * MMAP_THREAD_TCB_SIZE, 1).data();
-    *tcb_ = ThreadControlBlock{};
-    tcb_->state = static_cast<u8>(ThreadState::Free);
-    tcb_->pc = entrypoint;
+    // thread context: reset all the state
+    registers_.fill(0);
+    pc_ = entrypoint;
+    state_ = ThreadState::Free;
+    waitkey_ = 0;
+    sleep_until_ = 0;
+    total_cycles_ = 0;
+    cartbank_ = 0;
+    trap_ = {};
 
     // set the canary at the bottom of the thread stack
     mem.write32(getCanaryAddr(), STACK_CANARY_VALUE);
-
-    // set registers
-    int regsize = THREADS_REGISTERS * sizeof(u32);
-    registers_ = mem.memview<u32>(MMAP_THREADS_REG_BASE + tid * regsize, THREADS_REGISTERS);
-    for (auto& reg : registers_) {
-        reg = 0;
-    }
 
     // SP starts at the top of the thread stack (16-byte aligned, grows downward), TP on the TLS
     registers_[SP_REG] = getSP();
@@ -67,11 +64,11 @@ bool CPUThread::checkStackCanary(Memory& mem) const
 void CPUThread::sleep(u64 current_cycles, u32 waitkey_value, u32 sleep_cycles)
 {
     if (waitkey_value > 0) {
-        tcb_->waitkey = waitkey_value;
+        waitkey_ = waitkey_value;
     }
 
     if (sleep_cycles > 0) {
-        tcb_->sleep_until = current_cycles + static_cast<u64>(sleep_cycles);
+        sleep_until_ = current_cycles + static_cast<u64>(sleep_cycles);
     }
 
     setState(ThreadState::Sleeping);
@@ -80,8 +77,8 @@ void CPUThread::sleep(u64 current_cycles, u32 waitkey_value, u32 sleep_cycles)
 void CPUThread::wake()
 {
     setState(ThreadState::Ready);
-    tcb_->waitkey = 0;
-    tcb_->sleep_until = 0;
+    waitkey_ = 0;
+    sleep_until_ = 0;
 }
 
 void CPUThread::end()
