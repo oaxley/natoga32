@@ -216,14 +216,16 @@ TEST_CASE("Thread instructions", "[cpu][instruction][thread]") {
     }
 }
 
-TEST_CASE("NEW.T resets the Thread Control Block of the reused slot", "[cpu][instruction][thread]") {
+TEST_CASE("NEW.T resets the thread context of the reused slot", "[cpu][instruction][thread]") {
     InstructionTest test;
 
-    // dirty the TCB of thread 1 (the first Free slot), as a previous use would
-    u32 tcb = MMAP_THREADS_TCB_BASE + 1 * MMAP_THREAD_TCB_SIZE;
-    test.mem.write32(tcb + 0x08, 0x1234);       // waitkey
-    test.mem.write32(tcb + 0x10, 77);           // sleep_until
-    test.mem.write32(tcb + 0x18, 88);           // total_cycles
+    // dirty the context of thread 1 (the first Free slot), as a previous use would
+    test.getCtx(1).sleep(100, 0x1234, 77);      // waitkey, sleep_until
+    test.getCtx(1).wake();                      // back to Ready, then Free: the fields stay dirty
+    test.getCtx(1).setState(ThreadState::Free);
+    for (int i = 0; i < 88; i++) {
+        test.getCtx(1).incrementCycles();       // total_cycles
+    }
 
     u32 entry = MMAP_CODE + 0x100;
     test.setReg(3, entry);
@@ -231,9 +233,9 @@ TEST_CASE("NEW.T resets the Thread Control Block of the reused slot", "[cpu][ins
     test.execute();
 
     REQUIRE(test.getReg(2) == 1);
-    REQUIRE(test.mem.read8(tcb) == static_cast<u8>(ThreadState::Ready));
-    REQUIRE(test.mem.read32(tcb + 0x04) == entry);
-    REQUIRE(test.mem.read32(tcb + 0x08) == 0);
-    REQUIRE(test.mem.read32(tcb + 0x10) == 0);
-    REQUIRE(test.mem.read32(tcb + 0x18) == 0);
+    REQUIRE(test.getCtx(1).getState() == ThreadState::Ready);
+    REQUIRE(test.getCtx(1).getPC() == entry);
+    REQUIRE(test.getCtx(1).getWaitKey() == 0);
+    REQUIRE(test.getCtx(1).getSleepUntil() == 0);
+    REQUIRE(test.getCtx(1).getTotalCycles() == 0);
 }
