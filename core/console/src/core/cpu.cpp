@@ -404,12 +404,6 @@ bool CPU::insideZone(u32 addr, u32 size, u32 base, size_t zone_size)
     return start >= zone_start && end <= zone_end;
 }
 
-// true when the access touches the private thread zone
-bool CPU::isPrivateAccess(u32 addr, u32 size) const
-{
-    return touchesZone(addr, size, MMAP_THREADS_PRIVATE_BASE, MMAP_THREADS_PRIVATE_SIZE);
-}
-
 // little-endian value of size bytes in the cartridge window, seen through the bank of the current thread
 u32 CPU::readWindow(u32 addr, u32 size) const
 {
@@ -552,13 +546,13 @@ void CPU::execute_instruction()
                 return;
             }
 
-            // programs cannot read the private thread zone, nor an access split on the edge of a cartridge zone
+            // programs cannot read an access split on the edge of a cartridge zone
             u32 size = accessSize(funct3);
             bool in_window = insideZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE);
             bool in_control = insideZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE);
             bool split_window = !in_window && touchesZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE);
             bool split_control = !in_control && touchesZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE);
-            if (isPrivateAccess(addr, size) || split_window || split_control) {
+            if (split_window || split_control) {
                 triggerTrap(false, CPU_LOAD_ACCESS_FAULT, addr);
                 return;     // don't do PC+4, rd is unchanged
             }
@@ -597,10 +591,9 @@ void CPU::execute_instruction()
                 return;
             }
 
-            // programs cannot write the private thread zone, nor the cartridge zones
+            // programs cannot write the cartridge zones
             u32 size = accessSize(funct3);
-            if (isPrivateAccess(addr, size) ||
-                touchesZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE) ||
+            if (touchesZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE) ||
                 touchesZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE)) {
                 triggerTrap(false, CPU_STORE_ACCESS_FAULT, addr);
                 return;     // don't do PC+4, memory is unchanged

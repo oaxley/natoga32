@@ -41,15 +41,7 @@ TEST_CASE("CPU Basics", "[cpu][basic]") {
                         REQUIRE(registers[r] == value);
                         break;
                     }
-                    case 4:    // specific value for TP (x4)
-                    {
-                        // 256B of thread local storage per thread
-                        u32 value = 0x0020'6000 + tid * 256;
-                        REQUIRE(thread.getTP() == value);
-                        REQUIRE(registers[r] == value);
-                        break;
-                    }
-                    default:
+                    default:    // tp (x4) is 0: no console TLS
                         REQUIRE(registers[r] == 0);
                         break;
                 }

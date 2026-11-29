@@ -66,7 +66,6 @@ public:
     // Getters
     u32 getPC() const { return pc_; }
     u32 getSP() const { return MMAP_STACK_BASE + (id_ + 1) * MMAP_THREAD_STACK_SIZE; }
-    u32 getTP() const { return MMAP_THREADS_TLS_BASE + id_ * MMAP_THREAD_TLS_SIZE; }
     ThreadState getState() const { return state_; }
     u32 getWaitKey() const { return waitkey_; }
     u64 getSleepUntil() const { return sleep_until_; }

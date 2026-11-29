@@ -23,7 +23,6 @@ namespace vc
 //----- constants
 // Specific Registers
 constexpr int SP_REG = 2;
-constexpr int TP_REG = 4;
 
 
 //----- CPUThread class definition
@@ -50,9 +49,8 @@ void CPUThread::init(Memory& mem, int tid, u32 entrypoint)
     // set the canary at the bottom of the thread stack
     mem.write32(getCanaryAddr(), STACK_CANARY_VALUE);
 
-    // SP starts at the top of the thread stack (16-byte aligned, grows downward), TP on the TLS
+    // SP starts at the top of the thread stack (16-byte aligned, grows downward); TP stays 0, no console TLS (01 3.1)
     registers_[SP_REG] = getSP();
-    registers_[TP_REG] = getTP();
 }
 
 bool CPUThread::checkStackCanary(Memory& mem) const

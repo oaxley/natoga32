@@ -96,10 +96,9 @@ private:
     // interruption / exception trigger
     void triggerTrap(bool is_interrupt, u32 cause, u32 trap_value = 0);
 
-    // memory protection of the private thread zone and the cartridge zones
+    // memory protection of the cartridge zones
     static bool touchesZone(u32 addr, u32 size, u32 base, size_t zone_size);
     static bool insideZone(u32 addr, u32 size, u32 base, size_t zone_size);
-    bool isPrivateAccess(u32 addr, u32 size) const;
     u32 readWindow(u32 addr, u32 size) const;
     static u32 accessSize(u32 funct3);
 
