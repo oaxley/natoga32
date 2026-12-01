@@ -39,7 +39,7 @@ Everything else is not an instruction of the console.
 | Zbkb | `pack`, `packh` (`rev8` is shared with Zbb) |
 | Zicond | `czero.eqz`, `czero.nez` |
 | CSR | `csrrw`, `csrrs`, `csrrc`, `csrrwi`, `csrrsi`, `csrrci`. See [CSR registers](csr.md) |
-| System | `ecall`, `mret`. See [Traps](traps.md) |
+| System | `ecall`, `ebreak`, `mret`, `wfi`. See [Traps](traps.md) |
 | Custom (opcode `0x0B`) | `new.t`, `yield.t`, `id.t`, `sleep.t`, `wake.t`, `end.t`. See [Instructions](instructions.md) |
 
 The other instructions of Zbkb (`brev8`, `zip`, `unzip`, ...) and Zbkx are not part of the console: they raise an illegal instruction trap.
@@ -60,12 +60,14 @@ Opcode `0x0F` with another `funct3` raises an illegal instruction trap.
 | Write to a read-only CSR | Illegal instruction trap |
 | Known opcode with an unassigned `funct3`, `funct7` or `rs2` field (for example a branch with `funct3` 2 or 3, a shift with `shamt` 32 or more, or opcode `0x0B` with `funct3` 3 or 6) | Illegal instruction trap |
 | Opcode `0x73`, `funct3` 0, with a `funct12` other than `ecall`, `ebreak`, `mret`, `wfi`, or with `rd` or `rs1` not 0 | Illegal instruction trap |
-| `ebreak`, `wfi` | Does nothing: the PC moves to the next instruction. What they should do is not decided yet |
+| `ebreak` | Breakpoint trap (3), see [Traps](traps.md#ebreak-and-wfi) |
+| `wfi` | Does nothing: the PC moves to the next instruction |
+| Misaligned load, store, jump or branch target | Misaligned trap (4, 6 or 0), see [Traps](traps.md#alignment) |
 
 `div` and `divu` by zero return `0xFFFF_FFFF`, `rem` and `remu` by zero return the dividend.
 `div` of `0x8000_0000` by -1 returns `0x8000_0000` and `rem` returns 0.
 `jalr` clears bit 0 of the target.
-There is no check on the alignment of an address.
+Loads, stores and jump targets must be aligned, see [Alignment](traps.md#alignment).
 
 
 ## Cycle counters

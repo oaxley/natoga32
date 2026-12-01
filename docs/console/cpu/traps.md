@@ -5,7 +5,7 @@ This page describes what the CPU does when an instruction cannot complete: how a
 ## Overview
 
 A trap stops the current instruction and jumps to a handler written in the program.
-The CPU raises traps for errors and for `ecall`.
+The CPU raises traps for errors, `ecall` and `ebreak`.
 It raises no interrupt: the interrupt bit of `mcause` is never set today.
 
 A trap runs in the thread that trapped.
@@ -17,8 +17,10 @@ When an instruction traps, the CPU does these steps:
 
 1. `mepc` receives the address of the instruction that trapped.
 2. `mcause` receives the cause code (see [Causes](#causes)).
-3. `mtval` receives a value that goes with the cause: the faulting address for an access fault, 0 for the other causes.
+3. `mtval` receives a value that goes with the cause (see the `mtval` column of [Causes](#causes)).
 4. The PC becomes the value of `mtvec`.
+
+`mtvec` is direct mode only: every trap jumps to the same address. Its bits 1:0 always read 0, and so do the bits 1:0 of `mepc`: a write keeps only the multiple of 4.
 
 The registers are not saved and `mstatus` is not changed.
 The handler must save what it uses.
@@ -50,9 +52,13 @@ The address 0 cannot be a handler.
 
 | `mcause` | Name | Raised by | `mtval` |
 |----------|------|-----------|---------|
+| 0 | Instruction address misaligned | A taken branch, `jal`, `jalr` or `new.t` whose target is not a multiple of 4. See [Alignment](#alignment) | The target |
 | 1 | Instruction access fault | A fetch where the 4 bytes at the PC touch the cartridge control zone or the cartridge window | The PC |
 | 2 | Illegal instruction | An opcode that does not exist, an unassigned encoding of a known opcode, a write to a read-only CSR | 0 |
+| 3 | Breakpoint | `ebreak` | The PC of the `ebreak` |
+| 4 | Load address misaligned | A load whose address is not a multiple of its size | The address of the load |
 | 5 | Load access fault | A load that crosses the edge of a cartridge zone | The address of the load |
+| 6 | Store address misaligned | A store whose address is not a multiple of its size | The address of the store |
 | 7 | Store access fault | A store that touches a cartridge zone | The address of the store |
 | 11 | Environment call from M-mode | `ecall` | 0 |
 | 24 | Main thread exit | `end.t` in thread 0 | 0 |
@@ -60,7 +66,7 @@ The address 0 cannot be a handler.
 | 26 | Stack overflow | `yield.t`, `sleep.t` or `end.t` when the stack canary has changed. Fatal: every other thread stops | 0 |
 | 27 | Deadlock | `sleep.t` or `end.t` when no thread is Ready and none can wake up | 0 |
 
-The values 1, 2, 5, 7 and 11 are the RISC-V ones.
+The values 0 to 7 and 11 are the RISC-V ones.
 The values 24 to 27 are specific to the console.
 
 ### Access faults
@@ -71,11 +77,11 @@ For a program:
 | Access | Result |
 |--------|--------|
 | Load fully inside the cartridge control zone or the cartridge window | Works. The window is read through `cartbank` |
-| Load that starts outside a cartridge zone and ends inside it, or the reverse | Load access fault (5) |
+| Aligned load that starts outside a cartridge zone and ends inside it, or the reverse | Load access fault (5). Zone edges are multiples of 4, so an aligned load never does this: a load across an edge is misaligned (4) first |
 | Store that touches the cartridge control zone or the cartridge window | Store access fault (7) |
 | Fetch that touches the cartridge control zone or the cartridge window | Instruction access fault (1) |
 
-"Touches" includes an access that overlaps the zone by one byte: a word at `0x0020_4FFE` faults.
+The alignment check comes first: a word at `0x0020_4FFE` raises 4 or 6, not 5 or 7.
 The check uses the size of the access (1, 2 or 4 bytes).
 Outside these rules, there is no access fault: an address beyond the 32 MiB reads 0 and a write is ignored.
 The CSR zone and the thread state have no addresses: a load or a store cannot reach them.
@@ -90,7 +96,19 @@ The CPU raises an illegal instruction trap (2) for:
 - a CSR instruction that writes a read-only CSR, or that uses a CSR number not in the list, see [CSR registers](csr.md#access-rules);
 - a known opcode with an unassigned `funct3`, `funct7` or `rs2` field, see [CPU](README.md#what-the-cpu-does-with-the-rest).
 
-`ebreak` and `wfi` do not trap: they do nothing for now.
+### Alignment
+
+The CPU has no compressed instructions and does not support misaligned accesses, as RISC-V without the C extension:
+
+- `lh`, `lhu`, `sh` need an address multiple of 2; `lw`, `sw` a multiple of 4. `lb`, `lbu`, `sb` have no rule. Otherwise: trap 4 (load) or 6 (store), nothing is read or written.
+- The target of a taken branch, `jal`, `jalr` (after clearing bit 0) and the entry of `new.t` must be a multiple of 4. Otherwise: trap 0 on the jump itself, `mepc` = the jump, `rd` unchanged, no thread created. A branch that is not taken never traps.
+
+So the PC of a thread is always a multiple of 4.
+
+### `ebreak` and `wfi`
+
+- `ebreak` raises the trap 3, `mepc` = `mtval` = its address. A handler that wants to go on resumes after it.
+- `wfi` is a hint: it does nothing and the PC moves to the next instruction. Threads wait with `sleep.t`.
 
 ### Thread traps
 

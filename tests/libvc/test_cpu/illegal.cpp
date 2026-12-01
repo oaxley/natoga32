@@ -100,15 +100,27 @@ TEST_CASE("Unassigned encodings raise an illegal instruction trap", "[cpu][trap]
     REQUIRE(test.getReg(5) == 0xAAAA'5555);
 }
 
-TEST_CASE("ebreak and wfi still move to the next instruction", "[cpu][illegal]") {
-    // what these two should do is not decided yet: they stay no-ops for now
-    auto instruction = GENERATE(0x0010'0073u, 0x1050'0073u);
-
+TEST_CASE("ebreak raises a breakpoint, wfi moves to the next instruction", "[cpu][illegal][trap]") {
     InstructionTest test;
     test.writeCsr(CSR_MTVEC, HANDLER);
-    test.loadInstruction(instruction);
-    test.execute();
 
-    REQUIRE(test.deltaPC() == 4);
-    REQUIRE(readCsr(test, CSR_MCAUSE) == 0);
+    SECTION("ebreak: cause 3, mepc = mtval = its PC (04 3.3)") {
+        test.loadInstruction(0x0010'0073u);     // EBREAK
+        u32 pc = test.getPC();
+        test.execute();
+
+        REQUIRE(readCsr(test, CSR_MCAUSE) == CPU_BREAKPOINT);
+        REQUIRE(readCsr(test, CSR_MEPC) == pc);
+        REQUIRE(readCsr(test, CSR_MTVAL) == pc);
+        REQUIRE(test.getPC() == HANDLER);
+        REQUIRE(test.getCtx().getTotalCycles() == 0);   // not counted in instret
+    }
+
+    SECTION("wfi: a hint, no trap (04 3.3)") {
+        test.loadInstruction(0x1050'0073u);     // WFI
+        test.execute();
+
+        REQUIRE(test.deltaPC() == 4);
+        REQUIRE(readCsr(test, CSR_MCAUSE) == 0);
+    }
 }

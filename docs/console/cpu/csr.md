@@ -46,13 +46,13 @@ The reset clears every CSR to 0, except `misa` and the identification CSRs, whic
 | `0x300` | `mstatus` | Per thread | Read/write | Bits 3 (MIE) and 7 (MPIE) are changed by `mret`. See [Traps](traps.md#mret) |
 | `0x301` | `misa` | Constant | Read-only in practice | Value `0x4080_1102`. Writes are ignored. See [misa](#misa) |
 | `0x304` | `mie` | Shared | Read/write | Storage only: no interrupt is raised yet |
-| `0x305` | `mtvec` | Shared | Read/write | Address of the trap handler. 0 = no handler. See [Traps](traps.md#trap-entry) |
+| `0x305` | `mtvec` | Shared | Read/write | Address of the trap handler, direct mode only: bits 1:0 read 0. 0 = no handler. See [Traps](traps.md#trap-entry) |
 | `0x306` | `mcounteren` | Constant | Read/write | Always 0. Writes are ignored |
 | `0x30A` | `menvcfg` | Constant | Read/write | Always 0. Writes are ignored |
 | `0x310` | `mstatush` | Constant | Read/write | Always 0. Writes are ignored |
 | `0x31A` | `menvcfgh` | Constant | Read/write | Always 0. Writes are ignored |
 | `0x340` | `mscratch` | Per thread | Read/write | Storage only. A trap handler can use it to save a register |
-| `0x341` | `mepc` | Per thread | Read/write | Address of the instruction that trapped. `mret` resumes at `mepc + 4` |
+| `0x341` | `mepc` | Per thread | Read/write | Address of the instruction that trapped. Bits 1:0 read 0. `mret` resumes at `mepc + 4` |
 | `0x342` | `mcause` | Per thread | Read/write | Cause of the last trap |
 | `0x343` | `mtval` | Per thread | Read/write | Value that goes with the cause (an address, or 0) |
 | `0x344` | `mip` | Shared | Read/write | Storage only |

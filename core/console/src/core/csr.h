@@ -47,6 +47,12 @@ constexpr u16 CSR_CARTBANK = 0x7C0;
 constexpr u16 CSR_MIE      = 0x304;      // interrupt enable (shared)
 constexpr u16 CSR_MIP      = 0x344;      // interrupt pending (shared)
 
+// mie / mip bits (04 3.6)
+constexpr u32 MIX_MSI      = 1u << 3;    // machine software interrupt
+constexpr u32 MIX_MTI      = 1u << 7;    // machine timer interrupt
+constexpr u32 MIX_MEI      = 1u << 11;   // machine external interrupt
+constexpr u32 MIX_MASK     = MIX_MSI | MIX_MTI | MIX_MEI;
+
 // scratch register
 constexpr u16 CSR_MSCRATCH = 0x340;      // scratch register (per thread)
 

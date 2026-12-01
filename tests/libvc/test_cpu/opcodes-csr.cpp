@@ -128,11 +128,11 @@ TEST_CASE("CSR Instructions Immediate", "[cpu][instruction][csr]") {
     InstructionTest test;
 
     SECTION("CSRRWI") {
-        test.writeCsr(CSR_MTVEC, 0xDEADBEEF);     // Initialize mtvec with a value
+        test.writeCsr(CSR_MTVEC, 0xDEADBEEF);     // mtvec bits 1:0 read 0 (04 3.4)
         test.loadInstruction(0x3057D6F3);   // CSRRWI x13, mtvec, 15
         test.execute();
-        REQUIRE(test.getReg(13) == 0xDEADBEEF);        // x13 should contain old CSR value
-        REQUIRE(test.readCsr(CSR_MTVEC) == 0x0000000F); // CSR should contain immediate value 15
+        REQUIRE(test.getReg(13) == 0xDEADBEEC);        // x13 should contain old CSR value
+        REQUIRE(test.readCsr(CSR_MTVEC) == 0x0000000C); // immediate 15, bits 1:0 cleared
         REQUIRE(test.deltaPC() == 4);
     }
 

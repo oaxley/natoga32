@@ -328,6 +328,13 @@ void CPU::newT(u8 rd, u8 rs1)
     auto& thread = threads_[current_thread_];
     auto& registers = thread.getRegisters();
 
+    // the entry is checked like a jalr target: no slot used, rd unchanged (04 3.2)
+    u32 entry = registers[rs1];
+    if (entry & 3) {
+        triggerTrap(false, CPU_INSTRUCTION_ADDRESS_MISALIGNED, entry);
+        return;
+    }
+
     // find a free slot
     for (int tid = 0; tid < THREADS_COUNT; tid++) {
         auto& t = threads_[tid];
@@ -489,8 +496,14 @@ void CPU::execute_instruction()
 
         case OP_JAL:        // jump and link
         {
+            // the target must be a multiple of 4: cause 0 on the jump, rd unchanged (04 3.2)
+            u32 target = pc + decoder::immTypeJ(instruction);
+            if (target & 3) {
+                triggerTrap(false, CPU_INSTRUCTION_ADDRESS_MISALIGNED, target);
+                break;
+            }
             registers[rd] = pc + 4;
-            pc += decoder::immTypeJ(instruction);;
+            pc = target;
             break;
         }
 
@@ -504,6 +517,10 @@ void CPU::execute_instruction()
 
             i32 imm = decoder::immTypeI(instruction);
             u32 target = (urs1 + imm) & ~1;
+            if (target & 3) {
+                triggerTrap(false, CPU_INSTRUCTION_ADDRESS_MISALIGNED, target);
+                break;
+            }
             registers[rd] = pc + 4;
             pc = target;
             break;
@@ -542,7 +559,12 @@ void CPU::execute_instruction()
             }
 
             if (take_branch) {
-                pc += imm;
+                u32 target = pc + imm;
+                if (target & 3) {
+                    triggerTrap(false, CPU_INSTRUCTION_ADDRESS_MISALIGNED, target);
+                    break;
+                }
+                pc = target;
             } else {
                 pc += 4;
             }
@@ -560,8 +582,14 @@ void CPU::execute_instruction()
                 return;
             }
 
-            // programs cannot read an access split on the edge of a cartridge zone
+            // the address must be a multiple of the size, checked before the zones (04 3.2)
             u32 size = accessSize(funct3);
+            if (addr % size != 0) {
+                triggerTrap(false, CPU_LOAD_ADDRESS_MISALIGNED, addr);
+                return;
+            }
+
+            // programs cannot read an access split on the edge of a cartridge zone
             bool in_window = insideZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE);
             bool in_control = insideZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE);
             bool split_window = !in_window && touchesZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE);
@@ -605,8 +633,14 @@ void CPU::execute_instruction()
                 return;
             }
 
-            // programs cannot write the cartridge zones
+            // the address must be a multiple of the size, checked before the zones (04 3.2)
             u32 size = accessSize(funct3);
+            if (addr % size != 0) {
+                triggerTrap(false, CPU_STORE_ADDRESS_MISALIGNED, addr);
+                return;
+            }
+
+            // programs cannot write the cartridge zones
             if (touchesZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE) ||
                 touchesZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE)) {
                 triggerTrap(false, CPU_STORE_ACCESS_FAULT, addr);
@@ -1127,8 +1161,10 @@ void CPU::execute_instruction()
 
                             break;
                         }
-                        case 0x001:     // EBREAK: not decided yet, does nothing
-                        case 0x105:     // WFI: not decided yet, does nothing
+                        case 0x001:     // EBREAK: breakpoint, mepc = mtval = its PC (04 3.3)
+                            triggerTrap(false, CPU_BREAKPOINT, pc);
+                            return;
+                        case 0x105:     // WFI: a hint, does nothing; threads wait with sleep.t (04 3.3)
                             break;
                         default:
                             triggerTrap(false, CPU_MAIN_ILLEGAL_INSTRUCTION);
@@ -1298,12 +1334,12 @@ void CPU::writeCSR(u16 csr, u32 value)
     switch (csr)
     {
         case CSR_MSTATUS:   trap.mstatus = value; return;
-        case CSR_MEPC:      trap.mepc = value; return;
+        case CSR_MEPC:      trap.mepc = value & ~3u; return;     // WARL: bits 1:0 read 0 (04 3.4)
         case CSR_MCAUSE:    trap.mcause = value; return;
         case CSR_MTVAL:     trap.mtval = value; return;
         case CSR_MSCRATCH:  trap.mscratch = value; return;
 
-        case CSR_MTVEC:     mtvec_ = value; return;
+        case CSR_MTVEC:     mtvec_ = value & ~3u; return;        // direct mode only: MODE reads 0 (04 3.4)
         case CSR_MIE:       mie_ = value; return;
         case CSR_MIP:       mip_ = value; return;
 

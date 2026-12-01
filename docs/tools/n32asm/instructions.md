@@ -4,7 +4,7 @@ This page lists every instruction and pseudo-instruction that n32asm assembles, 
 
 All names are lower case.
 The [CPU instruction list](../../console/cpu/README.md) is the list of what the console runs.
-The n32asm list is the same, plus two instructions (`wfi`, `ebreak`) that the CPU does not run.
+The n32asm list is the same.
 
 ```asm
 .text
@@ -106,9 +106,9 @@ Operand forms:
 | Instruction | Form | Note |
 |-------------|------|------|
 | `ecall` | `ecall` | Environment call. |
-| `ebreak` | `ebreak` | Assembles to `0x0010_0073`. **The CPU does not run it**: the word does nothing. |
+| `ebreak` | `ebreak` | Assembles to `0x0010_0073`. The CPU raises a breakpoint trap (3). |
 | `mret` | `mret` | Return from a trap handler (`0x3020_0073`). |
-| `wfi` | `wfi` | Assembles to `0x1050_0073`. **The CPU does not run it**: the word does nothing. |
+| `wfi` | `wfi` | Assembles to `0x1050_0073`. The CPU does nothing: the PC moves to the next instruction. |
 | `csrrw` `csrrs` `csrrc` | `csrrw rd, csr, rs1` | Standard RISC-V order. |
 | `csrrwi` `csrrsi` `csrrci` | `csrrwi rd, csr, uimm` | `uimm` is a number from 0 to 31. |
 
@@ -248,8 +248,6 @@ data:
 
 | Case | n32asm | CPU |
 |------|-------|-----|
-| `wfi` | Assembled (`0x1050_0073`). | Not decoded: the word does nothing. |
-| `ebreak` | Assembled (`0x0010_0073`). | Not decoded: the word does nothing. |
 | `fence`, `fence.i` | Assembled. | Decoded, and do nothing: the PC moves to the next instruction. |
 
 Every other instruction of the CPU list is accepted by n32asm.

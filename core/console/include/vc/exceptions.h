@@ -21,9 +21,13 @@
 namespace vc
 {
 
-// CPU Exceptions
+// CPU Exceptions (mcause bit 31 = 0)
+constexpr u32 CPU_INSTRUCTION_ADDRESS_MISALIGNED = 0;
 constexpr u32 CPU_INSTRUCTION_ACCESS_FAULT      = 1;
+constexpr u32 CPU_BREAKPOINT                    = 3;
+constexpr u32 CPU_LOAD_ADDRESS_MISALIGNED       = 4;
 constexpr u32 CPU_LOAD_ACCESS_FAULT             = 5;
+constexpr u32 CPU_STORE_ADDRESS_MISALIGNED      = 6;
 constexpr u32 CPU_STORE_ACCESS_FAULT            = 7;
 constexpr u32 CPU_ECALL_FROM_M_MODE             = 11;
 
@@ -33,5 +37,10 @@ constexpr u32 CPU_THREAD_STACK_OVERFLOW_ERROR   = 26;
 constexpr u32 CPU_THREAD_DEADLOCK               = 27;
 
 constexpr u32 CPU_MAIN_ILLEGAL_INSTRUCTION      = 2;
+
+// CPU Interrupts (mcause bit 31 = 1): built, never raised in this version (04 3.6)
+constexpr u32 CPU_INT_M_SOFTWARE                = 3;
+constexpr u32 CPU_INT_M_TIMER                   = 7;
+constexpr u32 CPU_INT_M_EXTERNAL                = 11;
 
 } // namespace vc
