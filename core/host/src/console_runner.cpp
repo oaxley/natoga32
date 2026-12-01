@@ -129,14 +129,9 @@ int ConsoleRunner::runWindowed()
         FramePacer pacer(HOST_FRAMES_PER_SECOND);
         pacer.start(SDL_GetTicksNS());
 
-        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB565,
-                                    SDL_TEXTUREACCESS_STREAMING,
-                                    VC_VIDEO_WIDTH, VC_VIDEO_HEIGHT);
-        if (!texture) {
-            std::cerr << "SDL_CreateTexture failed: " << SDL_GetError() << "\n";
-            break;
-        }
-        SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+        // the texture follows the screen mode: recreated when the size changes (09 decision 40)
+        uint32_t tex_w = 0, tex_h = 0;
+        bool texture_failed = false;
 
         bool running = true;
         while (running) {
@@ -156,9 +151,32 @@ int ConsoleRunner::runWindowed()
 
             vc_runFrame(console_);
 
+            uint32_t w = 0, h = 0;
+            vc_getVideoSize(console_, &w, &h);
+            if (w == 0 || h == 0) {
+                w = VC_VIDEO_WIDTH;
+                h = VC_VIDEO_HEIGHT;
+            }
+            if (!texture || w != tex_w || h != tex_h) {
+                if (texture) {
+                    SDL_DestroyTexture(texture);
+                }
+                texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB565,
+                                            SDL_TEXTUREACCESS_STREAMING,
+                                            static_cast<int>(w), static_cast<int>(h));
+                if (!texture) {
+                    std::cerr << "SDL_CreateTexture failed: " << SDL_GetError() << "\n";
+                    texture_failed = true;
+                    break;
+                }
+                SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+                tex_w = w;
+                tex_h = h;
+            }
+
             const uint16_t* fb = vc_getFramebuffer(console_);
             if (fb) {
-                SDL_UpdateTexture(texture, nullptr, fb, VC_VIDEO_WIDTH * sizeof(uint16_t));
+                SDL_UpdateTexture(texture, nullptr, fb, static_cast<int>(w * sizeof(uint16_t)));
             }
             SDL_RenderClear(renderer);
             SDL_RenderTexture(renderer, texture, nullptr, nullptr);
@@ -170,6 +188,9 @@ int ConsoleRunner::runWindowed()
                     SDL_DelayPrecise(delay);
                 }
             }
+        }
+        if (texture_failed) {
+            break;
         }
         result = EXIT_SUCCESS;
     } while (false);

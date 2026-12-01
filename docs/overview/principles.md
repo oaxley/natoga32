@@ -39,7 +39,7 @@ The vblank event wakes the threads that sleep on it.
 - Time inside the console is counted in cycles, never in seconds. `sleep.t` durations are in cycles too. The `time` CSR counts 3 MHz ticks derived from the cycles (`cycle` / 6), not from a host clock.
 - When all the threads sleep, the CPU is idle. The cycles still pass, and the console skips the idle stretch in one jump instead of looping one cycle at a time.
 - The vblank event is raised from the cycle count, not from the clock of the host.
-- The only device, the cartridge, has no time of its own. The vblank is the only time-driven event.
+- The devices (the cartridge, the video chip) have no time of their own. The vblank is the only time-driven event; the video chip composes at vblank and takes no cycle.
 
 The host decides how to show the frames: with vsync, or with a timer at 60 fps.
 This never changes what the console computes, only when the host asks for the next frame.

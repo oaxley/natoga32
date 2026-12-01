@@ -32,6 +32,9 @@ constexpr u32 KSTACK_TOP(int slot) { return ROMRAM_KSTACKS + (static_cast<u32>(s
 constexpr u32 STACK_BOTTOM(int slot) { return MMAP_STACK_BASE + static_cast<u32>(slot) * MMAP_STACK_SLOT_SIZE + MMAP_STACK_GUARD_SIZE; }
 constexpr u32 STACK_TOP(int slot) { return MMAP_STACK_BASE + (static_cast<u32>(slot) + 1) * MMAP_STACK_SLOT_SIZE; }
 
+// page 0 of the video slot
+constexpr u32 IO_VIDEO               = IO_BASE + IO_SLOT_VIDEO * IO_SLOT_SIZE;
+
 // page 0 of the cartridge slot
 constexpr u32 IO_CARTRIDGE           = IO_BASE + IO_SLOT_CARTRIDGE * IO_SLOT_SIZE;
 

@@ -272,13 +272,22 @@ void vc_clearError(VC_Console_t* console);
 //----- Video functions
 
 /**
- * Get framebuffer A (VC_VIDEO_WIDTH x VC_VIDEO_HEIGHT pixels, RGB565
- * little-endian, row-major). The pointer stays valid until the console is
- * shut down or destroyed.
+ * Get the framebuffer shown now (RGB565 little-endian, row-major), of the
+ * size given by vc_getVideoSize. The pointer can change at each vblank
+ * (double buffering): call it again after each vc_runFrame.
  * @param console Console instance
  * @return Pointer to the first pixel, or NULL if not initialized
  */
 const uint16_t* vc_getFramebuffer(VC_Console_t* console);
+
+/**
+ * Get the size of the shown picture: the screen mode latched at the last
+ * vblank (640x384 after a reset). Name proposed by 09; final name in 15.
+ * @param console Console instance
+ * @param width Receives the width in pixels (may be NULL)
+ * @param height Receives the height in pixels (may be NULL)
+ */
+void vc_getVideoSize(VC_Console_t* console, uint32_t* width, uint32_t* height);
 
 
 //----- Memory access functions (for debugging)

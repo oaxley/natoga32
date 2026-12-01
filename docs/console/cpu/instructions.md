@@ -116,7 +116,6 @@ If every thread sleeps on a software key without a timer, the CPU raises the dea
 | Event | Value | Use |
 |-------|-------|-----|
 | `HW_VBLANK` | `0x8000_0001` | Triggered by the host at the end of each frame (300,000 cycles), see [libvc C API](../libvc-api.md#events) |
-| `HW_HBLANK` | `0x8000_0002` | Defined, never triggered |
 
 ## Example: wait for the vblank
 

@@ -27,7 +27,7 @@ The addresses and sizes of this page are constants in `sdk/n32hw.json`, see [n32
 0x0030_0000  +--------------------------+
              | Audio RAM           1 MiB|  reserved, not implemented
 0x0040_0000  +--------------------------+
-             | Video RAM           4 MiB|  Framebuffer A at its start
+             | Video RAM           4 MiB|  framebuffers, GP, tiles, OAM...
 0x0080_0000  +--------------------------+
              | Heap                8 MiB|
 0x0100_0000  +--------------------------+
@@ -59,7 +59,7 @@ The addresses and sizes of this page are constants in `sdk/n32hw.json`, see [n32
 | Cartridge Window (CW) | `0x0023_0000` | `0x0026_FFFF` | 256 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
 | Card RAM | `0x0027_0000` | `0x0029_FFFF` | 192 KiB | M only, never executable. Reserved for the memory card, not used yet. |
 | Audio RAM | `0x0030_0000` | `0x003F_FFFF` | 1 MiB | Reserved, not implemented. Plain memory, never executable. |
-| Video RAM | `0x0040_0000` | `0x007F_FFFF` | 4 MiB | Plain memory. Only Framebuffer A is used. See [Framebuffer A](#framebuffer-a). |
+| Video RAM | `0x0040_0000` | `0x007F_FFFF` | 4 MiB | Plain memory, read by the video chip at vblank. See [Video RAM](#video-ram). |
 | Heap | `0x0080_0000` | `0x00FF_FFFF` | 8 MiB | Plain memory. |
 | `.bss` | `0x0100_0000` | `0x011F_FFFF` | 2 MiB | Plain memory. |
 | `.rodata` | `0x0120_0000` | `0x013F_FFFF` | 2 MiB | Read-only by convention. See [.rodata](#rodata). |
@@ -159,26 +159,45 @@ The I/O region holds the registers of the devices. It is not memory: each access
 
 | Slot | Device | Page 0 |
 |------|--------|--------|
+| 0 | Video | `0x0800_0000`, see [Video chip: registers](video.md#registers) |
 | 5 | Cartridge | `0x0800_A000`, see [Registers](cartridge/console-view.md#registers) |
 | Others | Not built | Every access faults |
 
-## Framebuffer A
+## Video RAM
 
-Framebuffer A is the only video memory in use. It is at the start of Video RAM.
+Video RAM is plain memory for the CPU. The video chip reads it at vblank, and writes only the framebuffer it composes.
+The zones and their formats are in [Video chip: Video RAM](video.md#video-ram).
+
+| Zone | Address | Size |
+|------|---------|------|
+| Framebuffer A | `0x0040_0000` | 768 KiB |
+| Framebuffer B | `0x004C_0000` | 768 KiB |
+| GP buffer | `0x0058_0000` | 768 KiB |
+| Sprite array | `0x0064_0000` | 512 KiB |
+| BG tiles | `0x006C_0000` | 512 KiB |
+| Fonts | `0x0074_0000` | 256 KiB |
+| BG maps | `0x0078_0000` | 128 KiB |
+| Palettes (sprite, BG, font) | `0x007A_0000` | 32.5 KiB |
+| OAM | `0x007A_9000` | 16 KiB |
+| Text layer | `0x007A_D000` | 12 KiB |
+| Matrices | `0x007B_0000` | 1 KiB |
+| Raster table | `0x007B_1000` | 32 KiB |
+
+### Framebuffer A
+
+After a reset, the chip shows Framebuffer A in mode 0, 640 x 384, and composes nothing until a layer is turned on.
+A program can then draw the picture itself (the boot ROM does).
 
 | Property | Value |
 |----------|-------|
 | Address | `0x0040_0000` |
-| Size in pixels | 640 x 384 |
+| Size in pixels | 640 x 384 in mode 0 (see [Modes](video.md#modes)) |
 | Pixel format | RGB565, 16 bits, little-endian |
-| Row size | 1280 bytes (640 x 2) |
-| Size | 491,520 bytes, `0x0040_0000` to `0x0047_7FFF` |
+| Row size | 1280 bytes (640 x 2) in mode 0 |
 
-The pixel `(x, y)` is at `0x0040_0000 + y * 1280 + x * 2`.
+The pixel `(x, y)` is at `0x0040_0000 + y * 1280 + x * 2` in mode 0.
 A pixel has red in bits 15 to 11, green in bits 10 to 5, and blue in bits 4 to 0.
-A host reads the frame with [`vc_getFramebuffer`](libvc-api.md#framebuffer).
-
-The rest of Video RAM is reserved, not implemented.
+A host reads the shown frame with [`vc_getFramebuffer`](libvc-api.md#framebuffer).
 
 ## .rodata
 
@@ -188,6 +207,7 @@ M (the boot ROM loader) can write it.
 ## See also
 
 - [n32hwgen](../tools/n32hwgen.md): every value of this page as a constant, for C++ and n32asm
+- [Video chip](video.md)
 - [Console](README.md)
 - [libvc C API](libvc-api.md)
 - [Threads](cpu/threads.md)

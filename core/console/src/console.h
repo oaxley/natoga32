@@ -22,6 +22,7 @@
 // program-specific headers
 #include "vc/types.h"
 #include "core/cartridge.h"
+#include "core/video.h"
 
 namespace vc
 {
@@ -104,7 +105,7 @@ public:
     // Execute N CPU cycles
     void run(u32 cycles);
 
-    // Run one frame (CYCLES_PER_FRAME cycles) then trigger the vblank event
+    // Run one frame (CYCLES_PER_FRAME cycles), then the video vblank and the vblank event (09 3.5)
     void runFrame();
 
     // Pause execution
@@ -144,9 +145,17 @@ public:
 
     //----- Video
 
-    // Get framebuffer A (VIDEO_WIDTH x VIDEO_HEIGHT, RGB565 little-endian, row-major),
-    // nullptr if the console is not initialized
+    // Get the shown framebuffer (FRONT): getVideoWidth() x getVideoHeight() pixels, RGB565
+    // little-endian, row-major; nullptr if the console is not initialized
     const u16* getFramebuffer() const;
+
+    // Size of the display mode latched at the last vblank (09 3.5)
+    u32 getVideoWidth() const { return video_.width(); }
+    u32 getVideoHeight() const { return video_.height(); }
+
+    // Video chip (host/debugger and tests)
+    Video& getVideo() { return video_; }
+    const Video& getVideo() const { return video_; }
 
     //----- Error handling
 
@@ -161,6 +170,7 @@ private:
 
     std::unique_ptr<Memory> memory_;
     Cartridge cartridge_;                   // outlives cpu_, which reads its window
+    Video video_;                           // outlives cpu_, which reaches its registers
     std::unique_ptr<CPU> cpu_;
 
     // insertion or removal requested since the last reset(), applied to cartridge_ by reset()

@@ -10,6 +10,8 @@ set(VC_SOURCES
     src/core/cpu_thread.cpp
     src/core/crc32.cpp
     src/core/memory.cpp
+    src/core/video.cpp
+    src/core/video_compose.cpp
     src/console.cpp
     src/vc.cpp
 )
@@ -29,6 +31,7 @@ set(VC_HEADERS
     src/core/decoders.h
     src/core/helpers.h
     src/core/memory.h
+    src/core/video.h
     src/console.h
 )
 

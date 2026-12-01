@@ -190,6 +190,75 @@ TEST_CASE("Console frame", "[console]") {
 }
 
 
+TEST_CASE("Console frame loop with the video chip (09 3.5)", "[console][video]") {
+    Console c;
+    auto rom = makeSleepLoopRom();
+    startConsole(c, rom);
+
+    SECTION("the composition takes no CPU cycle") {
+        c.getVideo().writeRegister(VIDEO_CTRL, 4, VIDEO_CTRL_SP_EN | VIDEO_CTRL_GP_EN | VIDEO_CTRL_DB);
+        c.getVideo().writeRegister(BG_GROUP_BASE + BG_CTRL, 4, BG_CTRL_EN);
+        c.getVideo().writeRegister(TEXT_CTRL, 4, TEXT_CTRL_EN);
+        for (u32 frame = 1; frame <= 3; ++frame) {
+            c.runFrame();
+            REQUIRE(c.getTotalCycles() == CYCLES_PER_FRAME * frame);
+        }
+        REQUIRE(c.getVideo().frameCounter() == 3);
+    }
+
+    SECTION("HW_VBLANK comes after the composition: the woken thread sees the new FRONT") {
+        c.getVideo().writeRegister(VIDEO_CTRL, 4, VIDEO_CTRL_DB);
+        c.runFrame();
+        REQUIRE(c.getCPU().getThread(0).getState() != ThreadState::Sleeping);
+        REQUIRE(c.getVideo().frontBuffer() == VRAM_FB_B);
+    }
+
+    SECTION("the framebuffer and the size follow FRONT and the mode") {
+        REQUIRE(c.getVideoWidth() == 640);
+        REQUIRE(c.getVideoHeight() == 384);
+
+        c.getMemory().write16(VRAM_FB_B + 2 * (320 * 3 + 4), 0x4321);
+        c.getVideo().writeRegister(VIDEO_CTRL, 4, VIDEO_CTRL_FB_SEL);
+        c.getVideo().writeRegister(VIDEO_MODE, 4, 1);
+        REQUIRE(c.getVideoWidth() == 640);                      // taken at the next vblank
+        c.runFrame();
+        REQUIRE(c.getVideoWidth() == 320);
+        REQUIRE(c.getVideoHeight() == 192);
+        REQUIRE(c.getFramebuffer()[320 * 3 + 4] == 0x4321);
+
+        c.reset();
+        REQUIRE(c.getVideoWidth() == 640);
+        REQUIRE(c.getVideo().frontBuffer() == VRAM_FB_A);
+    }
+
+    SECTION("a paused console runs no frame and has no vblank") {
+        c.pause();
+        c.runFrame();
+        REQUIRE(c.getTotalCycles() == 0);
+        REQUIRE(c.getVideo().frameCounter() == 0);
+        REQUIRE(c.getCPU().getThread(0).getState() == ThreadState::Running);
+    }
+
+    SECTION("vc_getVideoSize") {
+        VC_Console_t* vc = vc_create();
+        REQUIRE(vc != nullptr);
+        uint32_t w = 1, h = 1;
+        vc_getVideoSize(vc, &w, &h);
+        REQUIRE(w == 0);                                        // not initialized
+        REQUIRE(vc_initialize(vc));
+        vc_reset(vc);
+        vc_getVideoSize(vc, &w, &h);
+        REQUIRE(w == 640);
+        REQUIRE(h == 384);
+        vc_getVideoSize(vc, nullptr, nullptr);
+        vc_getVideoSize(nullptr, &w, &h);
+        REQUIRE(w == 0);
+        REQUIRE(h == 0);
+        vc_destroy(vc);
+    }
+}
+
+
 TEST_CASE("Console idle fast-forward matches cycle-by-cycle execution", "[console][idle]") {
     auto rom = makeTimedSleepRom();
     auto budget = GENERATE(as<u32>{}, 1u, 2u, 3u, 999u, 1000u, 1001u, 1002u, 1003u, 1004u, 5000u, 12345u, CYCLES_PER_FRAME);

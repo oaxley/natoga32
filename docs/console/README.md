@@ -9,11 +9,11 @@ This page describes the NATOGA32 console as a program sees it, and links to the 
 | CPU | One 32-bit RISC-V core running at 18 MHz, with 8 cooperative threads. |
 | Memory | 64 MiB of RAM in one flat address space, with fixed zones for the ROM, the devices, the program sections and the stacks. |
 | Cartridge device | Shows the inserted `.n32` file to the program through a header zone, registers and a 256 KiB window inside one asset. |
-| Framebuffer A | A 640 x 384 RGB565 picture in memory. The host shows it on the screen. |
+| Video chip | Composes a picture at each vblank from backgrounds, sprites, a GP buffer and a text layer, into framebuffer A or B. The host shows it on the screen. |
 
 There is no operating system. The boot ROM runs first, and a program talks to the hardware by reading and writing memory and CSR registers.
 
-Video RAM has room for more than Framebuffer A, but only Framebuffer A is built.
+With every video layer off, a program draws Framebuffer A itself, as the boot ROM does.
 The Audio RAM of the map is reserved, not implemented.
 
 ## The CPU
@@ -40,13 +40,19 @@ See [Cartridge](cartridge/README.md).
 ## Running the console
 
 The host owns the loop. It creates the console, loads the ROM and a cartridge, resets it, then asks for one frame at a time.
-After each frame, the vblank event wakes the threads that wait for it, and the host copies Framebuffer A to the screen.
+After each frame, the vblank event wakes the threads that wait for it, and the host copies the shown framebuffer to the screen.
+
+## The video chip
+
+The video chip has 4 screen modes, two framebuffers, 4 tile backgrounds, 2,048 sprites, a GP buffer and a text layer.
+It composes the picture at vblank, at no CPU cost. See [Video chip](video.md).
 See the [libvc C API](libvc-api.md) for the functions, and [vchost](../host/vchost.md) for the host program.
 
 ## See also
 
 - [Memory map](memory-map.md)
 - [libvc C API](libvc-api.md)
+- [Video chip](video.md)
 - [CPU](cpu/README.md)
 - [Cartridge](cartridge/README.md)
 - [Boot ROM](../rom/README.md)

@@ -301,6 +301,21 @@ const uint16_t* vc_getFramebuffer(VC_Console_t* console)
     return console->ptr->getFramebuffer();
 }
 
+void vc_getVideoSize(VC_Console_t* console, uint32_t* width, uint32_t* height)
+{
+    uint32_t w = 0, h = 0;
+    if (console && console->ptr && console->ptr->getState() != vc::ConsoleState::Uninitialized) {
+        w = console->ptr->getVideoWidth();
+        h = console->ptr->getVideoHeight();
+    }
+    if (width) {
+        *width = w;
+    }
+    if (height) {
+        *height = h;
+    }
+}
+
 
 //----- Memory access functions
 

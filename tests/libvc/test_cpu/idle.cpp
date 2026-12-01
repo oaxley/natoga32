@@ -58,7 +58,7 @@ TEST_CASE("Idle CPU", "[cpu][threads][idle]") {
         test.execute();
         REQUIRE(test.cpu.getState() == CPUState::Idle);
 
-        test.cpu.wakeThreadOnEvent(HW_HBLANK);
+        test.cpu.wakeThreadOnEvent(HW_DMA0);
 
         REQUIRE(test.cpu.getState() == CPUState::Idle);
         REQUIRE(test.getCtx(0).getState() == ThreadState::Sleeping);

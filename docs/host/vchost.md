@@ -71,15 +71,15 @@ The windowed mode starts when `--frames` is 0 (the default).
 | Property | Value |
 |----------|-------|
 | Title | `NATOGA32` |
-| Size | 640 x 384, or 1280 x 768 with `--superscalar` |
-| Content | [Framebuffer A](../console/memory-map.md#framebuffer-a), RGB565, read with `vc_getFramebuffer` |
+| Size | 640 x 384, or 1280 x 768 with `--superscalar`; the picture is scaled to it in every video mode |
+| Content | The shown framebuffer, RGB565, read with `vc_getFramebuffer` at the size given by `vc_getVideoSize` |
 | Scaling | Nearest neighbour, over the whole window |
 
 One loop turn does these steps:
 
 1. It reads the pending events (keys, close button).
 2. It runs one console frame with `vc_runFrame`.
-3. It copies the framebuffer into an SDL texture and shows it.
+3. It copies the framebuffer into an SDL texture and shows it. The texture is created again when the [video mode](../console/video.md#modes) changes the picture size.
 4. It waits for the next frame, see [Frame pacing](#frame-pacing).
 
 The window has no other option: it is not resizable by the code, and `--superscalar` is a host option only.
