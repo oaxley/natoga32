@@ -69,7 +69,7 @@ Each element of `assets` is an object:
 - The asset files are read only when the cartridge is written (`-o`), not for `-inc`.
 - The order of the array is the order of the chunks, and it gives the asset ids.
 
-There can be at most 15,871 assets without `dsym`, and 15,870 with it: `INDX` holds 15,872 entries, and `RSCV` and `dSYM` use some of them.
+There can be at most 4,090 assets without `dsym`, and 4,089 with it: `INDX` holds 4,091 entries, and `RSCV` and `dSYM` use some of them.
 
 ## assets.inc
 

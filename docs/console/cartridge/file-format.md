@@ -133,7 +133,7 @@ It has one 16-byte entry per chunk:
 | `+0x0C` | 4 | Length of the chunk data, the same as in the chunk |
 
 - The number of entries is `length / 16`. The length must be a multiple of 16.
-- The maximum is **15,872** entries, the size of the index mirror in the [control zone](console-view.md#mirrors). `n32pack` refuses more.
+- The maximum is **4,091** entries: the Cartridge Header zone is 64 KiB, the file header and `IHDR` take 80 bytes, and `(65,536 - 80) / 16 = 4,091`. `n32pack` refuses more.
 - The asset id is the position of the entry. It is a consistency check, and it is the number a game uses.
 - The boot flag marks a chunk that the loader should load at start-up. `n32pack` sets it on `RSCV`, and on the assets that have `"boot": true`. No boot loader is built, so nothing reads it today.
 - `dSYM` is listed like any other chunk, without the boot flag.

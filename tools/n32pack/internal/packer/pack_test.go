@@ -200,10 +200,10 @@ func TestPackErrors(t *testing.T) {
 }
 
 func TestCheckLimits(t *testing.T) {
-	if err := checkLimits(15872, 256<<20); err != nil {
+	if err := checkLimits(4091, 256<<20); err != nil {
 		t.Errorf("at the limits: %v", err)
 	}
-	if err := checkLimits(15873, 100); err == nil || err.Error() != "too many chunks: 15873 (max 15872)" {
+	if err := checkLimits(4092, 100); err == nil || err.Error() != "too many chunks: 4092 (max 4091)" {
 		t.Errorf("too many chunks: %v", err)
 	}
 	if err := checkLimits(1, 256<<20+4); err == nil || err.Error() != "cartridge is 268435460 bytes, over the 256 MiB limit" {
@@ -213,17 +213,17 @@ func TestCheckLimits(t *testing.T) {
 
 func TestPackTooManyChunks(t *testing.T) {
 	m := packDir(t, map[string][]byte{"game.rscv": testRscv(), "a.bin": {1}})
-	m.Assets = make([]Asset, 15872)
+	m.Assets = make([]Asset, 4091)
 	for i := range m.Assets {
 		m.Assets[i] = Asset{Name: fmt.Sprintf("A%d", i), Type: "TILS", File: "a.bin"}
 	}
 	_, err := pack(m, time.Now())
-	if want := m.file + ": too many chunks: 15873 (max 15872)"; err == nil || err.Error() != want {
+	if want := m.file + ": too many chunks: 4092 (max 4091)"; err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
 	}
-	m.Assets = m.Assets[:15871]
+	m.Assets = m.Assets[:4090]
 	m.Dsym = ""
 	if _, err := pack(m, time.Now()); err != nil {
-		t.Errorf("15872 chunks: %v", err)
+		t.Errorf("4091 chunks: %v", err)
 	}
 }

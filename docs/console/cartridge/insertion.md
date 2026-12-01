@@ -45,7 +45,7 @@ The header checks come first, in the order of the table (1, 2, 3, 13, 4). Then t
 | CRC-32 of `IHDR` | 6 |
 | `INDX` second, length a multiple of 16 | 7 |
 | CRC-32 of `INDX` | 8 |
-| At most 15,872 `INDX` entries | 9 |
+| At most 4,091 `INDX` entries | 9 |
 | Every chunk fits in the file, `IEND` last and empty, nothing after it | 10 |
 | Valid chunk names, no unknown critical chunk | 11 |
 | `INDX` has one correct entry for each chunk (type, id, flags, offset, length) | 12 |

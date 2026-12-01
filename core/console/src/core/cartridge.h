@@ -31,7 +31,7 @@ class Memory;
 constexpr u32 CART_HEADER_SIZE = 16;
 constexpr u32 CART_IHDR_SIZE = 64;
 constexpr u32 CART_INDX_ENTRY_SIZE = 16;
-constexpr u32 CART_INDX_MAX_ENTRIES = 15872;
+constexpr u32 CART_INDX_MAX_ENTRIES = 4091;      // (64 KiB of CH - 80) / 16 (07 3.2)
 constexpr u8 CART_FORMAT_VERSION = 0x10;
 constexpr u64 CART_MAX_SIZE = 256ull << 20;
 

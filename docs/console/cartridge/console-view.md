@@ -53,7 +53,7 @@ The errors 1, 2, 3, 13 and 4 are checked in this order. Then the chunks are chec
 | 6 | `IHDR` CRC | The CRC of `IHDR` does not match |
 | 7 | Bad `INDX` | `INDX` is missing or not second, appears again later, or its length is not a multiple of 16 |
 | 8 | `INDX` CRC | The CRC of `INDX` does not match |
-| 9 | `INDX` too big | `INDX` has more than 15,872 entries |
+| 9 | `INDX` too big | `INDX` has more than 4,091 entries |
 | 10 | Bad `IEND` | `IEND` is missing, not last, not empty, or a chunk runs past the end of the file |
 | 11 | Bad chunk | A chunk type is not valid, or it is a critical type that is not known |
 | 12 | `INDX` mismatch | `INDX` does not match the chunks |
