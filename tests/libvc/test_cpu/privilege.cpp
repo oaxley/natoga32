@@ -425,3 +425,46 @@ TEST_CASE("MPRV: loads and stores in M use the rights of MPP", "[cpu][privilege]
         REQUIRE(test.readCsr(CSR_MCAUSE) != CPU_INSTRUCTION_ACCESS_FAULT);
     }
 }
+
+TEST_CASE("mscratch holds the kernel stack top of the slot", "[cpu][privilege][threads]") {
+    InstructionTest test;
+
+    SECTION("thread 0 at reset") {
+        REQUIRE(test.readCsr(CSR_MSCRATCH) == 0x0020'1000);
+        REQUIRE(KSTACK_TOP(0) == 0x0020'1000);
+        REQUIRE(KSTACK_TOP(7) == 0x0020'8000);
+    }
+
+    SECTION("new.t in U: U thread with its own mscratch") {
+        enterU(test);
+        test.setReg(3, MMAP_CODE + 0x100);
+        test.mem.write32(USER, 0x0001810b);     // NEW.T x2, x3
+        test.execute();
+
+        REQUIRE(test.getReg(2) == 1);
+        REQUIRE(test.getCtx(1).getMode() == Mode::U);
+        REQUIRE(test.getCtx(1).getTrapState().mscratch == KSTACK_TOP(1));
+        REQUIRE(test.readCsr(CSR_MSCRATCH) == KSTACK_TOP(0));   // thread 0 keeps its own
+    }
+
+    SECTION("the kernel stacks are in the ROM RAM: U cannot reach them") {
+        runAt(test, Mode::U, SW_T1_A0, KSTACK_TOP(0) - 4);
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_STORE_ACCESS_FAULT);
+    }
+}
+
+TEST_CASE("Mode is kept across sleep.t", "[cpu][privilege][threads]") {
+    InstructionTest test;
+    test.writeCsr(CSR_MTVEC, HANDLER);
+    test.setReg(3, MMAP_CODE + 0x100);
+    test.loadInstruction(0x0001810b);           // NEW.T x2, x3 (thread 1, M)
+    test.execute();
+    test.getCtx(0).setMode(Mode::U);
+    test.setReg(2, 0x1234);
+    test.loadInstruction(0x0001400B);           // SLEEP.T x2, x0
+    test.execute();
+
+    REQUIRE(test.getCtx(0).getState() == ThreadState::Sleeping);
+    REQUIRE(test.getCtx(0).getMode() == Mode::U);
+    REQUIRE(test.getCtx(1).getMode() == Mode::M);
+}
