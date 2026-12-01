@@ -26,10 +26,9 @@ namespace vc
 constexpr u32 MMAP_ROM_BOOT_LOADER   = 0x0000'0000;
 constexpr u32 MMAP_INTERRUPT_VECTOR  = 0x0020'0000;
 constexpr u32 MMAP_ROM_RAM           = 0x0020'0000;     // M only: kernel stacks, ROM variables (05 3.3)
-constexpr u32 MMAP_CART_CONTROL      = 0x0022'0000;
-constexpr u32 MMAP_HOST_S_RAM        = 0x0026'0000;
+constexpr u32 MMAP_CART_HEADER       = 0x0022'0000;     // CH: header, IHDR, INDX, a device view (07 3.3)
+constexpr u32 MMAP_CART_WINDOW       = 0x0023'0000;     // CW: 256 KiB inside the asset of the thread (07 3.5)
 constexpr u32 MMAP_AUDIO_RAM         = 0x002E'0000;
-constexpr u32 MMAP_CART_WINDOW       = 0x0036'0000;
 constexpr u32 MMAP_VIDEO_RAM         = 0x0038'0000;
 constexpr u32 MMAP_STACK_BASE        = 0x0078'0000;
 constexpr u32 MMAP_HEAP              = 0x0080'0000;
@@ -46,9 +45,8 @@ constexpr size_t MMAP_ROM_RAM_SIZE      = 128 * 1024;
 // kernel stacks: one 4 KiB stack per thread slot at the start of the ROM RAM (05 3.3)
 constexpr u32 KSTACK_SIZE            = 0x1000;
 constexpr u32 KSTACK_TOP(int slot) { return MMAP_ROM_RAM + (static_cast<u32>(slot) + 1) * KSTACK_SIZE; }
-constexpr size_t MMAP_CART_CONTROL_SIZE = 256 * 1024;
-constexpr size_t MMAP_CART_WINDOW_SIZE  = 128 * 1024;
-constexpr size_t MMAP_SRAM_SIZE         = 512 * 1024;
+constexpr size_t MMAP_CART_HEADER_SIZE  = 64 * 1024;
+constexpr size_t MMAP_CART_WINDOW_SIZE  = 256 * 1024;
 constexpr size_t MMAP_ARAM_SIZE         = 512 * 1024;
 constexpr size_t MMAP_VRAM_SIZE         = 4 * 1024 * 1024;
 constexpr size_t MMAP_HEAP_SIZE         = 8 * 1024 * 1024;
@@ -57,7 +55,17 @@ constexpr size_t MMAP_BSS_SIZE          = 2 * 1024 * 1024;
 constexpr size_t MMAP_RODATA_SIZE       = 2 * 1024 * 1024;
 constexpr size_t MMAP_DATA_SIZE         = 6 * 1024 * 1024;
 constexpr size_t MMAP_CODE_SIZE         = 6 * 1024 * 1024;
-constexpr size_t MMAP_UNUSED_SIZE       = 1024 * (3 + 102) + 3968 + (16 * 1024 + 1024 + 2 * 1024 + 128);
+constexpr size_t MMAP_UNUSED_SIZE       = 1024 * (3 + 102) + 3968 + (16 * 1024 + 1024 + 2 * 1024 + 128) + 576 * 1024;
+
+// I/O region (05 3.6): 16 slots of 8 KiB, page 0 (U) and page 1 (M only) of 4 KiB each.
+// It holds no memory: every access goes to the device of the slot (I/O rule 6)
+constexpr u32 IO_BASE                = 0x0800'0000;
+constexpr u32 IO_SLOT_SIZE           = 0x2000;
+constexpr u32 IO_PAGE_SIZE           = 0x1000;
+constexpr u32 IO_SLOTS               = 16;
+constexpr u32 IO_SIZE                = IO_SLOTS * IO_SLOT_SIZE;
+constexpr u32 IO_SLOT_CARTRIDGE      = 5;
+constexpr u32 IO_CARTRIDGE           = IO_BASE + IO_SLOT_CARTRIDGE * IO_SLOT_SIZE;     // page 0
 
 // total ram size
 constexpr size_t MMAP_RAM_SIZE          = 32 * 1024 * 1024;

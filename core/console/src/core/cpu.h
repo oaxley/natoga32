@@ -95,10 +95,12 @@ private:
     // interruption / exception trigger
     void triggerTrap(bool is_interrupt, u32 cause, u32 trap_value = 0);
 
-    // memory protection of the cartridge zones
+    // memory access: rights of the zones, then routing to the memory or the device (02 3.5, 07)
     static Mode effectiveMode(const CPUThread& thread);
-    u32 readWindow(u32 addr, u32 size) const;
     static u32 accessSize(u32 funct3);
+    const Cartridge& cartridge() const;
+    bool busRead(u32 addr, u32 size, u32& value);       // false = load access fault
+    bool busWrite(u32 addr, u32 size, u32 value);       // false = store access fault
 
     // instruction executor
     void execute_instruction();

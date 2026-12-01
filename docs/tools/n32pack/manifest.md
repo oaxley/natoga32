@@ -69,7 +69,7 @@ Each element of `assets` is an object:
 - The asset files are read only when the cartridge is written (`-o`), not for `-inc`.
 - The order of the array is the order of the chunks, and it gives the asset ids.
 
-There can be at most 15,871 assets without `dsym`, and 15,870 with it: `INDX` holds 15,872 entries, and `RSCV` and `dSYM` use some of them.
+There can be at most 4,090 assets without `dsym`, and 4,089 with it: `INDX` holds 4,091 entries, and `RSCV` and `dSYM` use some of them.
 
 ## assets.inc
 
@@ -87,7 +87,7 @@ The number is the id of the asset in `INDX`: the first asset is 1, because `RSCV
   The `#` comment and the `.equ` with a decimal number are accepted by n32asm, see [Syntax](../n32asm/syntax.md#data-directives).
 - The ids do not depend on the `dsym` field: `dSYM` comes after the assets.
 
-A game uses the id to find its asset in the index mirror of the console, see [Console view](../../console/cartridge/console-view.md).
+A game writes the id to `CART_ASSET` to read the asset in the window, and finds its `INDX` entry in the Cartridge Header zone, see [Console view](../../console/cartridge/console-view.md).
 
 ## Example
 

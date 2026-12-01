@@ -1,39 +1,66 @@
 # Cartridge: console view
 
-This page describes what a program sees of the cartridge: the control zone with its registers and mirrors, the status and error codes, the 128 KiB window, bank switching, and the faults.
+This page describes what a program sees of the cartridge: the Cartridge Header zone (CH), the registers, the status and error codes, the Cartridge Window zone (CW) and the faults.
 
 The file itself is described in [File format](file-format.md).
 The address of each zone is in the [memory map](../memory-map.md).
+Nothing of the cartridge is copied into console memory: the device answers every access to CH, CW and its registers from the file.
 
-## Control zone
+## Cartridge Header zone (CH)
 
-The cartridge control zone is `0x0022_0000` to `0x0025_FFFF` (256 KiB).
-It is read-only: a store raises a store access fault.
-An instruction fetch from it raises an instruction access fault.
+CH is `0x0022_0000` to `0x0022_FFFF` (64 KiB).
 
-| Part | Start | End | Size | Content |
-|------|-------|-----|------|---------|
-| Control registers | `0x0022_0000` | `0x0022_0FFF` | 4 KiB | The three registers below, the rest reads 0 |
-| Header and IHDR mirror | `0x0022_1000` | `0x0022_1FFF` | 4 KiB | Copy of the file header and of the `IHDR` data |
-| INDX mirror | `0x0022_2000` | `0x0025_FFFF` | 248 KiB | Copy of the `INDX` data |
+| Offset | Address | Size | Content |
+|--------|---------|------|---------|
+| `0x0000` | `0x0022_0000` | 16 | The file header |
+| `0x0010` | `0x0022_0010` | 64 | The `IHDR` data |
+| `0x0050` | `0x0022_0050` | 16 × count | The `INDX` data. The entry of asset `id` is at `0x0022_0050 + id × 16` |
+| after `INDX` | | rest | Reads 0 |
 
-### Registers
+- So the fields are at fixed addresses. For example, the RISC-V entry point is the `IHDR` field `+0x0C`, at `0x0022_001C`.
+- The number of entries is in `CART_INDX_COUNT`. A game usually knows its assets from the `assets.inc` file of `n32pack`.
+- With no cartridge, or an invalid one, CH reads 0.
+- Loads of 1, 2 or 4 bytes, in M and in U. A store raises a store access fault (7), a fetch an instruction access fault (1).
 
-The registers are 32 bits wide. Read them with `lw`.
+## Registers
 
-| Address | Name | Content |
-|---------|------|---------|
-| `0x0022_0000` | `CART_STATUS` | Bit 0 = present, bit 1 = valid, bits 8-15 = error code |
-| `0x0022_0004` | `CART_SIZE` | Size of the file in bytes |
-| `0x0022_0008` | `CART_INDX_COUNT` | Number of entries in `INDX` |
+The registers are page 0 of the cartridge slot (5) of the I/O region, at `0x0800_A000`.
+They are 32-bit words: use `lw` and `sw` only. Any other size, an offset that holds no register, and page 1 (`0x0800_B000`) raise an access fault (5 for a load, 7 for a store). They are the same in M and in U.
+
+| Address | Name | Access | Per thread | Content |
+|---------|------|--------|------------|---------|
+| `0x0800_A000` | `CART_ID` | load | no | `0x0006_0100`: device code 6, version 1.0 |
+| `0x0800_A004` | `CART_STATUS` | load | no | Bit 0 = present, bit 1 = valid, bits 8-15 = error code |
+| `0x0800_A008` | `CART_ASSET` | load, store | yes | Bit 31 = an asset is selected, bits 0-11 = asset id, other bits 0 |
+| `0x0800_A00C` | `CART_WINDOW_POS` | load, store | yes | Position of the window in the asset, in 4 KiB steps, bits 0-15 |
+| `0x0800_A010` | `CART_INDX_COUNT` | load | no | Number of `INDX` entries, 0 with no valid cartridge |
+
+A store to `CART_ID`, `CART_STATUS` or `CART_INDX_COUNT` raises a store access fault (7).
 
 `CART_STATUS`, by case:
 
 | Case | Value | Other registers |
 |------|-------|-----------------|
-| No cartridge | `0x0000_0000` | All 0 |
-| Present, valid | `0x0000_0003` | `CART_SIZE`, `CART_INDX_COUNT` and the mirrors are filled |
-| Present, invalid | `0x0000_0001 \| (error << 8)` | Only `CART_SIZE` is filled. The mirrors and `CART_INDX_COUNT` read 0 |
+| No cartridge | `0x0000_0000` | `CART_INDX_COUNT` = 0, CH reads 0 |
+| Present, valid | `0x0000_0003` | `CART_INDX_COUNT` and CH are filled |
+| Present, invalid | `0x0000_0001 \| (error << 8)` | `CART_INDX_COUNT` = 0, CH reads 0 |
+
+### Asset selection
+
+`CART_ASSET` and `CART_WINDOW_POS` belong to the running thread: each thread has its own, and a thread switch changes which values the registers show. Reset and `new.t` clear them (nothing selected, position 0).
+
+A store to `CART_ASSET`:
+
+| Value written | Result |
+|---------------|--------|
+| 0 | Nothing selected. Always accepted |
+| bit 31 = 1, id < `CART_INDX_COUNT`, cartridge valid | The asset is selected and `CART_WINDOW_POS` becomes 0 |
+| bit 31 = 1, no cartridge or an invalid one | Store access fault (7), nothing changes |
+| bit 31 = 1, id ≥ `CART_INDX_COUNT` | Store access fault (7), nothing changes |
+| bits 12-30 not 0, or bit 31 = 0 with an id | Store access fault (7), nothing changes |
+
+A store to `CART_WINDOW_POS` with bits 16-31 not 0 raises a store access fault (7).
+Any position is accepted, even past the end of the asset: the window loads then fault.
 
 ### Error codes
 
@@ -53,7 +80,7 @@ The errors 1, 2, 3, 13 and 4 are checked in this order. Then the chunks are chec
 | 6 | `IHDR` CRC | The CRC of `IHDR` does not match |
 | 7 | Bad `INDX` | `INDX` is missing or not second, appears again later, or its length is not a multiple of 16 |
 | 8 | `INDX` CRC | The CRC of `INDX` does not match |
-| 9 | `INDX` too big | `INDX` has more than 15,872 entries |
+| 9 | `INDX` too big | `INDX` has more than 4,091 entries |
 | 10 | Bad `IEND` | `IEND` is missing, not last, not empty, or a chunk runs past the end of the file |
 | 11 | Bad chunk | A chunk type is not valid, or it is a critical type that is not known |
 | 12 | `INDX` mismatch | `INDX` does not match the chunks |
@@ -61,56 +88,31 @@ The errors 1, 2, 3, 13 and 4 are checked in this order. Then the chunks are chec
 The code 13 is checked before the code 4, so the table is not sorted by code.
 The fields of `IHDR` and the rules of the chunk names are in [File format](file-format.md).
 
-### Mirrors
+## Cartridge Window zone (CW)
 
-The mirrors are filled only for a valid cartridge.
+CW is `0x0023_0000` to `0x0026_FFFF` (256 KiB).
+It shows 256 KiB of the asset selected by the running thread, from its position:
 
-| Address | Content |
-|---------|---------|
-| `0x0022_1000` | The 16 bytes of the file header |
-| `0x0022_1010` | The 64 bytes of `IHDR` data. The rest up to `0x0022_1FFF` reads 0 |
-| `0x0022_2000` | The `INDX` data. The entry of asset `id` is at `0x0022_2000 + id * 16` |
-
-So the fields are at fixed addresses.
-For example, the RISC-V entry point is at `0x0022_1010 + 0x0C`, which is `0x0022_101C`.
-
-## Window
-
-The cartridge window is `0x0036_0000` to `0x0037_FFFF` (128 KiB).
-It shows a part of the file.
-It is read-only and not executable:
+```
+asset offset = CART_WINDOW_POS × 4096 + (address - 0x0023_0000)
+file offset  = INDX[id].data_offset + asset offset
+```
 
 | Access | Result |
 |--------|--------|
-| Load | The byte of the file, see below |
-| Store | Store access fault (`mcause` 7) |
-| Instruction fetch | Instruction access fault (`mcause` 1) |
+| Load, every byte inside the asset | The bytes of the asset, little-endian |
+| Load with no asset selected | Load access fault (`mcause` 5) |
+| Load with a byte at or past the end of the asset | Load access fault (5) |
+| Store | Store access fault (7) |
+| Instruction fetch | Instruction access fault (1) |
 
-Code from the cartridge must be copied to `.text` before it runs.
+- `mtval` is the address of the access. The alignment is checked first (4 or 6).
+- The rules are the same in M and in U.
+- The window moves in 4 KiB steps, so a block of up to 252 KiB is visible in one go wherever it starts. 16 bits of position reach 256 MiB, the maximum size of a cartridge.
+- A load never returns a byte of another asset.
+- Code from the cartridge must be copied to `.text` before it runs.
 
-### Bank switching
-
-Which part of the file is visible depends on the `cartbank` CSR (`0x7C0`).
-See [CSR registers](../cpu/csr.md#cartbank) for the register.
-
-```
-file offset = (cartbank << 12) + (address - 0x0036_0000)
-```
-
-- The bank moves in 4 KiB steps, and the window is 128 KiB. A block of up to 124 KiB is visible in one go, wherever it starts.
-- 65,536 banks of 4 KiB give 256 MiB, the maximum size of a cartridge.
-- Each thread has its own `cartbank`, so a thread that changes its bank does not disturb another thread that copies data.
-- A load reads the bank of the thread that runs it.
-- A byte past the end of the file reads 0.
-- The window reads 0 when there is no cartridge, or when the cartridge is not valid.
-
-A load of 2 or 4 bytes reads consecutive bytes of the file, from the same bank.
-A load must be entirely inside the window: a load that crosses the edge of the window raises a load access fault.
-
-### Access faults
-
-A store, or an instruction fetch, that touches the control zone or the window raises an access fault. A load that crosses the edge of a zone raises a load access fault.
-The table is in [Traps](../cpu/traps.md#access-faults), and the rules for a program in [Memory map](../memory-map.md).
+The access fault table is in [Traps](../cpu/traps.md#access-faults), and the rights of each zone in [Memory map](../memory-map.md#access-rights).
 
 ## Example: reading an asset
 
@@ -122,16 +124,16 @@ The sample cartridge has one asset, `LEVEL1_TILES`.
 .equ ASSET_LEVEL1_TILES, 1
 ```
 
-This program checks the status, finds the asset in the `INDX` mirror, selects the bank and reads the first words of the asset chunk.
+This program checks the status, reads the length of the asset in CH, selects the asset and reads its first words in the window.
 It assembles with `n32asm cart_read.s -f rscv -o cart_read.rscv`.
 
 ```asm
 .include "assets.inc"
 
-.equ CART_STATUS,   0x00220000
-.equ CART_INDX,     0x00222000
-.equ CART_WINDOW,   0x00360000
-.equ CSR_CARTBANK,  0x7C0
+.equ CART_STATUS,   0x0800A004
+.equ CART_ASSET,    0x0800A008
+.equ CART_INDX,     0x00220050
+.equ CART_WINDOW,   0x00230000
 
 .text
 .global main
@@ -143,18 +145,16 @@ main:
 
     li   t0, CART_INDX
     li   t1, ASSET_LEVEL1_TILES
-    slli t1, t1, 4                  # id * 16
-    add  t0, t0, t1                 # INDX entry of the asset
-    lw   t2, 8(t0)                  # file offset of the chunk data
+    slli t2, t1, 4                  # id * 16
+    add  t0, t0, t2                 # INDX entry of the asset
     lw   t3, 12(t0)                 # data length
 
-    srli t4, t2, 12                 # bank = offset / 4 KiB
-    csrw CSR_CARTBANK, t4           # this thread only
-    li   t5, 0xFFF
-    and  t2, t2, t5                 # offset inside the bank
-    li   t5, CART_WINDOW
-    add  t2, t2, t5                 # address of the data in the window
+    li   t0, CART_ASSET
+    li   t2, 0x80000000
+    or   t1, t1, t2                 # bit 31: select
+    sw   t1, 0(t0)                  # this thread only, position 0
 
+    li   t2, CART_WINDOW
     lw   a0, 0(t2)                  # asset header: slot (u16) and format (u8)
     lw   a1, 4(t2)                  # asset header: count (u16)
     lw   a2, 8(t2)                  # first 4 bytes of the payload
@@ -172,8 +172,7 @@ Run as a test ROM (assembled with `-f rom`, with `.text` replaced by `.rom` and 
 | `a1` | `0x0000_0001` | Count 1 |
 | `a2` | `0x4556_454C` | `"LEVE"`, the start of the asset file |
 
-A copy loop would then read `t3` bytes from the address in `t2`.
-The data starts less than 4 KiB into the window, so up to 124 KiB of it fit in this one bank.
+A copy loop would then read `t3` bytes from `CART_WINDOW`, and add 1 to `CART_WINDOW_POS` for each 4 KiB past the first 256 KiB.
 
 ## See also
 
@@ -181,5 +180,4 @@ The data starts less than 4 KiB into the window, so up to 124 KiB of it fit in t
 - [File format](file-format.md)
 - [Insertion](insertion.md)
 - [Memory map](../memory-map.md)
-- [CSR registers](../cpu/csr.md)
 - [Traps](../cpu/traps.md)

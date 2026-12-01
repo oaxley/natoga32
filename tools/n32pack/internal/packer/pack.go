@@ -17,7 +17,7 @@ const (
 	headerSize     = 16
 	chunkOverhead  = 12 // u32 length, type, u32 CRC
 	indxEntrySize  = 16
-	maxIndxEntries = 15872
+	maxIndxEntries = 4091
 	maxCartSize    = 256 << 20
 	formatVersion  = 0x10
 	assetHeadSize  = 8

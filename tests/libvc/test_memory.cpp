@@ -127,10 +127,4 @@ TEST_CASE("Memory read-only zones reject every write size", "[memory]") {
         REQUIRE(mem.read8(ROM_LAST + 1) == 0x42);
     }
 
-    SECTION("write32 and write8 into the cartridge zones") {
-        mem.write32(MMAP_CART_CONTROL, 0xBAADC0DE);
-        mem.write8(MMAP_CART_WINDOW, 0x42);
-        REQUIRE(mem.read32(MMAP_CART_CONTROL) == 0);
-        REQUIRE(mem.read8(MMAP_CART_WINDOW) == 0);
-    }
 }

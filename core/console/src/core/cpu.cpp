@@ -430,19 +430,72 @@ Mode CPU::effectiveMode(const CPUThread& thread)
     return thread.getMode();
 }
 
-// little-endian value of size bytes in the cartridge window, seen through the bank of the current thread
-u32 CPU::readWindow(u32 addr, u32 size) const
+// the attached cartridge, or an empty slot (no cartridge) when none is attached
+const Cartridge& CPU::cartridge() const
 {
-    if (cartridge_ == nullptr) {
-        return 0;
-    }
+    static const Cartridge empty;
+    return cartridge_ != nullptr ? *cartridge_ : empty;
+}
 
-    u16 bank = threads_[current_thread_].getCartBank();
-    u32 value = 0;
-    for (u32 i = 0; i < size; i++) {
-        value |= static_cast<u32>(cartridge_->readWindow(bank, addr - MMAP_CART_WINDOW + i)) << (8 * i);
+// load of size bytes, already aligned and allowed by the zone rights: the zone says who answers
+bool CPU::busRead(u32 addr, u32 size, u32& value)
+{
+    const zones::Zone* zone = zones::find(addr);
+    CartThreadState& cart = threads_[current_thread_].getCartState();
+
+    switch (zone->device)
+    {
+        case zones::Device::Ram:
+            value = (size == 1) ? mem_.read8(addr) : (size == 2) ? mem_.read16(addr) : mem_.read32(addr);
+            return true;
+
+        case zones::Device::CartHeader:
+            value = 0;
+            for (u32 i = 0; i < size; i++) {
+                value |= static_cast<u32>(cartridge().readHeader(addr - MMAP_CART_HEADER + i)) << (8 * i);
+            }
+            return true;
+
+        case zones::Device::CartWindow:
+            return cartridge().readWindow(cart, addr - MMAP_CART_WINDOW, size, value);
+
+        case zones::Device::Io:
+            // only the cartridge slot is built; every other slot and page faults (05 3.6)
+            if (addr >= IO_CARTRIDGE && addr < IO_CARTRIDGE + IO_PAGE_SIZE) {
+                return cartridge().readRegister(cart, addr - IO_CARTRIDGE, size, value);
+            }
+            return false;
     }
-    return value;
+    return false;
+}
+
+// store of size bytes, already aligned and allowed by the zone rights
+bool CPU::busWrite(u32 addr, u32 size, u32 value)
+{
+    const zones::Zone* zone = zones::find(addr);
+
+    switch (zone->device)
+    {
+        case zones::Device::Ram:
+            if (size == 1) {
+                mem_.write8(addr, static_cast<u8>(value));
+            } else if (size == 2) {
+                mem_.write16(addr, static_cast<u16>(value));
+            } else {
+                mem_.write32(addr, value);
+            }
+            return true;
+
+        case zones::Device::Io:
+            if (addr >= IO_CARTRIDGE && addr < IO_CARTRIDGE + IO_PAGE_SIZE) {
+                return cartridge().writeRegister(threads_[current_thread_].getCartState(), addr - IO_CARTRIDGE, size, value);
+            }
+            return false;
+
+        default:
+            // CH and CW have no store right: the zone check refused it already
+            return false;
+    }
 }
 
 // access size in bytes of a load/store, from its funct3 (bits 1..0: 0 = byte, 1 = half, 2 = word)
@@ -598,25 +651,24 @@ void CPU::execute_instruction()
                 triggerTrap(false, CPU_LOAD_ACCESS_FAULT, addr);
                 return;     // don't do PC+4, rd is unchanged
             }
-            bool in_window = addr >= MMAP_CART_WINDOW && addr < MMAP_CART_WINDOW + MMAP_CART_WINDOW_SIZE;
 
-            // the window is read through the cartridge, everything else is plain memory
+            // the memory or the device answers; a device may still refuse the access (07, I/O rules 3, 4)
+            u32 value = 0;
+            if (!busRead(addr, size, value)) {
+                triggerTrap(false, CPU_LOAD_ACCESS_FAULT, addr);
+                return;
+            }
+
             switch(funct3)
             {
                 case 0b000:     // LB
-                    registers[rd] = static_cast<i32>(static_cast<i8>(in_window ? readWindow(addr, 1) : mem_.read8(addr)));
+                    registers[rd] = static_cast<i32>(static_cast<i8>(value));
                     break;
                 case 0b001:     // LH
-                    registers[rd] = static_cast<i32>(static_cast<i16>(in_window ? readWindow(addr, 2) : mem_.read16(addr)));
+                    registers[rd] = static_cast<i32>(static_cast<i16>(value));
                     break;
-                case 0b010:     // LW
-                    registers[rd] = in_window ? readWindow(addr, 4) : mem_.read32(addr);
-                    break;
-                case 0b100:     // LBU
-                    registers[rd] = in_window ? readWindow(addr, 1) : mem_.read8(addr);
-                    break;
-                case 0b101:     // LHU
-                    registers[rd] = in_window ? readWindow(addr, 2) : mem_.read16(addr);
+                default:        // LW, LBU, LHU
+                    registers[rd] = value;
                     break;
             }
             pc += 4;
@@ -647,17 +699,9 @@ void CPU::execute_instruction()
                 return;     // don't do PC+4, memory is unchanged
             }
 
-            switch(funct3)
-            {
-                case 0b000:     // SB
-                    mem_.write8(addr, urs2);
-                    break;
-                case 0b001:     // SH
-                    mem_.write16(addr, urs2);
-                    break;
-                case 0b010:     // SW
-                    mem_.write32(addr, urs2);
-                    break;
+            if (!busWrite(addr, size, urs2)) {
+                triggerTrap(false, CPU_STORE_ACCESS_FAULT, addr);
+                return;
             }
             pc += 4;
             break;
@@ -1299,7 +1343,6 @@ bool CPU::isKnownCSR(u16 csr)
         case CSR_CYCLE: case CSR_TIME: case CSR_INSTRET:
         case CSR_CYCLEH: case CSR_TIMEH: case CSR_INSTRETH:
         case CSR_MVENDORID: case CSR_MARCHID: case CSR_MIMPID: case CSR_MHARTID: case CSR_MCONFIGPTR:
-        case CSR_CARTBANK:
             return true;
         default:
             return false;
@@ -1339,9 +1382,6 @@ u32 CPU::readCSR(u16 csr)
         case CSR_MVENDORID: case CSR_MARCHID: case CSR_MIMPID: case CSR_MCONFIGPTR:
         case CSR_MENVCFG: case CSR_MENVCFGH: case CSR_MSTATUSH:
             return 0;
-
-        case CSR_CARTBANK:  // cartridge bank of the current thread
-            return current.getCartBank();
 
         case CSR_MSTATUS:   return trap.mstatus;
         case CSR_MEPC:      return trap.mepc;
@@ -1383,10 +1423,6 @@ void CPU::writeCSR(u16 csr, u32 value)
 
         // writes ignored: the ISA and the constant CSRs cannot change
         case CSR_MISA: case CSR_MCOUNTEREN: case CSR_MENVCFG: case CSR_MENVCFGH: case CSR_MSTATUSH:
-            return;
-
-        case CSR_CARTBANK:  // cartridge bank of the current thread
-            current.setCartBank(static_cast<u16>(value & 0xFFFF));
             return;
 
         default:

@@ -37,6 +37,8 @@ After `vc_reset` the console is Ready, not Running: call `vc_resume` to start it
 | `void vc_ejectCartridge(console)` | Asks to remove the cartridge. |
 | `uint8_t vc_cartridgeRead8(console, offset)` | One byte of the inserted cartridge file. 0 beyond the end, or with no cartridge. |
 | `size_t vc_getCartridgeSize(console)` | Size of the inserted cartridge file in bytes. 0 with no cartridge. |
+| `uint32_t vc_getCartridgeStatus(console)` | Value of `CART_STATUS`, as checked at the last reset. See [Console view](cartridge/console-view.md#registers). |
+| `uint32_t vc_getCartridgeAssetCount(console)` | Value of `CART_INDX_COUNT`: number of `INDX` entries, 0 with no valid cartridge. |
 
 The ROM is copied at once and survives `vc_reset`. Load it before the console runs.
 
@@ -136,9 +138,10 @@ These functions are for debugging. They do not run any cycle.
 The CPU and thread functions never raise a trap. An unknown CSR reads 0 and a write to it is ignored. A `thread_id` outside 0 to 7 returns 0 (the setters do nothing).
 
 A read outside the 32 MiB returns 0, and a write outside is ignored.
-A write that touches the ROM, the cartridge control zone or the cartridge window is ignored as a whole.
+A write that touches the ROM is ignored as a whole.
+The memory functions reach console memory only: CH, CW and the I/O region are devices, not memory. A read there returns what is in the memory backing store (0), not the cartridge; use the cartridge functions instead.
 These functions do not check the M / U access rights of the [memory map](memory-map.md#access-rights): they are for the host and the debugger.
-These accesses do not raise faults and do not use the `cartbank` CSR. The thread state is not in memory: use the functions below to read it.
+These accesses do not raise faults. The thread state is not in memory: use the functions below to read it.
 Writes to the ROM are filtered as the memory does it (see [ROM](memory-map.md#rom)).
 A `thread_id` outside 0 to 7, or a `reg_num` outside 0 to 31, returns 0.
 

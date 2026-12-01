@@ -92,7 +92,7 @@ void Console::reset()
         cartridge_change_pending_ = false;
         pending_cartridge_.clear();
     }
-    cartridge_.map(*memory_);
+    cartridge_.check();
 
     // Reset CPU
     cpu_->reset();
@@ -211,6 +211,16 @@ u8 Console::readCartridge(u32 offset) const
 size_t Console::getCartridgeSize() const
 {
     return cartridge_.size();
+}
+
+u32 Console::getCartridgeStatus() const
+{
+    return cartridge_.status();
+}
+
+u32 Console::getCartridgeAssetCount() const
+{
+    return cartridge_.assetCount();
 }
 
 

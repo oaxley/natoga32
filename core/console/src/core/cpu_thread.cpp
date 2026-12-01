@@ -43,7 +43,7 @@ void CPUThread::init(Memory& mem, int tid, u32 entrypoint)
     waitkey_ = 0;
     sleep_until_ = 0;
     total_cycles_ = 0;
-    cartbank_ = 0;
+    cart_ = {};
     trap_ = {};
     trap_.mscratch = KSTACK_TOP(tid);       // kernel stack of the slot, at reset and new.t (02 3.7)
     mode_ = Mode::M;

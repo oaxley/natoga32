@@ -42,6 +42,15 @@ constexpr u8 W    = static_cast<u8>(Access::Store);
 constexpr u8 X    = static_cast<u8>(Access::Fetch);
 constexpr u8 ALL  = R | W | X;
 
+// who answers an allowed access (I/O rule 6: device zones hold no memory)
+enum class Device : u8
+{
+    Ram,            // console memory
+    CartHeader,     // CH, read through the cartridge (07 3.3)
+    CartWindow,     // CW, read through the cartridge with the asset of the thread (07 3.5)
+    Io              // I/O region, routed to the device of the slot (05 3.6)
+};
+
 struct Zone
 {
     u32 start;          // first byte
@@ -49,6 +58,7 @@ struct Zone
     u8 u_rights;
     u8 m_rights;
     bool own_stack;     // U: only the stack of the running thread (05 3.5)
+    Device device = Device::Ram;
 };
 
 // zones in address order; an address outside every row is unmapped (fault in both modes)
@@ -56,10 +66,9 @@ struct Zone
 constexpr std::array<Zone, 13> TABLE = {{
     { MMAP_ROM_BOOT_LOADER, MMAP_ROM_BOOT_LOADER + MMAP_ROM_SIZE,            NONE,  R | X,     false },  // ROM
     { MMAP_ROM_RAM,         MMAP_ROM_RAM + MMAP_ROM_RAM_SIZE,                NONE,  R | W,     false },  // ROM RAM
-    { MMAP_CART_CONTROL,    MMAP_CART_CONTROL + MMAP_CART_CONTROL_SIZE,      R,     R,         false },  // cartridge control
-    { MMAP_HOST_S_RAM,      MMAP_HOST_S_RAM + MMAP_SRAM_SIZE,                NONE,  R | W,     false },  // S-RAM (future Card RAM)
+    { MMAP_CART_HEADER,     MMAP_CART_HEADER + MMAP_CART_HEADER_SIZE,        R,     R,         false, Device::CartHeader },  // CH
+    { MMAP_CART_WINDOW,     MMAP_CART_WINDOW + MMAP_CART_WINDOW_SIZE,        R,     R,         false, Device::CartWindow },  // CW
     { MMAP_AUDIO_RAM,       MMAP_AUDIO_RAM + MMAP_ARAM_SIZE,                 R | W, R | W,     false },  // Audio RAM
-    { MMAP_CART_WINDOW,     MMAP_CART_WINDOW + MMAP_CART_WINDOW_SIZE,        R,     R,         false },  // cartridge window
     { MMAP_VIDEO_RAM,       MMAP_VIDEO_RAM + MMAP_VRAM_SIZE,                 R | W, R | W,     false },  // Video RAM
     { MMAP_STACK_BASE,      MMAP_STACK_BASE + MMAP_STACK_SIZE,               R | W, ALL,       true  },  // thread stacks
     { MMAP_HEAP,            MMAP_HEAP + MMAP_HEAP_SIZE,                      R | W, ALL,       false },  // heap
@@ -67,6 +76,7 @@ constexpr std::array<Zone, 13> TABLE = {{
     { MMAP_RODATA,          MMAP_RODATA + MMAP_RODATA_SIZE,                  R,     ALL,       false },  // .rodata
     { MMAP_DATA,            MMAP_DATA + MMAP_DATA_SIZE,                      R | W, ALL,       false },  // .data
     { MMAP_CODE,            MMAP_CODE + MMAP_CODE_SIZE,                      R | X, ALL,       false },  // .text
+    { IO_BASE,              IO_BASE + IO_SIZE,                               R | W, R | W,     false, Device::Io },  // I/O region: the device checks the page, offset and size
 }};
 
 // zone of an address, nullptr when unmapped

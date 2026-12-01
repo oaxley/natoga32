@@ -275,10 +275,10 @@ struct Row {
 const Row ROWS[] = {
     { "ROM",            MMAP_ROM_BOOT_LOADER + 0x1000, false, false, false, true,  false, true  },
     { "ROM RAM",        MMAP_ROM_RAM + 0x100,          false, false, false, true,  true,  false },
-    { "cart control",   MMAP_CART_CONTROL,             true,  false, false, true,  false, false },
-    { "S-RAM",          MMAP_HOST_S_RAM,               false, false, false, true,  true,  false },
+    { "cart header",    MMAP_CART_HEADER,              true,  false, false, true,  false, false },
     { "Audio RAM",      MMAP_AUDIO_RAM,                true,  true,  false, true,  true,  false },
-    { "cart window",    MMAP_CART_WINDOW,              true,  false, false, true,  false, false },
+    { "old S-RAM",      0x0027'0000,                   false, false, false, false, false, false },
+    { "old window",     0x0036'0000,                   false, false, false, false, false, false },
     { "Video RAM",      MMAP_VIDEO_RAM,                true,  true,  false, true,  true,  false },
     { "heap",           MMAP_HEAP,                     true,  true,  false, true,  true,  true  },
     { ".bss",           MMAP_BSS,                      true,  true,  false, true,  true,  true  },
@@ -499,8 +499,8 @@ TEST_CASE("Zone edges: the last word of a zone and the first of the next", "[cpu
         REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_LOAD_ACCESS_FAULT);
     }
 
-    SECTION("U load: first word of the cartridge control allowed") {
-        runAt(test, Mode::U, LW_T0_A0, MMAP_CART_CONTROL);
+    SECTION("U load: first word of the cartridge header allowed") {
+        runAt(test, Mode::U, LW_T0_A0, MMAP_CART_HEADER);
         REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
     }
 

@@ -11,9 +11,8 @@ TEST_CASE("Memory Segments validity", "[memory]") {
     SECTION("32-bit aligned", "Ensure segments are aligned") {
         REQUIRE( (MMAP_ROM_BOOT_LOADER % alignof(u32)) == 0 );
         REQUIRE( (MMAP_INTERRUPT_VECTOR % alignof(u32)) == 0 );
-        REQUIRE( (MMAP_CART_CONTROL % alignof(u32)) == 0 );
+        REQUIRE( (MMAP_CART_HEADER % alignof(u32)) == 0 );
         REQUIRE( (MMAP_CART_WINDOW % alignof(u32)) == 0 );
-        REQUIRE( (MMAP_HOST_S_RAM % alignof(u32)) == 0 );
         REQUIRE( (MMAP_AUDIO_RAM % alignof(u32)) == 0 );
         REQUIRE( (MMAP_VIDEO_RAM % alignof(u32)) == 0 );
         REQUIRE( (MMAP_HEAP % alignof(u32)) == 0 );
@@ -47,17 +46,19 @@ TEST_CASE("Memory Segments match the memory map", "[memory]") {
         REQUIRE( MMAP_THREAD_STACK_SIZE * THREADS_COUNT == MMAP_STACK_SIZE );
     }
 
-    SECTION("Cartridge window fills the gap before Video RAM") {
-        REQUIRE( MMAP_AUDIO_RAM + MMAP_ARAM_SIZE == MMAP_CART_WINDOW );
-        REQUIRE( MMAP_CART_WINDOW + MMAP_CART_WINDOW_SIZE == MMAP_VIDEO_RAM );
+    SECTION("ROM, ROM RAM, CH and CW form one block (07 decision 4)") {
+        REQUIRE( MMAP_ROM_RAM + MMAP_ROM_RAM_SIZE == MMAP_CART_HEADER );
+        REQUIRE( MMAP_CART_HEADER + MMAP_CART_HEADER_SIZE == MMAP_CART_WINDOW );
+        REQUIRE( MMAP_CART_WINDOW == 0x0023'0000 );
+        REQUIRE( MMAP_CART_WINDOW + MMAP_CART_WINDOW_SIZE == 0x0027'0000 );
     }
 }
 
 // check that the size of all the segments is less than the total ram size
 TEST_CASE("Sum of segments less or equal total RAM", "[memory]") {
     std::vector<u32> segments = {
-        MMAP_ROM_SIZE, MMAP_CART_CONTROL_SIZE, MMAP_CART_WINDOW_SIZE,
-        MMAP_SRAM_SIZE, MMAP_ARAM_SIZE, MMAP_VRAM_SIZE,
+        MMAP_ROM_SIZE, MMAP_CART_HEADER_SIZE, MMAP_CART_WINDOW_SIZE,
+        MMAP_ARAM_SIZE, MMAP_VRAM_SIZE,
         MMAP_HEAP_SIZE, MMAP_STACK_SIZE, MMAP_BSS_SIZE,
         MMAP_RODATA_SIZE, MMAP_DATA_SIZE, MMAP_CODE_SIZE,
         MMAP_UNUSED_SIZE

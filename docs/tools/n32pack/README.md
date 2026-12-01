@@ -86,7 +86,7 @@ n32pack refuses to build a cartridge when:
 - The entry point is an unknown label, is not 4-byte aligned, or is not inside a `.text` section.
 - The date is before 2026-01-01 or more than 2^32 - 1 seconds after it.
 - An asset file can't be read.
-- There are more than 15,872 `INDX` entries, or the cartridge is over 256 MiB.
+- There are more than 4,091 `INDX` entries, or the cartridge is over 256 MiB.
 
 The checks of the `RSCV` and `dSYM` content are the only ones: the console never checks them, see [Chunks](../../console/cartridge/chunks.md#who-checks-what).
 

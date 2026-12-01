@@ -20,6 +20,7 @@
 // program-specific headers
 #include "vc/types.h"
 #include "constants.h"
+#include "cartridge.h"
 
 namespace vc
 {
@@ -78,7 +79,8 @@ public:
     u64 getSleepUntil() const { return sleep_until_; }
     u8 getID() const { return id_; }
     u64 getTotalCycles() const { return total_cycles_; }
-    u16 getCartBank() const { return cartbank_; }
+    CartThreadState& getCartState() { return cart_; }
+    const CartThreadState& getCartState() const { return cart_; }
     std::array<u32, THREADS_REGISTERS>& getRegisters() { return registers_; }
     TrapState& getTrapState() { return trap_; }
     const TrapState& getTrapState() const { return trap_; }
@@ -87,7 +89,6 @@ public:
     // Setters
     void setPC(u32 pc) { pc_ = pc; }
     void setState(ThreadState state) { state_ = state; }
-    void setCartBank(u16 bank) { cartbank_ = bank; }
     void setMode(Mode mode) { mode_ = mode; }
     void incrementCycles() { total_cycles_++; }
     void setTotalCycles(u64 cycles) { total_cycles_ = cycles; }     // debug and tests only
@@ -103,7 +104,7 @@ private:
     u32 waitkey_ = 0;
     u64 sleep_until_ = 0;
     u64 total_cycles_ = 0;
-    u16 cartbank_ = 0;
+    CartThreadState cart_ = {};                 //< CART_ASSET / CART_WINDOW_POS of the thread (07 3.6)
     TrapState trap_ = {};
     Mode mode_ = Mode::M;
     u8 id_ = 0xFF;                              //< Thread ID
