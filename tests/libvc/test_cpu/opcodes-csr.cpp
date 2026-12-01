@@ -25,8 +25,8 @@ TEST_CASE("CSR Instructions", "[cpu][instruction][csr]") {
         test.setReg(8, 0x0F0F0F0F);               // x8 = bits to set
         test.loadInstruction(0x304423F3);   // CSRRS x7, mie, x8
         test.execute();
-        REQUIRE(test.getReg(7) == 0xF0F0F0F0);           // x7 should contain old CSR value
-        REQUIRE(test.readCsr(CSR_MIE) == 0xFFFFFFFF); // CSR = 0xF0F0F0F0 | 0x0F0F0F0F = 0xFFFFFFFF
+        REQUIRE(test.getReg(7) == MIX_MTI);              // old value: only bits 3, 7, 11 are kept (WARL, 04 3.6)
+        REQUIRE(test.readCsr(CSR_MIE) == MIX_MASK);      // bit 7 | bits 3 and 11 of 0x0F0F0F0F
         REQUIRE(test.deltaPC() == 4);
     }
 
@@ -42,8 +42,8 @@ TEST_CASE("CSR Instructions", "[cpu][instruction][csr]") {
         test.setReg(10, 0x0F0F0F0F);              // x10 = bits to clear
         test.loadInstruction(0x304534F3);   // CSRRC x9, mie, x10
         test.execute();
-        REQUIRE(test.getReg(9) == 0xFFFFFFFF);           // x9 should contain old CSR value
-        REQUIRE(test.readCsr(CSR_MIE) == 0xF0F0F0F0); // CSR = 0xFFFFFFFF & ~0x0F0F0F0F = 0xF0F0F0F0
+        REQUIRE(test.getReg(9) == MIX_MASK);             // old value: only bits 3, 7, 11 are kept (WARL)
+        REQUIRE(test.readCsr(CSR_MIE) == MIX_MTI);       // bits 3 and 11 cleared
         REQUIRE(test.deltaPC() == 4);
     }
 
@@ -153,11 +153,11 @@ TEST_CASE("CSR Instructions Immediate", "[cpu][instruction][csr]") {
     }
 
     SECTION("CSRRCI") {
-        test.writeCsr(CSR_MIP, 0xFFFFFFFF);       // Initialize mip (all bits set)
+        test.cpu.setInterruptPending(MIX_MASK, true);   // mip is set by the sources only (04 decision 10)
         test.loadInstruction(0x3447F873);   // CSRRCI x16, mip, 0x0F
         test.execute();
-        REQUIRE(test.getReg(16) == 0xFFFFFFFF);           // x16 should contain old CSR value
-        REQUIRE(test.readCsr(CSR_MIP) == 0xFFFFFFF0); // CSR = 0xFFFFFFFF & ~0x0F = 0xFFFFFFF0
+        REQUIRE(test.getReg(16) == MIX_MASK);            // x16 should contain old CSR value
+        REQUIRE(test.readCsr(CSR_MIP) == MIX_MASK);      // the write changes nothing
         REQUIRE(test.deltaPC() == 4);
     }
 

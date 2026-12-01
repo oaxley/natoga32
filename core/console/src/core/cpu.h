@@ -54,6 +54,9 @@ public:
 
     void wakeThreadOnEvent(u32 event);
 
+    // set or clear mip bits (MIX_*): the only way to change mip, for the interrupt sources and the tests (04 3.6)
+    void setInterruptPending(u32 bits, bool pending);
+
     // cartridge seen through the window (nullptr = none, the window reads 0)
     void setCartridge(const Cartridge* cart);
 
@@ -103,6 +106,7 @@ private:
     bool busWrite(u32 addr, u32 size, u32 value);       // false = store access fault
 
     // instruction executor
+    bool takePendingInterrupt();
     void execute_instruction();
 
     // CSR read/write

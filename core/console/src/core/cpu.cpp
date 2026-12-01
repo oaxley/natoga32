@@ -505,13 +505,46 @@ u32 CPU::accessSize(u32 funct3)
 }
 
 
+void CPU::setInterruptPending(u32 bits, bool pending)
+{
+    bits &= MIX_MASK;
+    mip_ = pending ? (mip_ | bits) : (mip_ & ~bits);
+}
+
+// interrupt check at an instruction boundary of the Running thread (04 3.6).
+// Returns true when an interrupt was taken: the cycle is used, nothing is fetched
+bool CPU::takePendingInterrupt()
+{
+    u32 pending = mip_ & mie_;
+    if (pending == 0) {
+        return false;
+    }
+
+    // U can always be interrupted, M only with mstatus.MIE = 1
+    const CPUThread& thread = threads_[current_thread_];
+    if (thread.getMode() == Mode::M && (thread.getTrapState().mstatus & MSTATUS_MIE) == 0) {
+        return false;
+    }
+
+    // RISC-V priority: external, software, timer. mepc = the PC of the instruction not run
+    u32 code = (pending & MIX_MEI) ? CPU_INT_M_EXTERNAL
+             : (pending & MIX_MSI) ? CPU_INT_M_SOFTWARE
+             : CPU_INT_M_TIMER;
+    triggerTrap(true, code, 0);
+    return true;
+}
+
 void CPU::execute_instruction()
 {
+    trap_taken_ = false;
+    if (takePendingInterrupt()) {
+        return;
+    }
+
     // thread accessor
     CPUThread& thread = threads_[current_thread_];
     auto& registers = thread.getRegisters();
     u32 pc = thread.getPC();
-    trap_taken_ = false;
 
     // the fetch is checked with the mode of the thread (02 3.5)
     if (!zones::allowed(pc, zones::Access::Fetch, thread.getMode(), current_thread_)) {
@@ -1418,8 +1451,8 @@ void CPU::writeCSR(u16 csr, u32 value)
         case CSR_MSCRATCH:  trap.mscratch = value; return;
 
         case CSR_MTVEC:     mtvec_ = value & ~3u; return;        // direct mode only: MODE reads 0 (04 3.4)
-        case CSR_MIE:       mie_ = value; return;
-        case CSR_MIP:       mip_ = value; return;
+        case CSR_MIE:       mie_ = value & MIX_MASK; return;     // WARL: bits 3, 7, 11 only (04 3.6)
+        case CSR_MIP:       return;                             // set by the sources only: a write changes nothing (04 decision 10)
 
         // writes ignored: the ISA and the constant CSRs cannot change
         case CSR_MISA: case CSR_MCOUNTEREN: case CSR_MENVCFG: case CSR_MENVCFGH: case CSR_MSTATUSH:

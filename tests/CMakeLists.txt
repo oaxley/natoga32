@@ -38,6 +38,7 @@ add_executable(vctests
     libvc/test_cpu/privilege.cpp
     libvc/test_cpu/illegal.cpp
     libvc/test_cpu/canary.cpp
+    libvc/test_cpu/interrupts.cpp
 
     host/test_frame_pacer.cpp
 )
