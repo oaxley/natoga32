@@ -37,30 +37,18 @@ constexpr u64 CART_MAX_SIZE = 256ull << 20;
 
 //----- Cartridge Header zone (CH) offsets (07 3.3)
 
-constexpr u32 CH_HEADER = 0x0000;
-constexpr u32 CH_IHDR = 0x0010;
-constexpr u32 CH_INDX = 0x0050;
+// CH_HEADER, CH_IHDR, CH_INDX: from vc/hw.h (sdk/n32hw.json)
 static_assert(CH_INDX + CART_INDX_MAX_ENTRIES * CART_INDX_ENTRY_SIZE <= MMAP_CART_HEADER_SIZE, "INDX must fit in CH");
 
 //----- register page: page 0 of the cartridge I/O slot (07 3.4)
 
-constexpr u32 CART_ID = IO_CARTRIDGE + 0x000;
-constexpr u32 CART_STATUS = IO_CARTRIDGE + 0x004;
-constexpr u32 CART_ASSET = IO_CARTRIDGE + 0x008;
-constexpr u32 CART_WINDOW_POS = IO_CARTRIDGE + 0x00C;
-constexpr u32 CART_INDX_COUNT = IO_CARTRIDGE + 0x010;
-
-constexpr u32 CART_ID_VALUE = 0x0006'0100;                // device code 6, version 1.0 (05 3.6)
-constexpr u32 CART_ASSET_IN_USE = 1u << 31;
-constexpr u32 CART_ASSET_ID_MASK = 0x0FFF;
-constexpr u32 CART_WINDOW_POS_MASK = 0xFFFF;
-constexpr u32 CART_WINDOW_STEP = 0x1000;                  // the window moves in 4 KiB steps (07 3.5)
-
-//----- status register bits
-
-constexpr u32 CART_STATUS_PRESENT = 1u << 0;
-constexpr u32 CART_STATUS_VALID = 1u << 1;
-// the error code is stored in bits 8-15
+// the register offsets, values and bits (CART_ID, CART_STATUS_*, CART_ASSET_*, ...) are in
+// vc/hw.h, generated from sdk/n32hw.json. They are offsets in the page: these are the addresses
+constexpr u32 CART_REG_ID = IO_CARTRIDGE + CART_ID;
+constexpr u32 CART_REG_STATUS = IO_CARTRIDGE + CART_STATUS;
+constexpr u32 CART_REG_ASSET = IO_CARTRIDGE + CART_ASSET;
+constexpr u32 CART_REG_WINDOW_POS = IO_CARTRIDGE + CART_WINDOW_POS;
+constexpr u32 CART_REG_INDX_COUNT = IO_CARTRIDGE + CART_INDX_COUNT;
 
 //----- validation
 

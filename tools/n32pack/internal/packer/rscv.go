@@ -29,17 +29,18 @@ const (
 // rscvHeaderSize is the size of an RSCV section header
 const rscvHeaderSize = 12
 
-// region is the memory region of a section kind (inclusive start, exclusive end)
+// region is the memory region of a section kind (inclusive start, exclusive end),
+// from the generated hw_gen.go (05 3.9)
 type region struct {
 	name       string
 	start, end uint64
 }
 
 var regions = map[uint8]region{
-	kindText:   {".text", 0x01A00000, 0x02000000},
-	kindData:   {".data", 0x01400000, 0x01A00000},
-	kindRodata: {".rodata", 0x01200000, 0x01400000},
-	kindBss:    {".bss", 0x01000000, 0x01200000},
+	kindText:   {".text", MMAP_CODE, MMAP_CODE + MMAP_CODE_SIZE},
+	kindData:   {".data", MMAP_DATA, MMAP_DATA + MMAP_DATA_SIZE},
+	kindRodata: {".rodata", MMAP_RODATA, MMAP_RODATA + MMAP_RODATA_SIZE},
+	kindBss:    {".bss", MMAP_BSS, MMAP_BSS + MMAP_BSS_SIZE},
 }
 
 // parseRscv checks the RSCV chunk data and returns its sections

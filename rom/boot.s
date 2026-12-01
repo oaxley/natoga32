@@ -15,14 +15,16 @@
 
 ;----- Constants
 
+.include "n32hw.inc"                    ; hardware constants, generated from sdk/n32hw.json (05 3.9)
+
 .equ CSR_MTVEC,         0x305
 .equ CSR_MCAUSE,        0x342
 
-.equ VIDEO_RAM,         0x00400000      ; framebuffer A, 640x384 RGB565
+.equ VIDEO_RAM,         VRAM_FB_A       ; framebuffer A, 640x384 RGB565
 .equ VIDEO_ROW_BYTES,   1280
 .equ VIDEO_WORDS,       122880          ; 640 * 384 / 2
-.equ HEAP,              0x00800000
-.equ STACK_TOP,         0x02020000      ; top of the thread 0 stack (05 3.5)
+.equ HEAP,              MMAP_HEAP
+.equ STACK_TOP,         MMAP_STACK_BASE + MMAP_STACK_SLOT_SIZE  ; top of the thread 0 stack (05 3.5)
 
 .equ FADE_TABLE,        0x00800000      ; 16 halfwords: colour of each level
 .equ PAIR_TABLE,        0x00800040      ; 256 words: colours of a logo byte
@@ -35,12 +37,12 @@
 
 .equ LOGO_ROW_BYTES,    280             ; 560 pixels at 4 bpp
 .equ LOGO_HEIGHT,       205
-.equ LOGO_DEST,         0x00412C50      ; VIDEO_RAM + 60 * 1280 + 40 * 2
+.equ LOGO_DEST,         VIDEO_RAM + 60 * 1280 + 40 * 2
 
 .equ FADE_STEPS,        15
 .equ FADE_FRAMES,       3               ; frames shown per fade step
 .equ BLINK_FRAMES,      30
-.equ WAITKEY_VBLANK,    0x80000001
+.equ WAITKEY_VBLANK,    HW_VBLANK
 
 .rom
 

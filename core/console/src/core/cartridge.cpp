@@ -284,7 +284,7 @@ void Cartridge::check() {
     }
 
     const CartError error = checkCartridge(file_);
-    status_ = CART_STATUS_PRESENT | (error == CartError::None ? CART_STATUS_VALID : static_cast<u32>(error) << 8);
+    status_ = CART_STATUS_PRESENT | (error == CartError::None ? CART_STATUS_VALID : static_cast<u32>(error) << CART_STATUS_ERROR_SHIFT);
     if (error != CartError::None) {
         return;
     }
@@ -362,11 +362,11 @@ bool Cartridge::readRegister(const CartThreadState& thread, u32 offset, u32 size
         return false;
     }
     switch (offset) {
-        case CART_ID - IO_CARTRIDGE:            value = CART_ID_VALUE; return true;
-        case CART_STATUS - IO_CARTRIDGE:        value = status_; return true;
-        case CART_ASSET - IO_CARTRIDGE:         value = thread.asset; return true;
-        case CART_WINDOW_POS - IO_CARTRIDGE:    value = thread.window_pos; return true;
-        case CART_INDX_COUNT - IO_CARTRIDGE:    value = indx_count_; return true;
+        case CART_ID:            value = CART_ID_VALUE; return true;
+        case CART_STATUS:        value = status_; return true;
+        case CART_ASSET:         value = thread.asset; return true;
+        case CART_WINDOW_POS:    value = thread.window_pos; return true;
+        case CART_INDX_COUNT:    value = indx_count_; return true;
         default:                                return false;
     }
 }
@@ -376,7 +376,7 @@ bool Cartridge::writeRegister(CartThreadState& thread, u32 offset, u32 size, u32
         return false;
     }
     switch (offset) {
-        case CART_ASSET - IO_CARTRIDGE:
+        case CART_ASSET:
         {
             // deselect: always accepted (07 3.4)
             if (value == 0) {
@@ -394,7 +394,7 @@ bool Cartridge::writeRegister(CartThreadState& thread, u32 offset, u32 size, u32
             thread.window_pos = 0;
             return true;
         }
-        case CART_WINDOW_POS - IO_CARTRIDGE:
+        case CART_WINDOW_POS:
             if ((value & ~CART_WINDOW_POS_MASK) != 0) {
                 return false;
             }

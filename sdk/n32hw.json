@@ -1,0 +1,218 @@
+{
+  "comment": "NATOGA32 hardware constants: the one source for the C++ emulator, n32asm programs and the Go tools (05 3.9). Edit this file, then run n32hwgen; never edit the generated files.",
+  "groups": [
+    {
+      "title": "Memory map: zone addresses",
+      "ref": "05 3.1, 3.2",
+      "cxx": "u32",
+      "go": true,
+      "constants": [
+        ["MMAP_ROM_BOOT_LOADER",  "0x0000_0000", "ROM: boot loader and BIOS"],
+        ["MMAP_ROM_RAM",          "0x0020_0000", "M only: kernel stacks, ROM variables (05 3.3)"],
+        ["MMAP_CART_HEADER",      "0x0022_0000", "CH: header, IHDR, INDX (07 3.3)"],
+        ["MMAP_CART_WINDOW",      "0x0023_0000", "CW: 256 KiB inside the asset of the thread (07 3.5)"],
+        ["MMAP_CARD_RAM",         "0x0027_0000", "M only: memory card buffers (13 3.11)"],
+        ["MMAP_AUDIO_RAM",        "0x0030_0000", "reserved, not implemented"],
+        ["MMAP_VIDEO_RAM",        "0x0040_0000", "layout in 05 3.4"],
+        ["MMAP_HEAP",             "0x0080_0000", "game heap"],
+        ["MMAP_BSS",              "0x0100_0000", ".bss section"],
+        ["MMAP_RODATA",           "0x0120_0000", ".rodata section"],
+        ["MMAP_DATA",             "0x0140_0000", ".data section"],
+        ["MMAP_CODE",             "0x01A0_0000", ".text section"],
+        ["MMAP_STACK_BASE",       "0x0200_0000", "thread stacks, each with a guard below it (05 3.5)"]
+      ]
+    },
+    {
+      "title": "Memory map: zone sizes",
+      "ref": "05 3.1, 3.2, 3.5",
+      "cxx": "size_t",
+      "go": true,
+      "constants": [
+        ["MMAP_ROM_SIZE",          "0x20_0000",   "2 MiB"],
+        ["MMAP_ROM_RAM_SIZE",      "0x2_0000",    "128 KiB"],
+        ["MMAP_CART_HEADER_SIZE",  "0x1_0000",    "64 KiB"],
+        ["MMAP_CART_WINDOW_SIZE",  "0x4_0000",    "256 KiB"],
+        ["MMAP_CARD_RAM_SIZE",     "0x3_0000",    "192 KiB"],
+        ["MMAP_ARAM_SIZE",         "0x10_0000",   "1 MiB"],
+        ["MMAP_VRAM_SIZE",         "0x40_0000",   "4 MiB"],
+        ["MMAP_HEAP_SIZE",         "0x80_0000",   "8 MiB"],
+        ["MMAP_BSS_SIZE",          "0x20_0000",   "2 MiB"],
+        ["MMAP_RODATA_SIZE",       "0x20_0000",   "2 MiB"],
+        ["MMAP_DATA_SIZE",         "0x60_0000",   "6 MiB"],
+        ["MMAP_CODE_SIZE",         "0x60_0000",   "6 MiB"],
+        ["MMAP_STACK_GUARD_SIZE",  "0x1_0000",    "64 KiB unmapped guard below each stack"],
+        ["MMAP_THREAD_STACK_SIZE", "0x1_0000",    "64 KiB stack per thread"],
+        ["MMAP_STACK_SLOT_SIZE",   "0x2_0000",    "guard + stack"],
+        ["MMAP_STACK_SIZE",        "0x10_0000",   "the 8 slots, guards included"],
+        ["MMAP_RAM_SIZE",          "0x400_0000",  "64 MiB of RAM"]
+      ]
+    },
+    {
+      "title": "Threads",
+      "ref": "03",
+      "cxx": "int",
+      "go": false,
+      "constants": [
+        ["THREADS_COUNT",        "8",           "thread slots"]
+      ]
+    },
+    {
+      "title": "Stacks",
+      "ref": "03, 05 3.3, 3.5",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["STACK_CANARY_VALUE",   "0xBAAD_F00D", "word at the base of each thread stack"],
+        ["KSTACK_SIZE",          "0x1000",      "kernel stack per thread slot, in the ROM RAM"]
+      ]
+    },
+    {
+      "title": "ROM RAM layout",
+      "ref": "05 3.3",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["ROMRAM_KSTACKS",            "0x0020_0000", "8 kernel stacks of 4 KiB; top of slot n = ROMRAM_KSTACKS + (n + 1) * KSTACK_SIZE"],
+        ["ROMRAM_KSTACKS_SIZE",       "0x8000",      ""],
+        ["ROMRAM_STATE",              "0x0020_8000", "ROM state (14 3.13)"],
+        ["ROMRAM_STATE_SIZE",         "0x1000",      ""],
+        ["ROMRAM_STAGING",            "0x0020_9000", "load_mpuc staging buffer (14 3.11)"],
+        ["ROMRAM_STAGING_SIZE",       "0x4000",      ""],
+        ["ROMRAM_CRASH_STACK",        "0x0020_D000", "crash stack, top at ROMRAM_CRASH_STACK + ROMRAM_CRASH_STACK_SIZE (14 3.7)"],
+        ["ROMRAM_CRASH_STACK_SIZE",   "0x1000",      ""],
+        ["ROMRAM_ZERO",               "0x0020_E000", "zero block (14 3.2)"],
+        ["ROMRAM_ZERO_SIZE",          "0x1000",      ""],
+        ["ROMRAM_SCRATCH",            "0x0020_F000", "crash and screen scratch (14 3.8)"],
+        ["ROMRAM_SCRATCH_SIZE",       "0x1000",      ""]
+      ]
+    },
+    {
+      "title": "Video RAM layout",
+      "ref": "05 3.4",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["VRAM_FB_A",            "0x0040_0000", "framebuffer A"],
+        ["VRAM_FB_A_SIZE",       "0xC_0000",    "768 KiB"],
+        ["VRAM_FB_B",            "0x004C_0000", "framebuffer B"],
+        ["VRAM_FB_B_SIZE",       "0xC_0000",    "768 KiB"],
+        ["VRAM_GP",              "0x0058_0000", "GP buffer"],
+        ["VRAM_GP_SIZE",         "0xC_0000",    "768 KiB"],
+        ["VRAM_SPRITES",         "0x0064_0000", "sprite array"],
+        ["VRAM_SPRITES_SIZE",    "0x8_0000",    "512 KiB"],
+        ["VRAM_BG_TILES",        "0x006C_0000", "BG array (tiles)"],
+        ["VRAM_BG_TILES_SIZE",   "0x8_0000",    "512 KiB"],
+        ["VRAM_FONTS",           "0x0074_0000", "fonts array"],
+        ["VRAM_FONTS_SIZE",      "0x4_0000",    "256 KiB"],
+        ["VRAM_BG_MAPS",         "0x0078_0000", "BG maps"],
+        ["VRAM_BG_MAPS_SIZE",    "0x2_0000",    "128 KiB"],
+        ["VRAM_SPRITE_PAL",      "0x007A_0000", "sprite palettes"],
+        ["VRAM_SPRITE_PAL_SIZE", "0x4000",      "16 KiB"],
+        ["VRAM_BG_PAL",          "0x007A_4000", "BG palettes"],
+        ["VRAM_BG_PAL_SIZE",     "0x2000",      "8 KiB"],
+        ["VRAM_FONT_PAL",        "0x007A_6000", "font palettes"],
+        ["VRAM_FONT_PAL_SIZE",   "0x2200",      "8.5 KiB"],
+        ["VRAM_OAM",             "0x007A_9000", "OAM"],
+        ["VRAM_OAM_SIZE",        "0x4000",      "16 KiB"],
+        ["VRAM_TEXT",            "0x007A_D000", "text layer"],
+        ["VRAM_TEXT_SIZE",       "0x3000",      "12 KiB"],
+        ["VRAM_AFFINE",          "0x007B_0000", "affine matrices: BG 512 B, then sprite 512 B"],
+        ["VRAM_AFFINE_SIZE",     "0x400",       "1 KiB"],
+        ["VRAM_RASTER",          "0x007B_1000", "raster table"],
+        ["VRAM_RASTER_SIZE",     "0x8000",      "32 KiB"]
+      ]
+    },
+    {
+      "title": "I/O region",
+      "ref": "05 3.6",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["IO_BASE",            "0x0800_0000", "slot s at IO_BASE + s * IO_SLOT_SIZE"],
+        ["IO_SLOT_SIZE",       "0x2000",      "8 KiB: page 0 (U), then page 1 (M only)"],
+        ["IO_PAGE_SIZE",       "0x1000",      "4 KiB"],
+        ["IO_SLOTS",           "16",          ""],
+        ["IO_SIZE",            "0x2_0000",    "IO_SLOTS * IO_SLOT_SIZE"],
+        ["IO_SLOT_VIDEO",      "0",           ""],
+        ["IO_SLOT_DMA",        "1",           ""],
+        ["IO_SLOT_AUDIO",      "2",           ""],
+        ["IO_SLOT_MPU",        "3",           ""],
+        ["IO_SLOT_MEMCARD",    "4",           ""],
+        ["IO_SLOT_CARTRIDGE",  "5",           ""],
+        ["IO_SLOT_INPUTS",     "6",           ""]
+      ]
+    },
+    {
+      "title": "Device ID values: code (slot + 1) in bits 31-16, version major 15-8, minor 7-0",
+      "ref": "05 3.6",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["VIDEO_ID_VALUE",   "0x0001_0100", "version 1.0"],
+        ["DMA_ID_VALUE",     "0x0002_0100", "version 1.0"],
+        ["AUDIO_ID_VALUE",   "0x0003_0100", "version 1.0"],
+        ["MPU_ID_VALUE",     "0x0004_0100", "version 1.0"],
+        ["MC_ID_VALUE",      "0x0005_0100", "version 1.0"],
+        ["CART_ID_VALUE",    "0x0006_0100", "version 1.0"],
+        ["INPUT_ID_VALUE",   "0x0007_0100", "version 1.0"]
+      ]
+    },
+    {
+      "title": "Hardware events: HW_EVENT_FLAG + slot * 0x10 + n",
+      "ref": "05 3.8",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["HW_EVENT_FLAG",  "0x8000_0000", "not an event itself"],
+        ["HW_VBLANK",      "0x8000_0001", "video"],
+        ["HW_HBLANK",      "0x8000_0002", "video, dropped when 09 is built (09 decision 55)"],
+        ["HW_DMA0",        "0x8000_0010", "DMA channel 0"],
+        ["HW_DMA1",        "0x8000_0011", "DMA channel 1"],
+        ["HW_DMA2",        "0x8000_0012", "DMA channel 2"],
+        ["HW_DMA3",        "0x8000_0013", "DMA channel 3"],
+        ["HW_AUDIO0",      "0x8000_0020", "audio"],
+        ["HW_AUDIO1",      "0x8000_0021", "audio"],
+        ["HW_AUDIO2",      "0x8000_0022", "audio"],
+        ["HW_AUDIO3",      "0x8000_0023", "audio"],
+        ["HW_MPU",         "0x8000_0030", "MPU"],
+        ["HW_MEMCARD",     "0x8000_0040", "memory card"]
+      ]
+    },
+    {
+      "title": "Clock",
+      "ref": "01 3.5, 06 3.1",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["CPU_FREQUENCY_HZ",      "18_000_000", "18 MHz"],
+        ["FRAMES_PER_SECOND",     "60",         ""],
+        ["CYCLES_PER_FRAME",      "300_000",    "CPU_FREQUENCY_HZ / FRAMES_PER_SECOND"],
+        ["TIMER_FREQUENCY_HZ",    "3_000_000",  "time / timeh CSRs, 3 MHz"],
+        ["CYCLES_PER_TIME_TICK",  "6",          "CPU_FREQUENCY_HZ / TIMER_FREQUENCY_HZ"]
+      ]
+    },
+    {
+      "title": "Cartridge: CH offsets and registers (offsets in page 0 of IO_SLOT_CARTRIDGE)",
+      "ref": "07 3.3, 3.4",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["CH_HEADER",              "0x0000",      "file header, from MMAP_CART_HEADER"],
+        ["CH_IHDR",                "0x0010",      "IHDR data"],
+        ["CH_INDX",                "0x0050",      "INDX entries, 16 bytes each"],
+        ["CART_ID",                "0x000",       "load: CART_ID_VALUE"],
+        ["CART_STATUS",            "0x004",       "load: present, valid, error code"],
+        ["CART_ASSET",             "0x008",       "load / store, per thread"],
+        ["CART_WINDOW_POS",        "0x00C",       "load / store, per thread, in 4 KiB steps"],
+        ["CART_INDX_COUNT",        "0x010",       "load: number of INDX entries"],
+        ["CART_STATUS_PRESENT",    "0x1",         "bit 0"],
+        ["CART_STATUS_VALID",      "0x2",         "bit 1"],
+        ["CART_STATUS_ERROR_SHIFT", "8",          "error code in bits 8-15"],
+        ["CART_ASSET_IN_USE",      "0x8000_0000", "bit 31"],
+        ["CART_ASSET_ID_MASK",     "0x0FFF",      "bits 0-11"],
+        ["CART_WINDOW_POS_MASK",   "0xFFFF",      "bits 0-15"],
+        ["CART_WINDOW_STEP",       "0x1000",      "the window moves in 4 KiB steps"]
+      ]
+    }
+  ]
+}
