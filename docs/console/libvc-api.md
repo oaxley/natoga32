@@ -53,12 +53,13 @@ See [Cartridge insertion](cartridge/insertion.md).
 |----------|--------------|
 | `void vc_tick(console)` | Runs one CPU cycle. |
 | `void vc_run(console, cycles)` | Runs `cycles` cycles. A stretch where every thread sleeps is skipped in one jump. Stops early if the state leaves Running. |
-| `void vc_runFrame(console)` | Runs one frame, 300,000 cycles (18 MHz / 60), then triggers the vblank event `0x8000_0001`. |
+| `void vc_runFrame(console)` | Runs one frame, 300,000 cycles (18 MHz / 60), then the video vblank, then triggers the vblank event `0x8000_0001`. |
 | `void vc_pause(console)` | Running becomes Paused. Does nothing in another state. |
 | `void vc_resume(console)` | Paused or Ready becomes Running. Does nothing in another state. |
 
 `vc_tick`, `vc_run` and `vc_runFrame` execute cycles only in the Running state.
-`vc_runFrame` triggers the vblank event even if the console is not running.
+`vc_runFrame` does nothing if the console is not running: no cycle, no vblank, no event.
+The video chip composes the picture at vblank without using any cycle, see [Video chip: frame sequence](video.md#frame-sequence).
 If the CPU halts on an exception, the state becomes Error and the running calls stop.
 
 ## State and errors
@@ -105,12 +106,14 @@ The names are in the C++ header [`events.h`](../../core/console/include/vc/event
 
 | Function | What it does |
 |----------|--------------|
-| `const uint16_t* vc_getFramebuffer(console)` | Pointer to the first pixel of Framebuffer A, or `NULL` if the console is not initialized. |
+| `const uint16_t* vc_getFramebuffer(console)` | Pointer to the first pixel of the framebuffer shown now (A or B), or `NULL` if the console is not initialized. |
+| `void vc_getVideoSize(console, &width, &height)` | Size of the shown picture: the mode latched at the last vblank. 640 x 384 after a reset; 0 x 0 if the console is not initialized. Either pointer may be `NULL`. |
 
-The buffer has `VC_VIDEO_WIDTH` x `VC_VIDEO_HEIGHT` pixels (640 x 384), 16 bits each, RGB565, row by row (1280 bytes per row).
+The buffer has `width` x `height` pixels, 16 bits each, RGB565, row by row (`width x 2` bytes per row).
 It is the live memory of the console, not a copy.
-The pointer stays valid until `vc_shutdown` or `vc_destroy`, so you can keep it between frames.
-See [Framebuffer A](memory-map.md#framebuffer-a).
+The shown buffer and the size can change at each vblank (double buffering, a mode change): call both functions again after each `vc_runFrame`.
+`VC_VIDEO_WIDTH` x `VC_VIDEO_HEIGHT` (640 x 384) is the size after a reset.
+See [Video chip](video.md) and [Framebuffer A](memory-map.md#framebuffer-a).
 
 ## Memory, CPU and thread inspection
 

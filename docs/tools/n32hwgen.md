@@ -83,6 +83,8 @@ The `_` separators are kept in Go, become `'` in C++ and are removed in assembly
 
 A device writes its registers into the JSON when it is built; a device that does not exist yet has no register names.
 
+The video chip adds its register offsets (`VIDEO_CTRL`, `SPRITE_STATUS`, ...), the BG group layout (`BG_GROUP_BASE`, `BG_GROUP_SIZE` and the offsets `BG_CTRL` ... `BG_CENTER` inside a group), the register bits (`VIDEO_CTRL_*`, `TEXT_CTRL_*`, `BG_CTRL_*`, ...), the mode sizes `VIDEO_MODE<n>_W` / `_H`, `SPRITE_BUDGET`, the blending modes `BLEND_*` and the memory formats `MAP_*`, `OAM_*` and `TEXT_CELL_*` (a `_SHIFT` gives the first bit of a field, a `_MASK` its width). See [Video chip](../console/video.md).
+
 ## Include guard
 
 `n32hw.inc` starts with `.ifndef N32HW_INC` / `.define N32HW_INC` and ends with `.endif`.

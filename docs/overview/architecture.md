@@ -43,10 +43,13 @@ poll the window events
 vc_runFrame(console) ---------> run CYCLES_PER_FRAME cycles (300,000)
                                   CPU runs the active thread,
                                   or skips time when it is idle
+                                video vblank: compose the picture
+                                  if a layer is on, swap the buffers
                                 trigger HW_VBLANK (0x8000_0001)
                                   threads that sleep on it wake up
-vc_getFramebuffer(console) <--- pointer to Framebuffer A
-copy 640x384 RGB565 to the SDL texture, present
+vc_getVideoSize(console)   <--- size of the shown picture
+vc_getFramebuffer(console) <--- pointer to the shown framebuffer
+copy W x H RGB565 to the SDL texture, present
 wait for vsync (or the 60 fps timer)
 ```
 
