@@ -257,3 +257,171 @@ TEST_CASE("CSR access in U", "[cpu][privilege][csr]") {
         REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
     }
 }
+
+namespace {
+
+constexpr u32 LW_T0_A0  = 0x0005'2283;     // lw t0, 0(a0)
+constexpr u32 SW_T1_A0  = 0x0065'2023;     // sw t1, 0(a0)
+constexpr u32 JALR_A0   = 0x0005'0067;     // jalr x0, 0(a0)
+
+struct Row {
+    const char* name;
+    u32 addr;
+    bool u_load, u_store, u_fetch;
+    bool m_load, m_store, m_fetch;
+};
+
+// placeholder rows of zones.h (today's addresses, 02 section 5)
+const Row ROWS[] = {
+    { "ROM",            MMAP_ROM_BOOT_LOADER + 0x1000, false, false, false, true,  true,  true  },
+    { "ROM RAM",        MMAP_ROM_RAM + 0x100,          false, false, false, true,  true,  false },
+    { "cart control",   MMAP_CART_CONTROL,             true,  false, false, true,  false, false },
+    { "S-RAM",          MMAP_HOST_S_RAM,               false, false, false, true,  true,  false },
+    { "Audio RAM",      MMAP_AUDIO_RAM,                true,  true,  false, true,  true,  false },
+    { "cart window",    MMAP_CART_WINDOW,              true,  false, false, true,  false, false },
+    { "Video RAM",      MMAP_VIDEO_RAM,                true,  true,  false, true,  true,  false },
+    { "heap",           MMAP_HEAP,                     true,  true,  false, true,  true,  true  },
+    { ".bss",           MMAP_BSS,                      true,  true,  false, true,  true,  true  },
+    { ".rodata",        MMAP_RODATA,                   true,  false, false, true,  true,  true  },
+    { ".data",          MMAP_DATA,                     true,  true,  false, true,  true,  true  },
+    { ".text",          MMAP_CODE + 0x2000,            true,  false, true,  true,  true,  true  },
+    { "unmapped",       0x0200'0000,                   false, false, false, false, false, false },
+};
+
+// run one instruction at USER in the given mode, a0 = addr
+void runAt(InstructionTest& test, Mode mode, u32 instr, u32 addr)
+{
+    if (mode == Mode::U) {
+        enterU(test);
+    } else {
+        test.writeCsr(CSR_MTVEC, HANDLER);
+        test.writeCsr(CSR_MEPC, USER);
+        test.writeCsr(CSR_MSTATUS, MSTATUS_MPP);
+        test.loadInstruction(MRET);
+        test.execute();
+    }
+    test.setReg(10, addr);
+    test.setReg(5, 0xAAAA'5555);
+    test.setReg(6, 0x1234'5678);
+    test.mem.write32(USER, instr);
+    test.execute();
+}
+
+} // namespace
+
+
+TEST_CASE("Zone rights: each zone, each access, each mode", "[cpu][privilege][zones]") {
+    auto mode = GENERATE(Mode::U, Mode::M);
+    auto row = GENERATE(Catch::Generators::from_range(std::begin(ROWS), std::end(ROWS)));
+    CAPTURE(row.name, mode == Mode::U ? "U" : "M");
+
+    InstructionTest test;
+
+    SECTION("load") {
+        bool ok = mode == Mode::U ? row.u_load : row.m_load;
+        runAt(test, mode, LW_T0_A0, row.addr);
+        if (ok) {
+            REQUIRE(test.getPC() == USER + 4);
+            REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
+        } else {
+            REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_LOAD_ACCESS_FAULT);
+            REQUIRE(test.readCsr(CSR_MTVAL) == row.addr);
+            REQUIRE(test.getReg(5) == 0xAAAA'5555);
+        }
+    }
+
+    SECTION("store") {
+        bool ok = mode == Mode::U ? row.u_store : row.m_store;
+        u32 before = test.mem.read32(row.addr);
+        runAt(test, mode, SW_T1_A0, row.addr);
+        if (ok) {
+            REQUIRE(test.getPC() == USER + 4);
+            REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
+        } else {
+            REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_STORE_ACCESS_FAULT);
+            REQUIRE(test.readCsr(CSR_MTVAL) == row.addr);
+            REQUIRE(test.mem.read32(row.addr) == before);
+        }
+    }
+
+    SECTION("fetch") {
+        bool ok = mode == Mode::U ? row.u_fetch : row.m_fetch;
+        runAt(test, mode, JALR_A0, row.addr);       // the jump itself is allowed
+        REQUIRE(test.getPC() == row.addr);
+        test.execute();                             // fetch at row.addr
+        if (ok) {
+            REQUIRE(test.readCsr(CSR_MCAUSE) != CPU_INSTRUCTION_ACCESS_FAULT);
+        } else {
+            REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_INSTRUCTION_ACCESS_FAULT);
+            REQUIRE(test.readCsr(CSR_MEPC) == row.addr);
+            REQUIRE(test.readCsr(CSR_MTVAL) == row.addr);
+        }
+    }
+}
+
+TEST_CASE("Thread stacks: own stack only in U", "[cpu][privilege][zones]") {
+    InstructionTest test;
+    u32 own = MMAP_STACK_BASE + 0x40;           // thread 0 stack
+    u32 other = own + MMAP_THREAD_STACK_SIZE;
+
+    SECTION("U: own stack load and store") {
+        runAt(test, Mode::U, SW_T1_A0, own);
+        REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
+        REQUIRE(test.mem.read32(own) == 0x1234'5678);
+    }
+
+    SECTION("U: store to another thread's stack faults") {
+        runAt(test, Mode::U, SW_T1_A0, other);
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_STORE_ACCESS_FAULT);
+        REQUIRE(test.readCsr(CSR_MTVAL) == other);
+    }
+
+    SECTION("U: load from another thread's stack faults") {
+        runAt(test, Mode::U, LW_T0_A0, other);
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_LOAD_ACCESS_FAULT);
+    }
+
+    SECTION("M: any stack") {
+        runAt(test, Mode::M, SW_T1_A0, other);
+        REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
+        REQUIRE(test.mem.read32(other) == 0x1234'5678);
+    }
+}
+
+TEST_CASE("MPRV: loads and stores in M use the rights of MPP", "[cpu][privilege][zones]") {
+    InstructionTest test;
+    test.writeCsr(CSR_MTVEC, HANDLER);
+    test.setReg(10, MMAP_ROM_RAM + 0x100);
+    test.setReg(6, 0x1234'5678);
+
+    SECTION("MPRV = 1, MPP = U: a load from the ROM RAM faults") {
+        test.writeCsr(CSR_MSTATUS, MSTATUS_MPRV);
+        test.loadInstruction(LW_T0_A0);
+        test.execute();
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_LOAD_ACCESS_FAULT);
+        REQUIRE(test.getCtx().getMode() == Mode::M);
+    }
+
+    SECTION("MPRV = 1, MPP = U: a store to the ROM RAM faults, nothing written") {
+        test.writeCsr(CSR_MSTATUS, MSTATUS_MPRV);
+        test.loadInstruction(SW_T1_A0);
+        test.execute();
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_STORE_ACCESS_FAULT);
+        REQUIRE(test.mem.read32(MMAP_ROM_RAM + 0x100) == 0);
+    }
+
+    SECTION("MPRV = 1, MPP = M: the load is allowed") {
+        test.writeCsr(CSR_MSTATUS, MSTATUS_MPRV | MSTATUS_MPP);
+        test.loadInstruction(LW_T0_A0);
+        test.execute();
+        REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
+    }
+
+    SECTION("MPRV = 1, MPP = U: the fetch keeps M rights (ROM fetch works)") {
+        test.writeCsr(CSR_MSTATUS, MSTATUS_MPRV);
+        test.setReg(10, RESET_DEFAULT_ADDR);
+        test.loadInstruction(JALR_A0);
+        test.execute(2);
+        REQUIRE(test.readCsr(CSR_MCAUSE) != CPU_INSTRUCTION_ACCESS_FAULT);
+    }
+}

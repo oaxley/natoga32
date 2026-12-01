@@ -30,6 +30,7 @@
 #include "cpu.h"
 #include "cpu_thread.h"
 #include "csr.h"
+#include "zones.h"
 
 
 namespace vc
@@ -417,24 +418,16 @@ void CPU::triggerTrap(bool is_interrupt, u32 cause, u32 trap_value)
 
 
 
-// true when the access [addr, addr + size) overlaps the zone [base, base + zone_size)
-bool CPU::touchesZone(u32 addr, u32 size, u32 base, size_t zone_size)
+// mode used to check a load or a store: MPP when the thread is in M with MPRV = 1 (02 3.5)
+Mode CPU::effectiveMode(const CPUThread& thread)
 {
-    u64 start = addr;
-    u64 end = start + size;
-    u64 zone_start = base;
-    u64 zone_end = zone_start + zone_size;
-    return start < zone_end && end > zone_start;
-}
-
-// true when the access [addr, addr + size) is fully inside the zone [base, base + zone_size)
-bool CPU::insideZone(u32 addr, u32 size, u32 base, size_t zone_size)
-{
-    u64 start = addr;
-    u64 end = start + size;
-    u64 zone_start = base;
-    u64 zone_end = zone_start + zone_size;
-    return start >= zone_start && end <= zone_end;
+    if (thread.getMode() == Mode::M) {
+        u32 mstatus = thread.getTrapState().mstatus;
+        if ((mstatus & MSTATUS_MPRV) && ((mstatus & MSTATUS_MPP) >> MSTATUS_MPP_SHIFT) != static_cast<u32>(Mode::M)) {
+            return Mode::U;
+        }
+    }
+    return thread.getMode();
 }
 
 // little-endian value of size bytes in the cartridge window, seen through the bank of the current thread
@@ -467,9 +460,8 @@ void CPU::execute_instruction()
     u32 pc = thread.getPC();
     trap_taken_ = false;
 
-    // programs cannot run code from the cartridge zones
-    if (touchesZone(pc, sizeof(u32), MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE) ||
-        touchesZone(pc, sizeof(u32), MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE)) {
+    // the fetch is checked with the mode of the thread (02 3.5)
+    if (!zones::allowed(pc, zones::Access::Fetch, thread.getMode(), current_thread_)) {
         triggerTrap(false, CPU_INSTRUCTION_ACCESS_FAULT, pc);
         return;
     }
@@ -601,15 +593,12 @@ void CPU::execute_instruction()
                 return;
             }
 
-            // programs cannot read an access split on the edge of a cartridge zone
-            bool in_window = insideZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE);
-            bool in_control = insideZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE);
-            bool split_window = !in_window && touchesZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE);
-            bool split_control = !in_control && touchesZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE);
-            if (split_window || split_control) {
+            // zone rights with the effective mode (02 3.5); aligned, so the access is in one zone
+            if (!zones::allowed(addr, zones::Access::Load, effectiveMode(thread), current_thread_)) {
                 triggerTrap(false, CPU_LOAD_ACCESS_FAULT, addr);
                 return;     // don't do PC+4, rd is unchanged
             }
+            bool in_window = addr >= MMAP_CART_WINDOW && addr < MMAP_CART_WINDOW + MMAP_CART_WINDOW_SIZE;
 
             // the window is read through the cartridge, everything else is plain memory
             switch(funct3)
@@ -652,9 +641,8 @@ void CPU::execute_instruction()
                 return;
             }
 
-            // programs cannot write the cartridge zones
-            if (touchesZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE) ||
-                touchesZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE)) {
+            // zone rights with the effective mode (02 3.5); aligned, so the access is in one zone
+            if (!zones::allowed(addr, zones::Access::Store, effectiveMode(thread), current_thread_)) {
                 triggerTrap(false, CPU_STORE_ACCESS_FAULT, addr);
                 return;     // don't do PC+4, memory is unchanged
             }

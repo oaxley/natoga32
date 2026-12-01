@@ -1,0 +1,119 @@
+/* -*- coding: utf-8 -*-
+ * vim: filetype=cpp
+ *
+ * This source file is subject to the MIT License
+ * that is bundled with this package in the file LICENSE.txt.
+ * It is also available through the Internet at this address:
+ * https://opensource.org/license/mit
+ *
+ * @author	Sebastien LEGRAND
+ * @license	MIT License
+ *
+ * @brief	Zone table and access check of the CPU (02 3.5, 05 3.2)
+ *
+ * The rows use the addresses of today's memory map as placeholders (02 section 5):
+ * 05 step 1 changes the rows only, not the check.
+ */
+
+#pragma once
+
+//----- includes
+#include <array>
+
+#include "vc/types.h"
+#include "constants.h"
+#include "cpu_thread.h"
+
+
+namespace vc::zones
+{
+
+// kind of access, also used as a right bit
+enum class Access : u8
+{
+    Load  = 1,
+    Store = 2,
+    Fetch = 4
+};
+
+constexpr u8 NONE = 0;
+constexpr u8 R    = static_cast<u8>(Access::Load);
+constexpr u8 W    = static_cast<u8>(Access::Store);
+constexpr u8 X    = static_cast<u8>(Access::Fetch);
+constexpr u8 ALL  = R | W | X;
+
+struct Zone
+{
+    u32 start;          // first byte
+    u32 end;            // last byte + 1
+    u8 u_rights;
+    u8 m_rights;
+    bool own_stack;     // U: only the stack of the running thread (05 3.5)
+};
+
+// zones in address order; an address outside every row is unmapped (fault in both modes)
+// a store to the ROM in M is allowed here: Memory ignores it (no fault, 02 3.5)
+constexpr std::array<Zone, 13> TABLE = {{
+    { MMAP_ROM_BOOT_LOADER, MMAP_ROM_BOOT_LOADER + MMAP_ROM_SIZE,            NONE,  R | W | X, false },  // ROM
+    { MMAP_ROM_RAM,         MMAP_ROM_RAM + MMAP_ROM_RAM_SIZE,                NONE,  R | W,     false },  // ROM RAM
+    { MMAP_CART_CONTROL,    MMAP_CART_CONTROL + MMAP_CART_CONTROL_SIZE,      R,     R,         false },  // cartridge control
+    { MMAP_HOST_S_RAM,      MMAP_HOST_S_RAM + MMAP_SRAM_SIZE,                NONE,  R | W,     false },  // S-RAM (future Card RAM)
+    { MMAP_AUDIO_RAM,       MMAP_AUDIO_RAM + MMAP_ARAM_SIZE,                 R | W, R | W,     false },  // Audio RAM
+    { MMAP_CART_WINDOW,     MMAP_CART_WINDOW + MMAP_CART_WINDOW_SIZE,        R,     R,         false },  // cartridge window
+    { MMAP_VIDEO_RAM,       MMAP_VIDEO_RAM + MMAP_VRAM_SIZE,                 R | W, R | W,     false },  // Video RAM
+    { MMAP_STACK_BASE,      MMAP_STACK_BASE + MMAP_STACK_SIZE,               R | W, ALL,       true  },  // thread stacks
+    { MMAP_HEAP,            MMAP_HEAP + MMAP_HEAP_SIZE,                      R | W, ALL,       false },  // heap
+    { MMAP_BSS,             MMAP_BSS + MMAP_BSS_SIZE,                        R | W, ALL,       false },  // .bss
+    { MMAP_RODATA,          MMAP_RODATA + MMAP_RODATA_SIZE,                  R,     ALL,       false },  // .rodata
+    { MMAP_DATA,            MMAP_DATA + MMAP_DATA_SIZE,                      R | W, ALL,       false },  // .data
+    { MMAP_CODE,            MMAP_CODE + MMAP_CODE_SIZE,                      R | X, ALL,       false },  // .text
+}};
+
+// zone of an address, nullptr when unmapped
+constexpr const Zone* find(u32 addr)
+{
+    for (const Zone& zone : TABLE) {
+        if (addr >= zone.start && addr < zone.end) {
+            return &zone;
+        }
+    }
+    return nullptr;
+}
+
+// true when the access is allowed. The caller checks the alignment first, so the access
+// lies in the zone of its first byte (every zone edge is a multiple of 4 KiB, 05 3.2)
+constexpr bool allowed(u32 addr, Access kind, Mode mode, int tid)
+{
+    const Zone* zone = find(addr);
+    if (zone == nullptr) {
+        return false;
+    }
+
+    u8 rights = (mode == Mode::M) ? zone->m_rights : zone->u_rights;
+    if ((rights & static_cast<u8>(kind)) == 0) {
+        return false;
+    }
+
+    // own stack only in U
+    if (zone->own_stack && mode == Mode::U) {
+        u32 slot = (addr - zone->start) / MMAP_THREAD_STACK_SIZE;
+        return slot == static_cast<u32>(tid);
+    }
+    return true;
+}
+
+// zone edges must be multiples of 4 KiB and in increasing order
+constexpr bool tableIsValid()
+{
+    u32 previous_end = 0;
+    for (const Zone& zone : TABLE) {
+        if (zone.start % 0x1000 != 0 || zone.end % 0x1000 != 0 || zone.start < previous_end || zone.end <= zone.start) {
+            return false;
+        }
+        previous_end = zone.end;
+    }
+    return true;
+}
+static_assert(tableIsValid(), "zone table: edges must be 4 KiB aligned and in order");
+
+} // namespace vc::zones

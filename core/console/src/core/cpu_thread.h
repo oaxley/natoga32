@@ -81,6 +81,7 @@ public:
     u16 getCartBank() const { return cartbank_; }
     std::array<u32, THREADS_REGISTERS>& getRegisters() { return registers_; }
     TrapState& getTrapState() { return trap_; }
+    const TrapState& getTrapState() const { return trap_; }
     Mode getMode() const { return mode_; }
 
     // Setters
