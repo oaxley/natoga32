@@ -24,10 +24,11 @@ Each CSR is either **shared** or **per thread**:
   A trap writes them for the thread that trapped, and `mret` reads them for the thread that returns.
 - Constant and computed CSRs never change, or their value comes from the CPU state (see the list).
 
-The reset clears every CSR to 0, except `misa` and the identification CSRs, which have their fixed values.
+The reset clears every CSR to 0, except `misa`, `mcounteren`, the identification CSRs (fixed values) and `mscratch` (the kernel stack top of the thread, see [Traps](traps.md#kernel-stacks)).
 
 ## Access rules
 
+- In U, a CSR whose number has bits 9:8 not 0 is an illegal instruction (`mcause` 2), for a read or a write. This is every CSR of the list except `cycle`, `time`, `instret` and their high halves. This check comes first, before any effect.
 - A CSR from `0xC00` to `0xFFF` (the two top bits are 1) is read-only.
 - A CSR instruction that writes a read-only CSR raises an illegal instruction trap (`mcause` 2).
   Nothing is written, and `rd` is unchanged. See [Traps](traps.md).
@@ -43,16 +44,16 @@ The reset clears every CSR to 0, except `misa` and the identification CSRs, whic
 
 | Number | Name | Storage | Access | Notes |
 |--------|------|---------|--------|-------|
-| `0x300` | `mstatus` | Per thread | Read/write | Bits 3 (MIE) and 7 (MPIE) are changed by `mret`. See [Traps](traps.md#mret) |
-| `0x301` | `misa` | Constant | Read-only in practice | Value `0x4080_1102`. Writes are ignored. See [misa](#misa) |
+| `0x300` | `mstatus` | Per thread | Read/write | Only bits 3 (MIE), 7 (MPIE), 12:11 (MPP) and 17 (MPRV) exist; the others read 0. MPP 1 or 2 is stored as 0 (U). Changed by a trap and `mret`, see [Traps](traps.md#trap-entry) |
+| `0x301` | `misa` | Constant | Read-only in practice | Value `0x4090_1102`. Writes are ignored. See [misa](#misa) |
 | `0x304` | `mie` | Shared | Read/write | Storage only: no interrupt is raised yet |
 | `0x305` | `mtvec` | Shared | Read/write | Address of the trap handler, direct mode only: bits 1:0 read 0. 0 = no handler. See [Traps](traps.md#trap-entry) |
-| `0x306` | `mcounteren` | Constant | Read/write | Always 0. Writes are ignored |
+| `0x306` | `mcounteren` | Constant | Read/write | Always `0b111`: U may read `cycle`, `time`, `instret`. Writes are ignored |
 | `0x30A` | `menvcfg` | Constant | Read/write | Always 0. Writes are ignored |
 | `0x310` | `mstatush` | Constant | Read/write | Always 0. Writes are ignored |
 | `0x31A` | `menvcfgh` | Constant | Read/write | Always 0. Writes are ignored |
-| `0x340` | `mscratch` | Per thread | Read/write | Storage only. A trap handler can use it to save a register |
-| `0x341` | `mepc` | Per thread | Read/write | Address of the instruction that trapped. Bits 1:0 read 0. `mret` resumes at `mepc + 4` |
+| `0x340` | `mscratch` | Per thread | Read/write | Kernel stack top of the thread, written by the CPU at reset and `new.t`. See [Traps](traps.md#kernel-stacks) |
+| `0x341` | `mepc` | Per thread | Read/write | Address of the instruction that trapped. Bits 1:0 read 0. `mret` resumes at `mepc` |
 | `0x342` | `mcause` | Per thread | Read/write | Cause of the last trap |
 | `0x343` | `mtval` | Per thread | Read/write | Value that goes with the cause (an address, or 0) |
 | `0x344` | `mip` | Shared | Read/write | Storage only |
@@ -74,7 +75,7 @@ The CPU never raises an interrupt today.
 
 ## misa
 
-`misa` = `0x4080_1102`:
+`misa` = `0x4090_1102`:
 
 | Bits | Meaning |
 |------|---------|
@@ -82,10 +83,10 @@ The CPU never raises an interrupt today.
 | 1 (B) | Zba, Zbb and Zbs |
 | 8 (I) | Base integer ISA |
 | 12 (M) | Multiply and divide |
+| 20 (U) | User mode |
 | 23 (X) | Console extensions: the thread instructions (opcode `0x0B`) |
 
 Zicond and `pack`/`packh` have no `misa` bit.
-The `U` bit (bit 20) is not set: user mode is not built yet.
 
 ## Counters
 

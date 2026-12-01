@@ -144,6 +144,12 @@ The test is skipped when the ROM is not built.
 ## Not built
 
 The ROM has no game loader and no syscall table (the header field is 0).
+The ROM runs in M and never enters U yet. When it gets a loader and syscalls, they follow these CPU rules:
+
+- the game is entered in U with `mret`;
+- the trap handler switches to its kernel stack with `csrrw sp, mscratch, sp` first, see [Kernel stacks](../console/cpu/traps.md#kernel-stacks);
+- the handler adds 4 to `mepc` before `mret` after an `ecall`;
+- every address passed by the game to a syscall is accessed with U rights (MPRV = 1, MPP = U), see [ecall](../console/cpu/traps.md#ecall).
 
 ## See also
 

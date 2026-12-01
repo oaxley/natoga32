@@ -40,6 +40,13 @@ enum class ThreadState : u8
 
 //----- structures
 // trap state of a thread: each thread has its own copy (01 3.2, 04)
+// privilege mode, encoded as the RISC-V MPP field (02 3.1)
+enum class Mode : u8
+{
+    U = 0,
+    M = 3
+};
+
 struct TrapState
 {
     u32 mstatus = 0;
@@ -74,11 +81,14 @@ public:
     u16 getCartBank() const { return cartbank_; }
     std::array<u32, THREADS_REGISTERS>& getRegisters() { return registers_; }
     TrapState& getTrapState() { return trap_; }
+    const TrapState& getTrapState() const { return trap_; }
+    Mode getMode() const { return mode_; }
 
     // Setters
     void setPC(u32 pc) { pc_ = pc; }
     void setState(ThreadState state) { state_ = state; }
     void setCartBank(u16 bank) { cartbank_ = bank; }
+    void setMode(Mode mode) { mode_ = mode; }
     void incrementCycles() { total_cycles_++; }
     void setTotalCycles(u64 cycles) { total_cycles_ = cycles; }     // debug and tests only
     void incrementPC(u32 offset = 4) { pc_ += offset; }
@@ -95,6 +105,7 @@ private:
     u64 total_cycles_ = 0;
     u16 cartbank_ = 0;
     TrapState trap_ = {};
+    Mode mode_ = Mode::M;
     u8 id_ = 0xFF;                              //< Thread ID
 };
 

@@ -30,6 +30,7 @@
 #include "cpu.h"
 #include "cpu_thread.h"
 #include "csr.h"
+#include "zones.h"
 
 
 namespace vc
@@ -340,8 +341,9 @@ void CPU::newT(u8 rd, u8 rs1)
         auto& t = threads_[tid];
 
         if (t.getState() == ThreadState::Free) {
-            // initialize this thread with the user parameters
+            // initialize this thread with the user parameters, in the mode of its creator (02 3.1)
             t.init(mem_, tid, registers[rs1]);
+            t.setMode(thread.getMode());
             t.setState(ThreadState::Ready);
 
             // return its id
@@ -389,6 +391,17 @@ void CPU::triggerTrap(bool is_interrupt, u32 cause, u32 trap_value)
     // set trap value
     writeCSR(CSR_MTVAL, trap_value);
 
+    // MPIE = MIE, MIE = 0, MPP = mode, the mode becomes M (02 3.3)
+    CPUThread& thread = threads_[current_thread_];
+    TrapState& trap = thread.getTrapState();
+    u32 mstatus = trap.mstatus & ~(MSTATUS_MPIE | MSTATUS_MIE | MSTATUS_MPP);
+    if (trap.mstatus & MSTATUS_MIE) {
+        mstatus |= MSTATUS_MPIE;
+    }
+    mstatus |= static_cast<u32>(thread.getMode()) << MSTATUS_MPP_SHIFT;
+    trap.mstatus = mstatus;
+    thread.setMode(Mode::M);
+
     // the current instruction must not write back its PC
     trap_taken_ = true;
 
@@ -405,24 +418,16 @@ void CPU::triggerTrap(bool is_interrupt, u32 cause, u32 trap_value)
 
 
 
-// true when the access [addr, addr + size) overlaps the zone [base, base + zone_size)
-bool CPU::touchesZone(u32 addr, u32 size, u32 base, size_t zone_size)
+// mode used to check a load or a store: MPP when the thread is in M with MPRV = 1 (02 3.5)
+Mode CPU::effectiveMode(const CPUThread& thread)
 {
-    u64 start = addr;
-    u64 end = start + size;
-    u64 zone_start = base;
-    u64 zone_end = zone_start + zone_size;
-    return start < zone_end && end > zone_start;
-}
-
-// true when the access [addr, addr + size) is fully inside the zone [base, base + zone_size)
-bool CPU::insideZone(u32 addr, u32 size, u32 base, size_t zone_size)
-{
-    u64 start = addr;
-    u64 end = start + size;
-    u64 zone_start = base;
-    u64 zone_end = zone_start + zone_size;
-    return start >= zone_start && end <= zone_end;
+    if (thread.getMode() == Mode::M) {
+        u32 mstatus = thread.getTrapState().mstatus;
+        if ((mstatus & MSTATUS_MPRV) && ((mstatus & MSTATUS_MPP) >> MSTATUS_MPP_SHIFT) != static_cast<u32>(Mode::M)) {
+            return Mode::U;
+        }
+    }
+    return thread.getMode();
 }
 
 // little-endian value of size bytes in the cartridge window, seen through the bank of the current thread
@@ -455,9 +460,8 @@ void CPU::execute_instruction()
     u32 pc = thread.getPC();
     trap_taken_ = false;
 
-    // programs cannot run code from the cartridge zones
-    if (touchesZone(pc, sizeof(u32), MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE) ||
-        touchesZone(pc, sizeof(u32), MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE)) {
+    // the fetch is checked with the mode of the thread (02 3.5)
+    if (!zones::allowed(pc, zones::Access::Fetch, thread.getMode(), current_thread_)) {
         triggerTrap(false, CPU_INSTRUCTION_ACCESS_FAULT, pc);
         return;
     }
@@ -589,15 +593,12 @@ void CPU::execute_instruction()
                 return;
             }
 
-            // programs cannot read an access split on the edge of a cartridge zone
-            bool in_window = insideZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE);
-            bool in_control = insideZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE);
-            bool split_window = !in_window && touchesZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE);
-            bool split_control = !in_control && touchesZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE);
-            if (split_window || split_control) {
+            // zone rights with the effective mode (02 3.5); aligned, so the access is in one zone
+            if (!zones::allowed(addr, zones::Access::Load, effectiveMode(thread), current_thread_)) {
                 triggerTrap(false, CPU_LOAD_ACCESS_FAULT, addr);
                 return;     // don't do PC+4, rd is unchanged
             }
+            bool in_window = addr >= MMAP_CART_WINDOW && addr < MMAP_CART_WINDOW + MMAP_CART_WINDOW_SIZE;
 
             // the window is read through the cartridge, everything else is plain memory
             switch(funct3)
@@ -640,9 +641,8 @@ void CPU::execute_instruction()
                 return;
             }
 
-            // programs cannot write the cartridge zones
-            if (touchesZone(addr, size, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE) ||
-                touchesZone(addr, size, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE)) {
+            // zone rights with the effective mode (02 3.5); aligned, so the access is in one zone
+            if (!zones::allowed(addr, zones::Access::Store, effectiveMode(thread), current_thread_)) {
                 triggerTrap(false, CPU_STORE_ACCESS_FAULT, addr);
                 return;     // don't do PC+4, memory is unchanged
             }
@@ -1108,6 +1108,12 @@ void CPU::execute_instruction()
         {
             u32 csr = (instruction >> 20) & 0xFFF;
 
+            // in U, a CSR whose bits [9:8] are not 0 is illegal, before the other checks (02 3.2)
+            if (funct3 != 0b000 && thread.getMode() == Mode::U && ((csr >> 8) & 3) != 0) {
+                triggerTrap(false, CPU_MAIN_ILLEGAL_INSTRUCTION);
+                return;
+            }
+
             // a CSR instruction that writes a read-only CSR is illegal, nothing is written (not even rd)
             // CSRRW/CSRRWI always write, the set/clear variants only when rs1 (or uimm) != 0
             bool csr_write = (funct3 == 0b001 || funct3 == 0b101) ||
@@ -1141,25 +1147,44 @@ void CPU::execute_instruction()
                     {
                         case 0x000:    // ECALL
                         {
-                            // trigger environment call exception
-                            triggerTrap(false, CPU_ECALL_FROM_M_MODE);
+                            // environment call: cause 8 from U, 11 from M (02 3.5)
+                            bool from_u = thread.getMode() == Mode::U;
+                            triggerTrap(false, from_u ? CPU_ECALL_FROM_U_MODE : CPU_ECALL_FROM_M_MODE);
 
                             // we return early, don't do PC+4
                             return;
                         }
-                        case 0x302:     // MRET
+                        case 0x302:     // MRET (02 3.4)
                         {
-                            // restore the PC from MEPC
-                            pc = readCSR(CSR_MEPC);
+                            if (thread.getMode() == Mode::U) {
+                                triggerTrap(false, CPU_MAIN_ILLEGAL_INSTRUCTION);
+                                return;
+                            }
 
-                            // update MSTATUS to restore interrupt enable bits
-                            u32 mstatus = readCSR(CSR_MSTATUS);
-                            u32 mpie = (mstatus >> 7) & 1;              // MPIE / bit 7
-                            mstatus = (mstatus & ~0x8) | (mpie << 3);   // MIE = MPIE
-                            mstatus |= (1 << 7);
-                            writeCSR(CSR_MSTATUS, mstatus);
+                            TrapState& trap = thread.getTrapState();
+                            u32 mstatus = trap.mstatus;
+                            Mode mpp = ((mstatus & MSTATUS_MPP) >> MSTATUS_MPP_SHIFT) == static_cast<u32>(Mode::M) ? Mode::M : Mode::U;
 
-                            break;
+                            // 1-2: the mode becomes MPP, MPRV is cleared when leaving M
+                            thread.setMode(mpp);
+                            if (mpp != Mode::M) {
+                                mstatus &= ~MSTATUS_MPRV;
+                            }
+                            // 3: MIE = MPIE, MPIE = 1
+                            mstatus &= ~MSTATUS_MIE;
+                            if (mstatus & MSTATUS_MPIE) {
+                                mstatus |= MSTATUS_MIE;
+                            }
+                            mstatus |= MSTATUS_MPIE;
+                            // 4: MPP = U
+                            mstatus &= ~MSTATUS_MPP;
+                            trap.mstatus = mstatus;
+
+                            // 5: resume at mepc, no + 4
+                            thread.setPC(trap.mepc);
+                            thread.incrementCycles();
+                            registers[0] = 0;
+                            return;
                         }
                         case 0x001:     // EBREAK: breakpoint, mepc = mtval = its PC (04 3.3)
                             triggerTrap(false, CPU_BREAKPOINT, pc);
@@ -1252,6 +1277,17 @@ bool CPU::isReadOnlyCSR(u16 csr)
     return (csr >> 10) == 3;
 }
 
+// mstatus keeps MIE, MPIE, MPP and MPRV only; MPP 1 or 2 is stored as 0 (U) (02 3.2, decision 11)
+u32 CPU::warlMstatus(u32 value)
+{
+    value &= MSTATUS_MASK;
+    u32 mpp = (value & MSTATUS_MPP) >> MSTATUS_MPP_SHIFT;
+    if (mpp != static_cast<u32>(Mode::M)) {
+        value &= ~MSTATUS_MPP;
+    }
+    return value;
+}
+
 // CSR numbers of the table of 01 3.2; any other number is illegal
 bool CPU::isKnownCSR(u16 csr)
 {
@@ -1298,8 +1334,10 @@ u32 CPU::readCSR(u16 csr)
             return static_cast<u32>(current_thread_);
         case CSR_MISA:
             return MISA_VALUE;
+        case CSR_MCOUNTEREN:
+            return MCOUNTEREN_VALUE;
         case CSR_MVENDORID: case CSR_MARCHID: case CSR_MIMPID: case CSR_MCONFIGPTR:
-        case CSR_MCOUNTEREN: case CSR_MENVCFG: case CSR_MENVCFGH: case CSR_MSTATUSH:
+        case CSR_MENVCFG: case CSR_MENVCFGH: case CSR_MSTATUSH:
             return 0;
 
         case CSR_CARTBANK:  // cartridge bank of the current thread
@@ -1333,7 +1371,7 @@ void CPU::writeCSR(u16 csr, u32 value)
 
     switch (csr)
     {
-        case CSR_MSTATUS:   trap.mstatus = value; return;
+        case CSR_MSTATUS:   trap.mstatus = warlMstatus(value); return;
         case CSR_MEPC:      trap.mepc = value & ~3u; return;     // WARL: bits 1:0 read 0 (04 3.4)
         case CSR_MCAUSE:    trap.mcause = value; return;
         case CSR_MTVAL:     trap.mtval = value; return;

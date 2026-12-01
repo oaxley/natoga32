@@ -5,14 +5,15 @@ This page lists every zone of the 32 MiB address space of the console, with its 
 ## Overview
 
 The CPU sees one flat address space of 32 MiB (`0x0000_0000` to `0x01FF_FFFF`).
-Addresses outside it read as 0, and writes to them are ignored.
+Every fetch, load and store from the CPU is checked against the rights of its zone, see [Access rights](#access-rights).
+An address outside every zone raises an access fault.
 All the values are little-endian.
 
 ```
 0x0000_0000  +--------------------------+
              | ROM / boot loader   2 MiB|
 0x0020_0000  +--------------------------+
-             | Unused            256 KiB|  plain memory
+             | ROM RAM           128 KiB|  M only: kernel stacks
 0x0022_0000  +--------------------------+
              | Cartridge control 256 KiB|  read-only
 0x0026_0000  +--------------------------+
@@ -42,10 +43,10 @@ All the values are little-endian.
 
 | Zone | Start | End | Size | Access rules |
 |------|-------|-----|------|--------------|
-| ROM / boot loader | `0x0000_0000` | `0x001F_FFFF` | 2 MiB | Read-only: writes are ignored. See [ROM](#rom). |
-| Unused | `0x0020_0000` | `0x0021_FFFF` | 256 KiB | Plain memory. The CSRs and the thread state are not in memory, see [CSR registers](cpu/csr.md). |
+| ROM / boot loader | `0x0000_0000` | `0x001F_FFFF` | 2 MiB | M: load and fetch. A store faults. See [ROM](#rom). |
+| ROM RAM | `0x0020_0000` | `0x0021_FFFF` | 128 KiB | M only, never executable. Kernel stacks at its start, see [Traps](cpu/traps.md#kernel-stacks). |
 | Cartridge control | `0x0022_0000` | `0x0025_FFFF` | 256 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
-| S-RAM | `0x0026_0000` | `0x002D_FFFF` | 512 KiB | Reserved, not implemented. |
+| S-RAM | `0x0026_0000` | `0x002D_FFFF` | 512 KiB | Reserved, not implemented. M only. |
 | Audio RAM | `0x002E_0000` | `0x0035_FFFF` | 512 KiB | Reserved, not implemented. |
 | Cartridge window | `0x0036_0000` | `0x0037_FFFF` | 128 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
 | Video RAM | `0x0038_0000` | `0x0077_FFFF` | 4 MiB | Plain memory. Only Framebuffer A is used. See [Framebuffer A](#framebuffer-a). |
@@ -56,8 +57,30 @@ All the values are little-endian.
 | `.data` | `0x0140_0000` | `0x019F_FFFF` | 6 MiB | Plain memory. |
 | `.text` | `0x01A0_0000` | `0x01FF_FFFF` | 6 MiB | Plain memory. Code runs from here. |
 
-"Plain memory" means that loads and stores work and no check is made.
-Reserved zones are plain memory too, but nothing in the console uses them.
+The rights of each zone are in [Access rights](#access-rights).
+
+## Access rights
+
+Each thread runs in M (the boot ROM) or U (the game), see [Privilege modes](cpu/traps.md#privilege-modes).
+A refused access raises an instruction (1), load (5) or store (7) access fault, and has no effect.
+
+| Zone | U | M |
+|------|---|---|
+| ROM | none | load, fetch |
+| ROM RAM, S-RAM | none | load, store |
+| Cartridge control, cartridge window | load | load |
+| Audio RAM, Video RAM | load, store | load, store |
+| Stacks | load, store, own stack only | load, store, fetch |
+| Heap, `.bss`, `.data` | load, store | load, store, fetch |
+| `.rodata` | load | load, store, fetch |
+| `.text` | load, fetch | load, store, fetch |
+| Anything else | none | none |
+
+- A load or a store in M with MPRV = 1 uses the rights of the mode in MPP (the ROM uses it to touch a game buffer with the game's rights).
+- In U, the stack zone of thread `n` is open only to thread `n`.
+- U never writes what it can run, and never runs what it can write.
+
+These addresses are temporary: a new memory map is planned, with the same rules.
 
 The reset clears all the memory except the ROM.
 
@@ -67,8 +90,8 @@ The ROM is 2 MiB, loaded by the host with [`vc_loadRomFile` or `vc_loadRomData`]
 A ROM larger than 2 MiB is refused.
 The ROM survives `vc_reset`.
 
-The memory ignores every write to the ROM (byte, half-word or word), with no fault.
-A write that is partly in the ROM is ignored as a whole.
+A store to the ROM from the CPU raises a store access fault (7), in M and in U.
+Writes from the host that go through the memory (`vc_memWrite*`) are still ignored as a whole when they touch the ROM.
 
 On reset, thread 0 starts at `0x0000_0100`, the entry point of the ROM.
 
@@ -100,7 +123,7 @@ The host reads them through the [libvc C API](libvc-api.md#memory-cpu-and-thread
 ## Cartridge zones
 
 Two zones show the inserted cartridge to the program.
-Both are read-only for programs.
+Both are read-only for programs, in M and in U.
 
 | Zone | Content |
 |------|---------|
@@ -108,8 +131,7 @@ Both are read-only for programs.
 | Cartridge window (`0x0036_0000`) | A 128 KiB view of the cartridge file, moved with the `cartbank` CSR. |
 
 A store to these zones raises a store access fault.
-A load that crosses the edge of one of them raises a load access fault.
-An instruction fetch that touches them raises an instruction access fault.
+An instruction fetch from them raises an instruction access fault.
 
 The registers and the window are described in [Cartridge: console view](cartridge/console-view.md).
 
@@ -133,8 +155,8 @@ The rest of Video RAM is reserved, not implemented.
 
 ## .rodata
 
-`.rodata` is read-only by convention: the emulator raises no fault on a write to it.
-Keep the constants of a program there and do not write to them.
+`.rodata` is read-only in U: a store from the game raises a store access fault.
+M (the boot ROM loader) can write it.
 
 ## See also
 

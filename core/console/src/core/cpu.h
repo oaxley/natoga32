@@ -96,8 +96,7 @@ private:
     void triggerTrap(bool is_interrupt, u32 cause, u32 trap_value = 0);
 
     // memory protection of the cartridge zones
-    static bool touchesZone(u32 addr, u32 size, u32 base, size_t zone_size);
-    static bool insideZone(u32 addr, u32 size, u32 base, size_t zone_size);
+    static Mode effectiveMode(const CPUThread& thread);
     u32 readWindow(u32 addr, u32 size) const;
     static u32 accessSize(u32 funct3);
 
@@ -107,6 +106,7 @@ private:
     // CSR read/write
     static bool isReadOnlyCSR(u16 csr);
     static bool isKnownCSR(u16 csr);
+    static u32 warlMstatus(u32 value);
     u32 readCSR(u16 csr);
     void writeCSR(u16 csr, u32 value);
 };

@@ -25,6 +25,7 @@ namespace vc
 // memory map segments
 constexpr u32 MMAP_ROM_BOOT_LOADER   = 0x0000'0000;
 constexpr u32 MMAP_INTERRUPT_VECTOR  = 0x0020'0000;
+constexpr u32 MMAP_ROM_RAM           = 0x0020'0000;     // M only: kernel stacks, ROM variables (05 3.3)
 constexpr u32 MMAP_CART_CONTROL      = 0x0022'0000;
 constexpr u32 MMAP_HOST_S_RAM        = 0x0026'0000;
 constexpr u32 MMAP_AUDIO_RAM         = 0x002E'0000;
@@ -40,6 +41,11 @@ constexpr u32 MMAP_CODE              = 0x01A0'0000;
 // segments size
 constexpr size_t MMAP_ROM_SIZE          = 2 * 1024 * 1024;
 constexpr size_t MMAP_IV_SIZE           = 128;
+constexpr size_t MMAP_ROM_RAM_SIZE      = 128 * 1024;
+
+// kernel stacks: one 4 KiB stack per thread slot at the start of the ROM RAM (05 3.3)
+constexpr u32 KSTACK_SIZE            = 0x1000;
+constexpr u32 KSTACK_TOP(int slot) { return MMAP_ROM_RAM + (static_cast<u32>(slot) + 1) * KSTACK_SIZE; }
 constexpr size_t MMAP_CART_CONTROL_SIZE = 256 * 1024;
 constexpr size_t MMAP_CART_WINDOW_SIZE  = 128 * 1024;
 constexpr size_t MMAP_SRAM_SIZE         = 512 * 1024;
@@ -82,6 +88,7 @@ constexpr int THREADS_REGISTERS = 32;
 
 // per-thread stack size
 constexpr size_t MMAP_THREAD_STACK_SIZE = MMAP_STACK_SIZE / THREADS_COUNT;
+static_assert(KSTACK_TOP(THREADS_COUNT - 1) <= MMAP_ROM_RAM + MMAP_ROM_RAM_SIZE, "kernel stacks must fit in the ROM RAM");
 
 // stack canary value
 constexpr u32 STACK_CANARY_VALUE = 0xBAADF00D;

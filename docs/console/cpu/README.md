@@ -6,12 +6,12 @@ This page describes the CPU of the console: its instruction set, how it counts c
 
 | Property | Value |
 |----------|-------|
-| Core | One 32-bit RISC-V core in machine mode |
+| Core | One 32-bit RISC-V core with two modes, M (boot ROM) and U (game). See [Privilege modes](traps.md#privilege-modes) |
 | Clock | 18 MHz, one instruction per cycle |
 | Threads | 8, cooperative, thread 0 is the main thread. See [Threads](threads.md) |
 | Instruction size | 4 bytes, no compressed instructions |
 | Registers | `x0` to `x31` for each thread, `x0` is always 0 |
-| Reset | Thread 0 starts at `0x0000_0100`, the other threads are free |
+| Reset | Thread 0 starts in M at `0x0000_0100`, the other threads are free |
 | Interrupts | None are raised. The CPU only takes [traps](traps.md) |
 
 The CPU runs one instruction per tick.

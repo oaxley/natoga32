@@ -35,6 +35,7 @@ add_executable(vctests
     libvc/test_cpu/cartridge.cpp
     libvc/test_cpu/traps.cpp
     libvc/test_cpu/alignment.cpp
+    libvc/test_cpu/privilege.cpp
     libvc/test_cpu/illegal.cpp
     libvc/test_cpu/canary.cpp
 
