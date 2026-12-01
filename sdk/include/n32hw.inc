@@ -117,7 +117,6 @@
 ; Hardware events: HW_EVENT_FLAG + slot * 0x10 + n (05 3.8)
 .equ HW_EVENT_FLAG, 0x80000000                           ; not an event itself
 .equ HW_VBLANK,     0x80000001                           ; video
-.equ HW_HBLANK,     0x80000002                           ; video, dropped when 09 is built (09 decision 55)
 .equ HW_DMA0,       0x80000010                           ; DMA channel 0
 .equ HW_DMA1,       0x80000011                           ; DMA channel 1
 .equ HW_DMA2,       0x80000012                           ; DMA channel 2
@@ -135,6 +134,122 @@
 .equ CYCLES_PER_FRAME,     300000                        ; CPU_FREQUENCY_HZ / FRAMES_PER_SECOND
 .equ TIMER_FREQUENCY_HZ,   3000000                       ; time / timeh CSRs, 3 MHz
 .equ CYCLES_PER_TIME_TICK, 6                             ; CPU_FREQUENCY_HZ / TIMER_FREQUENCY_HZ
+
+; Video: registers (offsets in page 0 of IO_SLOT_VIDEO) (09 3.3)
+.equ VIDEO_ID,       0x000                               ; load: VIDEO_ID_VALUE
+.equ VIDEO_CTRL,     0x004                               ; load / store
+.equ VIDEO_MODE,     0x008                               ; load / store, mode 0-3, taken at the next vblank
+.equ VIDEO_STATUS,   0x00C                               ; load: bit 0 FRONT
+.equ VIDEO_BACKDROP, 0x010                               ; load / store, RGB565
+.equ GP_KEY,         0x014                               ; load / store, RGB565 key of GP
+.equ VIEW_POS,       0x018                               ; load / store, X [31:16], Y [15:0], signed
+.equ VIEW_SIZE,      0x01C                               ; load / store, width [31:16], height [15:0]
+.equ TEXT_CTRL,      0x020                               ; load / store
+.equ TEXT_FIRST_ROW, 0x024                               ; load / store
+.equ RASTER_CTRL,    0x028                               ; load / store, bit 0 enable
+.equ AFFINE_CTRL,    0x02C                               ; load / store
+.equ SPRITE_STATUS,  0x030                               ; load: DRAWN, OVER, USED
+.equ BG_GROUP_BASE,  0x040                               ; BGn group at BG_GROUP_BASE + n * BG_GROUP_SIZE
+.equ BG_GROUP_SIZE,  0x20                                ; 8 words
+.equ BG_CTRL,        0x00                                ; offset in a BG group
+.equ BG_DX,          0x04                                ; signed 16.16
+.equ BG_DY,          0x08                                ; signed 16.16
+.equ BG_TILEMAP,     0x0C                                ; first map of the pool, 0-15
+.equ BG_AFFINE,      0x10                                ; BG matrix, 0-63
+.equ BG_CENTER,      0x14                                ; X [31:16], Y [15:0], signed
+.equ GP_KEY_RESET,   0xF81F                              ; magenta
+
+; Video: register bits (09 3.3)
+.equ VIDEO_CTRL_SP_EN,         0x1                       ; bit 0: sprites
+.equ VIDEO_CTRL_GP_EN,         0x2                       ; bit 1: GP buffer
+.equ VIDEO_CTRL_GP_POS_SHIFT,  2                         ; bits 2-4: GP place 0-4
+.equ VIDEO_CTRL_GP_POS_MASK,   0x7
+.equ VIDEO_CTRL_DB,            0x20                      ; bit 5: double buffering
+.equ VIDEO_CTRL_FB_SEL,        0x40                      ; bit 6: shown buffer with DB = 0 (0 = A, 1 = B)
+.equ VIDEO_CTRL_VIEW_EN,       0x80                      ; bit 7: viewport
+.equ VIDEO_MODE_MASK,          0x3                       ; bits 0-1
+.equ VIDEO_STATUS_FRONT,       0x1                       ; bit 0: buffer shown (0 = A, 1 = B)
+.equ TEXT_CTRL_EN,             0x1                       ; bit 0
+.equ TEXT_CTRL_FONT_SHIFT,     1                         ; bits 1-2: font 0-3
+.equ TEXT_CTRL_FONT_MASK,      0x3
+.equ TEXT_CTRL_SIZE_SHIFT,     3                         ; bits 3-4: glyph size
+.equ TEXT_CTRL_SIZE_MASK,      0x3
+.equ TEXT_CTRL_SIZE_8,         0                         ; 8x8
+.equ TEXT_CTRL_SIZE_16,        1                         ; 16x16
+.equ TEXT_CTRL_SIZE_32,        2                         ; 32x32
+.equ TEXT_CTRL_DEPTH,          0x20                      ; bit 5: 0 = 4bpp, 1 = 8bpp
+.equ TEXT_CTRL_PLACE,          0x40                      ; bit 6: 0 = above BG0 and GP, 1 = above everything
+.equ RASTER_CTRL_EN,           0x1                       ; bit 0
+.equ AFFINE_CTRL_BG_412,       0x1                       ; bit 0: BG matrices in 4.12 (0 = 8.8)
+.equ AFFINE_CTRL_SP_412,       0x2                       ; bit 1: sprite matrices in 4.12 (0 = 8.8)
+.equ SPRITE_STATUS_DRAWN_MASK, 0xFFF                     ; bits 0-11
+.equ SPRITE_STATUS_OVER,       0x8000                    ; bit 15
+.equ SPRITE_STATUS_USED_SHIFT, 16                        ; bits 16-31, budget spent / 32
+.equ BG_CTRL_EN,               0x1                       ; bit 0
+.equ BG_CTRL_AFFINE,           0x2                       ; bit 1
+.equ BG_CTRL_CLIP,             0x4                       ; bit 2: outside the map with affine on, 0 = wrap
+.equ BG_CTRL_SIZE_SHIFT,       3                         ; bits 3-5: layout 0-5
+.equ BG_CTRL_SIZE_MASK,        0x7
+.equ BG_CTRL_CENTER_SHIFT,     6                         ; bits 6-7: 0 top-left, 1 top-middle, 2 left-middle, 3 BG_CENTER
+.equ BG_CTRL_CENTER_MASK,      0x3
+.equ BG_CTRL_BLEND_EN,         0x100                     ; bit 8
+.equ BG_CTRL_BLEND_SHIFT,      9                         ; bits 9-11: blend mode
+.equ BG_CTRL_BLEND_MASK,       0x7
+
+; Video: modes, budget and memory formats (09 3.5-3.10, decisions 18, 31, 44)
+.equ VIDEO_MODE0_W,       640
+.equ VIDEO_MODE0_H,       384
+.equ VIDEO_MODE1_W,       320
+.equ VIDEO_MODE1_H,       192
+.equ VIDEO_MODE2_W,       480
+.equ VIDEO_MODE2_H,       288
+.equ VIDEO_MODE3_W,       800
+.equ VIDEO_MODE3_H,       480
+.equ SPRITE_BUDGET,       1920000                        ; sprite pixels per composition
+.equ BLEND_NORMAL,        0
+.equ BLEND_ALPHA25,       1                              ; (Cs + 3 Cd) / 4
+.equ BLEND_ALPHA50,       2
+.equ BLEND_ALPHA75,       3
+.equ BLEND_ADD,           4
+.equ BLEND_SUB,           5
+.equ MAP_TILE_MASK,       0xFF                           ; map entry bits 0-7: tile in the sheet
+.equ MAP_SHEET_SHIFT,     8                              ; bits 8-11
+.equ MAP_SHEET_MASK,      0xF
+.equ MAP_FLIP_SHIFT,      12                             ; bits 12-13: 1 = H, 2 = V
+.equ MAP_FLIP_MASK,       0x3
+.equ MAP_PAL_SHIFT,       16                             ; bits 16-23
+.equ MAP_PAL_MASK,        0xFF
+.equ MAP_PRIO_SHIFT,      24                             ; bits 24-25
+.equ MAP_PRIO_MASK,       0x3
+.equ OAM_ENTRY_SIZE,      8                              ; OAM fields: _SHIFT = bit in the 64-bit entry, _MASK = width mask
+.equ OAM_X_SHIFT,         0
+.equ OAM_X_MASK,          0x7FF                          ; signed
+.equ OAM_Y_SHIFT,         11
+.equ OAM_Y_MASK,          0x3FF                          ; signed
+.equ OAM_ENABLE,          0x200000                       ; bit 21 of the low word
+.equ OAM_FLIP_SHIFT,      22
+.equ OAM_FLIP_MASK,       0x3
+.equ OAM_PRIO_SHIFT,      24
+.equ OAM_PRIO_MASK,       0x3
+.equ OAM_SIZE_SHIFT,      26
+.equ OAM_SIZE_MASK,       0x3
+.equ OAM_SHAPE_SHIFT,     28
+.equ OAM_SHAPE_MASK,      0x3
+.equ OAM_PAL_SHIFT,       30                             ; crosses the two words
+.equ OAM_PAL_MASK,        0x1F
+.equ OAM_BLEND_SHIFT,     35                             ; enable + 3-bit mode
+.equ OAM_BLEND_MASK,      0xF
+.equ OAM_AFFINE_SHIFT,    39                             ; enable + 6-bit matrix + double size
+.equ OAM_AFFINE_MASK,     0xFF
+.equ OAM_INDEX_SHIFT,     47
+.equ OAM_INDEX_MASK,      0x1FFF
+.equ OAM_CENTRE_SHIFT,    60
+.equ OAM_CENTRE_MASK,     0x3
+.equ TEXT_CELL_PAL_SHIFT, 8                              ; cell bits 8-11
+.equ TEXT_CELL_PAL_MASK,  0xF
+.equ TEXT_CELL_BLINK,     0x1000                         ; bit 12
+.equ TEXT_CELL_INVERSE,   0x2000                         ; bit 13
+.equ RASTER_END,          0xFFFF                         ; line value that ends the table
 
 ; Cartridge: CH offsets and registers (offsets in page 0 of IO_SLOT_CARTRIDGE) (07 3.3, 3.4)
 .equ CH_HEADER,               0x0000                     ; file header, from MMAP_CART_HEADER

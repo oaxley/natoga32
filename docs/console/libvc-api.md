@@ -98,7 +98,6 @@ Codes with bit 31 set are hardware events:
 | Code | Name | Use |
 |------|------|-----|
 | `0x8000_0001` | `HW_VBLANK` | Triggered by `vc_runFrame` at the end of each frame. |
-| `0x8000_0002` | `HW_HBLANK` | Defined, never triggered. |
 
 The names are in the C++ header [`events.h`](../../core/console/include/vc/events.h), which a C host cannot include: write the values yourself.
 
