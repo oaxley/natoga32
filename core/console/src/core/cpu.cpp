@@ -1120,6 +1120,12 @@ void CPU::execute_instruction()
         {
             u32 csr = (instruction >> 20) & 0xFFF;
 
+            // in U, a CSR whose bits [9:8] are not 0 is illegal, before the other checks (02 3.2)
+            if (funct3 != 0b000 && thread.getMode() == Mode::U && ((csr >> 8) & 3) != 0) {
+                triggerTrap(false, CPU_MAIN_ILLEGAL_INSTRUCTION);
+                return;
+            }
+
             // a CSR instruction that writes a read-only CSR is illegal, nothing is written (not even rd)
             // CSRRW/CSRRWI always write, the set/clear variants only when rs1 (or uimm) != 0
             bool csr_write = (funct3 == 0b001 || funct3 == 0b101) ||

@@ -219,3 +219,41 @@ TEST_CASE("ebreak and wfi in U", "[cpu][privilege][trap]") {
         REQUIRE(test.getCtx().getMode() == Mode::U);
     }
 }
+
+TEST_CASE("CSR access in U", "[cpu][privilege][csr]") {
+    InstructionTest test;
+    test.writeCsr(CSR_MSCRATCH, 0x1234'5678);
+    enterU(test);
+    test.setReg(5, 0xAAAA'5555);
+
+    SECTION("reading an M CSR is illegal, rd unchanged") {
+        test.mem.write32(USER, 0x340022F3);         // csrrs t0, mscratch, x0
+        test.execute();
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_MAIN_ILLEGAL_INSTRUCTION);
+        REQUIRE(test.getReg(5) == 0xAAAA'5555);
+        REQUIRE(test.getCtx().getMode() == Mode::M);
+    }
+
+    SECTION("writing an M CSR is illegal, nothing is written") {
+        test.mem.write32(USER, 0x34029073);         // csrrw x0, mscratch, t0
+        test.execute();
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_MAIN_ILLEGAL_INSTRUCTION);
+        REQUIRE(test.readCsr(CSR_MSCRATCH) == 0x1234'5678);
+    }
+
+    SECTION("writing a read-only M CSR is illegal too (privilege first)") {
+        test.mem.write32(USER, 0xF1129073);         // csrrw x0, mvendorid, t0
+        test.execute();
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_MAIN_ILLEGAL_INSTRUCTION);
+    }
+
+    SECTION("cycle, time, instret are readable") {
+        auto csr = GENERATE(0xC00u, 0xC01u, 0xC02u);
+        CAPTURE(csr);
+        test.mem.write32(USER, (csr << 20) | (0b010 << 12) | (5 << 7) | 0x73);   // csrrs t0, csr, x0
+        test.execute();
+        REQUIRE(test.getCtx().getMode() == Mode::U);
+        REQUIRE(test.getPC() == USER + 4);
+        REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
+    }
+}
