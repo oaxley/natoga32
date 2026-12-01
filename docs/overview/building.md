@@ -58,12 +58,13 @@ All paths are relative to the build directory (`build/`).
 | `rombios.sys` | `core/host/rombios.sys` | The boot ROM, next to `vchost` because the host looks for it there |
 | `n32asm` | `n32asm` | The assembler |
 | `n32pack` | `n32pack` | The cartridge packer |
+| `n32hwgen` | `n32hwgen` | Writes the hardware constants from `sdk/n32hw.json`, see [n32hwgen](../tools/n32hwgen.md) |
 | `vctests` | `tests/vctests` | The Catch2 test program |
 | `vc_cartcheck` | `tests/vc_cartcheck` | Loads a cartridge and prints its status |
 | `hello.n32` | `tests/cartridge/hello.n32` | A sample cartridge, packed and checked by the tests |
 | `libvc` | `core/console/libvc.a` | The console library (`libvc.so` with `VC_BUILD_SHARED`) |
 
-The Go tools are built by `go build` through custom targets (`vc_n32asm`, `vc_n32pack`).
+The Go tools are built by `go build` through custom targets (`vc_n32asm`, `vc_n32pack`, `vc_n32hwgen`).
 They are rebuilt when a Go source changes.
 
 ## Run
@@ -82,6 +83,7 @@ See [vchost](../host/vchost.md) for the options.
 ctest --test-dir build                    # vctests, cartridge checks, vchost headless runs
 (cd tools/n32asm && go test ./...)        # n32asm tests
 (cd tools/n32pack && go test ./...)       # n32pack tests
+(cd tools/n32hwgen && go test ./...)      # n32hwgen tests
 python3 -m pytest rom/tools               # boot ROM asset script
 ```
 

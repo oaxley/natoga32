@@ -181,3 +181,16 @@ if(TARGET vchost)
             ENVIRONMENT "PATH=${VC_VCHOST_DIR}:/usr/bin:/bin")
     endif()
 endif()
+
+# the generated hardware constants must match sdk/n32hw.json (05 3.9)
+if(TARGET vc_n32hwgen)
+    add_test(NAME hw_constants_up_to_date
+        COMMAND ${CMAKE_BINARY_DIR}/n32hwgen -check -root ${PROJECT_SOURCE_DIR})
+endif()
+if(TARGET vc_n32asm)
+    configure_file(${PROJECT_SOURCE_DIR}/sdk/include/n32hw.inc ${CMAKE_CURRENT_BINARY_DIR}/sdk/n32hw.inc COPYONLY)
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sdk/hw_include_twice.s ${CMAKE_CURRENT_BINARY_DIR}/sdk/hw_include_twice.s COPYONLY)
+    add_test(NAME hw_include_twice
+        COMMAND ${VC_N32ASM_EXECUTABLE} hw_include_twice.s -o hw_include_twice.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+endif()

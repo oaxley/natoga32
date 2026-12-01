@@ -90,6 +90,7 @@ Everything else (video modes, GPU, inputs, audio, DMA, DSP, memory card) is not 
 | [n32asm quick reference](tools/n32asm/quick-reference.md) | One-screen summary |
 | [n32pack](tools/n32pack/README.md) | The cartridge packer: build, options, place in the cartridge build, checks |
 | [n32pack manifest](tools/n32pack/manifest.md) | The JSON manifest and the `assets.inc` file |
+| [n32hwgen](tools/n32hwgen.md) | The hardware constants: `sdk/n32hw.json` and the files generated from it |
 
 ## Conventions
 

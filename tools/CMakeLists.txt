@@ -49,3 +49,22 @@ add_custom_target(vc_n32pack ALL DEPENDS ${VC_N32PACK_EXECUTABLE})
 
 set(VC_N32ASM_EXECUTABLE ${VC_N32ASM_EXECUTABLE} PARENT_SCOPE)
 set(VC_N32PACK_EXECUTABLE ${VC_N32PACK_EXECUTABLE} PARENT_SCOPE)
+
+# n32hwgen: writes the hardware constants from sdk/n32hw.json (05 3.9).
+# The generated files are committed, so the C++ build does not run it; the
+# ctest hw_constants_up_to_date checks that they match the JSON
+set(VC_N32HWGEN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/n32hwgen)
+set(VC_N32HWGEN_EXECUTABLE ${CMAKE_BINARY_DIR}/n32hwgen)
+file(GLOB_RECURSE VC_N32HWGEN_SOURCES CONFIGURE_DEPENDS
+    ${VC_N32HWGEN_DIR}/*.go
+    ${VC_N32HWGEN_DIR}/go.mod
+)
+add_custom_command(
+    OUTPUT ${VC_N32HWGEN_EXECUTABLE}
+    COMMAND ${VC_GO_EXECUTABLE} build -o ${VC_N32HWGEN_EXECUTABLE} .
+    WORKING_DIRECTORY ${VC_N32HWGEN_DIR}
+    DEPENDS ${VC_N32HWGEN_SOURCES}
+    COMMENT "Building n32hwgen"
+    VERBATIM
+)
+add_custom_target(vc_n32hwgen ALL DEPENDS ${VC_N32HWGEN_EXECUTABLE})

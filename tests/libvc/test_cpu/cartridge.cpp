@@ -177,20 +177,20 @@ TEST_CASE("Cartridge register page", "[cpu][cartridge]") {
     CartridgeCpuTest test;
 
     SECTION("CART_ID, CART_STATUS, CART_INDX_COUNT with a valid cartridge") {
-        test.run(LW_X3_X1, CART_ID);
+        test.run(LW_X3_X1, CART_REG_ID);
         REQUIRE(test.getReg(3) == 0x0006'0100);
-        test.run(LW_X3_X1, CART_STATUS);
+        test.run(LW_X3_X1, CART_REG_STATUS);
         REQUIRE(test.getReg(3) == 3);
-        test.run(LW_X3_X1, CART_INDX_COUNT);
+        test.run(LW_X3_X1, CART_REG_INDX_COUNT);
         REQUIRE(test.getReg(3) == 3);
         REQUIRE(test.cause() == 0);
     }
 
     SECTION("with no cartridge and with an invalid one") {
         test.cpu.setCartridge(nullptr);
-        test.run(LW_X3_X1, CART_STATUS);
+        test.run(LW_X3_X1, CART_REG_STATUS);
         REQUIRE(test.getReg(3) == 0);
-        test.run(LW_X3_X1, CART_ID);
+        test.run(LW_X3_X1, CART_REG_ID);
         REQUIRE(test.getReg(3) == 0x0006'0100);
 
         auto bad = test.file;
@@ -198,23 +198,23 @@ TEST_CASE("Cartridge register page", "[cpu][cartridge]") {
         test.cart.insert(bad);
         test.cart.check();
         test.cpu.setCartridge(&test.cart);
-        test.run(LW_X3_X1, CART_STATUS);
+        test.run(LW_X3_X1, CART_REG_STATUS);
         REQUIRE(test.getReg(3) == (1u | (1u << 8)));
-        test.run(LW_X3_X1, CART_INDX_COUNT);
+        test.run(LW_X3_X1, CART_REG_INDX_COUNT);
         REQUIRE(test.getReg(3) == 0);
     }
 
     SECTION("a store to a read-only register: cause 7") {
-        auto reg = GENERATE(CART_ID, CART_STATUS, CART_INDX_COUNT);
+        auto reg = GENERATE(CART_REG_ID, CART_REG_STATUS, CART_REG_INDX_COUNT);
         test.run(SW_X2_X1, reg, 5);
         REQUIRE(test.cause() == CPU_STORE_ACCESS_FAULT);
         REQUIRE(test.tval() == reg);
     }
 
     SECTION("lw / sw only, used offsets only, page 0 only, cartridge slot only") {
-        test.run(LB_X3_X1, CART_STATUS);
+        test.run(LB_X3_X1, CART_REG_STATUS);
         REQUIRE(test.cause() == CPU_LOAD_ACCESS_FAULT);
-        test.run(SB_X2_X1, CART_ASSET, 0);
+        test.run(SB_X2_X1, CART_REG_ASSET, 0);
         REQUIRE(test.cause() == CPU_STORE_ACCESS_FAULT);
         test.run(LW_X3_X1, IO_CARTRIDGE + 0x14);
         REQUIRE(test.cause() == CPU_LOAD_ACCESS_FAULT);
@@ -228,50 +228,50 @@ TEST_CASE("Cartridge register page", "[cpu][cartridge]") {
     }
 
     SECTION("a fetch in the I/O region: cause 1") {
-        test.getCtx().setPC(CART_ID);
+        test.getCtx().setPC(CART_REG_ID);
         test.execute();
         REQUIRE(test.cause() == CPU_INSTRUCTION_ACCESS_FAULT);
     }
 
     SECTION("CART_ASSET: select a valid id, the position goes back to 0") {
         test.state().window_pos = 7;
-        test.run(SW_X2_X1, CART_ASSET, SELECT_1);
+        test.run(SW_X2_X1, CART_REG_ASSET, SELECT_1);
         REQUIRE(test.cause() == 0);
         REQUIRE(test.state().asset == SELECT_1);
         REQUIRE(test.state().window_pos == 0);
-        test.run(LW_X3_X1, CART_ASSET);
+        test.run(LW_X3_X1, CART_REG_ASSET);
         REQUIRE(test.getReg(3) == SELECT_1);
     }
 
     SECTION("CART_ASSET: refused values leave the register unchanged") {
         test.state().asset = SELECT_1;
         auto value = GENERATE(CART_ASSET_IN_USE | 3, CART_ASSET_IN_USE | 0x1000 | 1, 0x0000'0001u);
-        test.run(SW_X2_X1, CART_ASSET, value);
+        test.run(SW_X2_X1, CART_REG_ASSET, value);
         REQUIRE(test.cause() == CPU_STORE_ACCESS_FAULT);
-        REQUIRE(test.tval() == CART_ASSET);
+        REQUIRE(test.tval() == CART_REG_ASSET);
         REQUIRE(test.state().asset == SELECT_1);
     }
 
     SECTION("CART_ASSET: bit 31 with no cartridge or an invalid one faults, deselect is accepted") {
         test.cpu.setCartridge(nullptr);
-        test.run(SW_X2_X1, CART_ASSET, CART_ASSET_IN_USE);
+        test.run(SW_X2_X1, CART_REG_ASSET, CART_ASSET_IN_USE);
         REQUIRE(test.cause() == CPU_STORE_ACCESS_FAULT);
 
         test.writeCsr(CSR_MCAUSE, 0);
         test.state().asset = SELECT_1;
-        test.run(SW_X2_X1, CART_ASSET, 0);
+        test.run(SW_X2_X1, CART_REG_ASSET, 0);
         REQUIRE(test.cause() == 0);
         REQUIRE(test.state().asset == 0);
     }
 
     SECTION("CART_WINDOW_POS: bits 0-15 stored, bits 16-31 fault") {
-        test.run(SW_X2_X1, CART_WINDOW_POS, 0xFFFF);
+        test.run(SW_X2_X1, CART_REG_WINDOW_POS, 0xFFFF);
         REQUIRE(test.state().window_pos == 0xFFFF);
-        test.run(LW_X3_X1, CART_WINDOW_POS);
+        test.run(LW_X3_X1, CART_REG_WINDOW_POS);
         REQUIRE(test.getReg(3) == 0xFFFF);
         REQUIRE(test.cause() == 0);
 
-        test.run(SW_X2_X1, CART_WINDOW_POS, 0x1'0000);
+        test.run(SW_X2_X1, CART_REG_WINDOW_POS, 0x1'0000);
         REQUIRE(test.cause() == CPU_STORE_ACCESS_FAULT);
         REQUIRE(test.state().window_pos == 0xFFFF);
     }
@@ -346,7 +346,7 @@ TEST_CASE("Cartridge state per thread", "[cpu][cartridge]") {
 
     SECTION("two threads read their own asset, with yield.t between the loads") {
         // thread 0 selects asset 1, creates thread 1 and gives it the CPU
-        test.setReg(1, CART_ASSET);
+        test.setReg(1, CART_REG_ASSET);
         test.setReg(4, SELECT_1);
         test.setReg(6, MMAP_CART_WINDOW);
         test.setReg(3, MMAP_CODE + 0x100);
@@ -358,7 +358,7 @@ TEST_CASE("Cartridge state per thread", "[cpu][cartridge]") {
         REQUIRE(test.state(1).asset == 0);      // a new thread starts with nothing selected
 
         // thread 1 selects asset 2, reads, gives the CPU back
-        test.setReg(1, CART_ASSET, 1);
+        test.setReg(1, CART_REG_ASSET, 1);
         test.setReg(4, SELECT_2, 1);
         test.setReg(6, MMAP_CART_WINDOW, 1);
         test.loadInstruction(SW_X4_X1, 0x100, 1);
@@ -400,10 +400,10 @@ TEST_CASE("Cartridge zones: U and M behave the same", "[cpu][cartridge][privileg
         { "CW load",            LW_X3_X1, MMAP_CART_WINDOW,             0, 0 },
         { "CW past the asset",  LW_X3_X1, MMAP_CART_WINDOW + ASSET_SIZE, 0, CPU_LOAD_ACCESS_FAULT },
         { "CW store",           SW_X2_X1, MMAP_CART_WINDOW,             0, CPU_STORE_ACCESS_FAULT },
-        { "CART_STATUS load",   LW_X3_X1, CART_STATUS,                  0, 0 },
-        { "CART_STATUS store",  SW_X2_X1, CART_STATUS,                  0, CPU_STORE_ACCESS_FAULT },
-        { "CART_ASSET store",   SW_X2_X1, CART_ASSET,                   SELECT_2, 0 },
-        { "CART_ASSET bad id",  SW_X2_X1, CART_ASSET,                   CART_ASSET_IN_USE | 9, CPU_STORE_ACCESS_FAULT },
+        { "CART_STATUS load",   LW_X3_X1, CART_REG_STATUS,                  0, 0 },
+        { "CART_STATUS store",  SW_X2_X1, CART_REG_STATUS,                  0, CPU_STORE_ACCESS_FAULT },
+        { "CART_ASSET store",   SW_X2_X1, CART_REG_ASSET,                   SELECT_2, 0 },
+        { "CART_ASSET bad id",  SW_X2_X1, CART_REG_ASSET,                   CART_ASSET_IN_USE | 9, CPU_STORE_ACCESS_FAULT },
         { "page 1",             LW_X3_X1, IO_CARTRIDGE + IO_PAGE_SIZE,  0, CPU_LOAD_ACCESS_FAULT },
     };
     auto c = GENERATE_REF(Catch::Generators::from_range(std::begin(cases), std::end(cases)));
