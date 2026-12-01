@@ -32,6 +32,7 @@ struct VideoScene
 {
     Memory mem;
     Video video;
+    u32 status = 0;
 
     void reg(u32 offset, u32 value) { REQUIRE(video.writeRegister(offset, 4, value)); }
     void bg(u32 n, u32 reg_offset, u32 value) { reg(BG_GROUP_BASE + n * BG_GROUP_SIZE + reg_offset, value); }
