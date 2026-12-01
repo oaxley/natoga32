@@ -390,6 +390,17 @@ void CPU::triggerTrap(bool is_interrupt, u32 cause, u32 trap_value)
     // set trap value
     writeCSR(CSR_MTVAL, trap_value);
 
+    // MPIE = MIE, MIE = 0, MPP = mode, the mode becomes M (02 3.3)
+    CPUThread& thread = threads_[current_thread_];
+    TrapState& trap = thread.getTrapState();
+    u32 mstatus = trap.mstatus & ~(MSTATUS_MPIE | MSTATUS_MIE | MSTATUS_MPP);
+    if (trap.mstatus & MSTATUS_MIE) {
+        mstatus |= MSTATUS_MPIE;
+    }
+    mstatus |= static_cast<u32>(thread.getMode()) << MSTATUS_MPP_SHIFT;
+    trap.mstatus = mstatus;
+    thread.setMode(Mode::M);
+
     // the current instruction must not write back its PC
     trap_taken_ = true;
 
@@ -1142,25 +1153,44 @@ void CPU::execute_instruction()
                     {
                         case 0x000:    // ECALL
                         {
-                            // trigger environment call exception
-                            triggerTrap(false, CPU_ECALL_FROM_M_MODE);
+                            // environment call: cause 8 from U, 11 from M (02 3.5)
+                            bool from_u = thread.getMode() == Mode::U;
+                            triggerTrap(false, from_u ? CPU_ECALL_FROM_U_MODE : CPU_ECALL_FROM_M_MODE);
 
                             // we return early, don't do PC+4
                             return;
                         }
-                        case 0x302:     // MRET
+                        case 0x302:     // MRET (02 3.4)
                         {
-                            // restore the PC from MEPC
-                            pc = readCSR(CSR_MEPC);
+                            if (thread.getMode() == Mode::U) {
+                                triggerTrap(false, CPU_MAIN_ILLEGAL_INSTRUCTION);
+                                return;
+                            }
 
-                            // update MSTATUS to restore interrupt enable bits
-                            u32 mstatus = readCSR(CSR_MSTATUS);
-                            u32 mpie = (mstatus >> 7) & 1;              // MPIE / bit 7
-                            mstatus = (mstatus & ~0x8) | (mpie << 3);   // MIE = MPIE
-                            mstatus |= (1 << 7);
-                            writeCSR(CSR_MSTATUS, mstatus);
+                            TrapState& trap = thread.getTrapState();
+                            u32 mstatus = trap.mstatus;
+                            Mode mpp = ((mstatus & MSTATUS_MPP) >> MSTATUS_MPP_SHIFT) == static_cast<u32>(Mode::M) ? Mode::M : Mode::U;
 
-                            break;
+                            // 1-2: the mode becomes MPP, MPRV is cleared when leaving M
+                            thread.setMode(mpp);
+                            if (mpp != Mode::M) {
+                                mstatus &= ~MSTATUS_MPRV;
+                            }
+                            // 3: MIE = MPIE, MPIE = 1
+                            mstatus &= ~MSTATUS_MIE;
+                            if (mstatus & MSTATUS_MPIE) {
+                                mstatus |= MSTATUS_MIE;
+                            }
+                            mstatus |= MSTATUS_MPIE;
+                            // 4: MPP = U
+                            mstatus &= ~MSTATUS_MPP;
+                            trap.mstatus = mstatus;
+
+                            // 5: resume at mepc, no + 4
+                            thread.setPC(trap.mepc);
+                            thread.incrementCycles();
+                            registers[0] = 0;
+                            return;
                         }
                         case 0x001:     // EBREAK: breakpoint, mepc = mtval = its PC (04 3.3)
                             triggerTrap(false, CPU_BREAKPOINT, pc);
