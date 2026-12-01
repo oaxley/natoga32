@@ -323,27 +323,31 @@ void CPU::endT()
     yieldT();
 }
 
-// create a new thread
-void CPU::newT(u8 rd, u8 rs1)
+// create a new thread: entry in rs1, its a0 = rs2 (03 3.1)
+void CPU::newT(u8 rd, u8 rs1, u8 rs2)
 {
     auto& thread = threads_[current_thread_];
     auto& registers = thread.getRegisters();
 
-    // the entry is checked like a jalr target: no slot used, rd unchanged (04 3.2)
+    // both operands are read before rd is written, so new.t a0, a1, a0 works (03 decision 5)
     u32 entry = registers[rs1];
+    u32 arg = registers[rs2];
+
+    // the entry is checked like a jalr target: no slot used, rd unchanged (04 3.2)
     if (entry & 3) {
         triggerTrap(false, CPU_INSTRUCTION_ADDRESS_MISALIGNED, entry);
         return;
     }
 
-    // find a free slot
-    for (int tid = 0; tid < THREADS_COUNT; tid++) {
+    // first Free or Dead slot from 1 to 7: an ended thread gives its slot back (03 3.4)
+    for (int tid = 1; tid < THREADS_COUNT; tid++) {
         auto& t = threads_[tid];
 
-        if (t.getState() == ThreadState::Free) {
-            // initialize this thread with the user parameters, in the mode of its creator (02 3.1)
-            t.init(mem_, tid, registers[rs1]);
+        if (t.getState() == ThreadState::Free || t.getState() == ThreadState::Dead) {
+            // reset the whole context, in the mode of its creator (02 3.1), a0 = the argument
+            t.init(mem_, tid, entry);
             t.setMode(thread.getMode());
+            t.getRegisters()[10] = arg;             // a0 (x10)
             t.setState(ThreadState::Ready);
 
             // return its id
@@ -1135,8 +1139,8 @@ void CPU::execute_instruction()
         {
             switch (funct3)
             {
-                case 0b000:     // new.t rd, rs1
-                    newT(rd, rs1);
+                case 0b000:     // new.t rd, rs1, rs2
+                    newT(rd, rs1, rs2);
                     break;
                 case 0b001:     // yield.t
                     if (!stackOverflowed()) {

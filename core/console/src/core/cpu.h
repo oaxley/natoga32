@@ -92,7 +92,7 @@ private:
     void sleepT(u8 rs1, u8 rs2);
     void wakeT(u8 rs1);
     void endT();
-    void newT(u8 rd, u8 rs1);
+    void newT(u8 rd, u8 rs1, u8 rs2);
     bool stackOverflowed();
 
     // interruption / exception trigger
