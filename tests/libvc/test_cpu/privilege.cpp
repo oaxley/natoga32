@@ -468,3 +468,49 @@ TEST_CASE("Mode is kept across sleep.t", "[cpu][privilege][threads]") {
     REQUIRE(test.getCtx(0).getMode() == Mode::U);
     REQUIRE(test.getCtx(1).getMode() == Mode::M);
 }
+
+TEST_CASE("Counter write in U is illegal", "[cpu][privilege][csr]") {
+    auto csr = GENERATE(0xC00u, 0xC01u, 0xC02u, 0xC80u);
+    CAPTURE(csr);
+    InstructionTest test;
+    enterU(test);
+    test.setReg(5, 1);
+    test.mem.write32(USER, (csr << 20) | (5 << 15) | (0b001 << 12) | 0x73);   // csrrw x0, csr, t0
+    test.execute();
+    REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_MAIN_ILLEGAL_INSTRUCTION);
+    REQUIRE(test.getPC() == HANDLER);
+}
+
+TEST_CASE("Zone edges: the last word of a zone and the first of the next", "[cpu][privilege][zones]") {
+    InstructionTest test;
+
+    SECTION("U store: last word of .bss allowed, first word of .rodata faults") {
+        runAt(test, Mode::U, SW_T1_A0, MMAP_RODATA - 4);
+        REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
+        test.mem.write32(USER + 4, SW_T1_A0);
+        test.setReg(10, MMAP_RODATA);
+        test.execute();
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_STORE_ACCESS_FAULT);
+        REQUIRE(test.readCsr(CSR_MTVAL) == MMAP_RODATA);
+    }
+
+    SECTION("U load: last word of the ROM RAM faults") {
+        runAt(test, Mode::U, LW_T0_A0, MMAP_ROM_RAM + MMAP_ROM_RAM_SIZE - 4);
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_LOAD_ACCESS_FAULT);
+    }
+
+    SECTION("U load: first word of the cartridge control allowed") {
+        runAt(test, Mode::U, LW_T0_A0, MMAP_CART_CONTROL);
+        REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
+    }
+
+    SECTION("U: halfword at the last two bytes of thread 0 stack allowed, first of stack 1 faults") {
+        u32 end0 = MMAP_STACK_BASE + MMAP_THREAD_STACK_SIZE;
+        runAt(test, Mode::U, 0x0065'1023, end0 - 2);    // sh t1, 0(a0)
+        REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
+        test.mem.write32(USER + 4, 0x0065'1023);
+        test.setReg(10, end0);
+        test.execute();
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_STORE_ACCESS_FAULT);
+    }
+}
