@@ -60,6 +60,7 @@ bool Console::initialize()
         // Create CPU subsystem
         cpu_ = std::make_unique<CPU>(*memory_);
         cpu_->setCartridge(&cartridge_);
+        cpu_->setVideo(&video_);
 
         // Set state to ready
         state_ = ConsoleState::Ready;
@@ -94,8 +95,9 @@ void Console::reset()
     }
     cartridge_.check();
 
-    // Reset CPU
+    // Reset CPU and video chip
     cpu_->reset();
+    video_.reset();
 
     // Clear error state
     clearError();
@@ -281,8 +283,18 @@ void Console::runFrame()
         return;
     }
 
-    // A frame is CYCLES_PER_FRAME cycles of the 18 MHz clock, then the vblank event
+    // a paused, stopped or failed console has no vblank (09 4 step 3)
+    if (state_ != ConsoleState::Running) {
+        return;
+    }
+
+    // a frame is CYCLES_PER_FRAME cycles of the 18 MHz clock, then the composition
+    // (no CPU cycle, 09 decision 56), then the vblank event
     run(CYCLES_PER_FRAME);
+    if (state_ != ConsoleState::Running) {
+        return;
+    }
+    video_.vblank(*memory_);
     triggerEvent(HW_VBLANK);
 }
 
@@ -359,7 +371,7 @@ const u16* Console::getFramebuffer() const
     }
 
     // the memory view API is non-const, the pixels are only exposed read-only
-    auto view = const_cast<Memory&>(*memory_).memview<u16>(MMAP_FRAMEBUFFER_A, VIDEO_WIDTH * VIDEO_HEIGHT);
+    auto view = const_cast<Memory&>(*memory_).memview<u16>(video_.frontBuffer(), video_.width() * video_.height());
     return view.data();
 }
 

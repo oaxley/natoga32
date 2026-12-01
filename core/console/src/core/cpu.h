@@ -26,6 +26,8 @@
 
 namespace vc
 {
+
+class Video;
 // forward declarations
 class Memory;
 class Cartridge;
@@ -60,6 +62,9 @@ public:
     // cartridge seen through the window (nullptr = none, the window reads 0)
     void setCartridge(const Cartridge* cart);
 
+    // video chip of I/O slot 0 (nullptr = none, its page faults)
+    void setVideo(Video* video);
+
     // debug access
     CPUThread& getThread(int id);
     // CSR of a thread (shared CSRs give the same value for every thread), no trap
@@ -82,6 +87,7 @@ private:
 
     Memory& mem_;
     const Cartridge* cartridge_ = nullptr;
+    Video* video_ = nullptr;
     CPUState cpu_state_;
 
     //----- private methods

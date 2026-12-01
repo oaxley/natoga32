@@ -28,6 +28,7 @@
 #include "decoders.h"
 #include "helpers.h"
 #include "cpu.h"
+#include "video.h"
 #include "cpu_thread.h"
 #include "csr.h"
 #include "zones.h"
@@ -154,6 +155,11 @@ void CPU::pokeCSR(u16 csr, u32 value, int tid)
     current_thread_ = tid;
     writeCSR(csr, value);
     current_thread_ = saved;
+}
+
+void CPU::setVideo(Video* video)
+{
+    video_ = video;
 }
 
 void CPU::setCartridge(const Cartridge* cart)
@@ -464,9 +470,12 @@ bool CPU::busRead(u32 addr, u32 size, u32& value)
             return cartridge().readWindow(cart, addr - MMAP_CART_WINDOW, size, value);
 
         case zones::Device::Io:
-            // only the cartridge slot is built; every other slot and page faults (05 3.6)
+            // only the video and cartridge slots are built; every other slot and page faults (05 3.6)
             if (addr >= IO_CARTRIDGE && addr < IO_CARTRIDGE + IO_PAGE_SIZE) {
                 return cartridge().readRegister(cart, addr - IO_CARTRIDGE, size, value);
+            }
+            if (video_ != nullptr && addr >= IO_VIDEO && addr < IO_VIDEO + IO_PAGE_SIZE) {
+                return video_->readRegister(addr - IO_VIDEO, size, value);
             }
             return false;
     }
@@ -493,6 +502,9 @@ bool CPU::busWrite(u32 addr, u32 size, u32 value)
         case zones::Device::Io:
             if (addr >= IO_CARTRIDGE && addr < IO_CARTRIDGE + IO_PAGE_SIZE) {
                 return cartridge().writeRegister(threads_[current_thread_].getCartState(), addr - IO_CARTRIDGE, size, value);
+            }
+            if (video_ != nullptr && addr >= IO_VIDEO && addr < IO_VIDEO + IO_PAGE_SIZE) {
+                return video_->writeRegister(addr - IO_VIDEO, size, value);
             }
             return false;
 
