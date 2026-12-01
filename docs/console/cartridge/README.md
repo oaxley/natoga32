@@ -30,15 +30,15 @@ The chunks between `INDX` and `IEND` can come in any order.
 
 ## How a game reads its cartridge
 
-The game reads the cartridge through two memory zones.
-Both are read-only for programs.
+The game reads the cartridge through two read-only zones and a register page.
+Nothing is copied into console memory: the device answers each load from the file.
 
-1. It reads `CART_STATUS` to know that a valid cartridge is present.
-2. It finds an asset in the `INDX` mirror: the entry of asset `id` is at `0x0022_2000 + id * 16`. The ids come from the `assets.inc` file that `n32pack` writes.
-3. It writes the file offset of the data, divided by 4096, into the `cartbank` CSR. This register is private to each thread.
-4. It reads the data in the 128 KiB window at `0x0036_0000` and copies it where it is needed.
+1. It reads `CART_STATUS` (`0x0800_A004`) to know that a valid cartridge is present.
+2. If needed, it finds an asset in the Cartridge Header zone (CH): the `INDX` entry of asset `id` is at `0x0022_0050 + id * 16`. The ids come from the `assets.inc` file that `n32pack` writes.
+3. It selects the asset: it writes `0x8000_0000 | id` to `CART_ASSET` (`0x0800_A008`). The selection is private to each thread.
+4. It reads the asset in the 256 KiB Cartridge Window zone (CW) at `0x0023_0000` and copies it where it is needed. `CART_WINDOW_POS` moves the window in the asset in 4 KiB steps.
 
-The window moves in 4 KiB steps, so a block of up to 124 KiB is visible in one go, wherever it starts in the file.
+A load past the end of the asset, or with no asset selected, raises a load access fault.
 The step-by-step example is in [Console view](console-view.md#example-reading-an-asset).
 
 The host does not use the window.
@@ -55,7 +55,7 @@ Today a program reads the cartridge itself with the CPU.
 |------|---------|
 | [File format](file-format.md) | File header, chunk layout, chunk names, `IHDR`, `INDX`, `IEND` |
 | [Chunks](chunks.md) | `RSCV` sections, the asset chunk header, `dSYM` |
-| [Console view](console-view.md) | Control zone, status register, error codes, window, `cartbank`, example |
+| [Console view](console-view.md) | CH, registers, status and error codes, CW, asset selection, example |
 | [Insertion](insertion.md) | Insert and eject, what the device checks at reset |
 
 ## See also

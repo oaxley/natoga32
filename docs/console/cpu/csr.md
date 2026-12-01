@@ -13,7 +13,7 @@ It does not know the CSR names: write the number, for example `csrr t0, 0xC00`, 
 
 The CSRs are not in the memory map.
 They are stored in the CPU, and only the six CSR instructions reach them.
-Memory addresses in `0x0020_1000` and above are plain memory, not CSRs: a `lw` or a `sw` on them does not change any CSR.
+No memory address reaches a CSR: a `lw` or a `sw` never changes one.
 The host reads and writes CSRs through [`vc_getThreadCsr` and `vc_setCsr`](../libvc-api.md#memory-cpu-and-thread-inspection), which never raise a trap.
 
 Each CSR is either **shared** or **per thread**:

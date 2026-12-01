@@ -8,13 +8,13 @@ This page describes the NATOGA32 console as a program sees it, and links to the 
 |------|------------|
 | CPU | One 32-bit RISC-V core running at 18 MHz, with 8 cooperative threads. |
 | Memory | 32 MiB in one flat address space, with fixed zones for the ROM, the registers, the stacks and the program sections. |
-| Cartridge device | Shows the inserted `.n32` file to the program through control registers and a 128 KiB window. |
+| Cartridge device | Shows the inserted `.n32` file to the program through a header zone, registers and a 256 KiB window inside one asset. |
 | Framebuffer A | A 640 x 384 RGB565 picture in memory. The host shows it on the screen. |
 
 There is no operating system. The boot ROM runs first, and a program talks to the hardware by reading and writing memory and CSR registers.
 
 Video RAM has room for more than Framebuffer A, but only Framebuffer A is built.
-The other memories of the map (S-RAM, Audio RAM) are reserved, not implemented.
+The Audio RAM of the map is reserved, not implemented.
 
 ## The CPU
 
@@ -34,7 +34,7 @@ See the [memory map](memory-map.md).
 ## The cartridge
 
 A cartridge is a `.n32` file built with `n32asm` and `n32pack`.
-The console checks it at reset, then a program reads its chunk index and its data through the control zone and the window.
+The console checks it at reset, then a program reads its chunk index in the header zone and its assets through the window.
 See [Cartridge](cartridge/README.md).
 
 ## Running the console

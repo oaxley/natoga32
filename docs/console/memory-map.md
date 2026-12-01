@@ -15,13 +15,15 @@ All the values are little-endian.
 0x0020_0000  +--------------------------+
              | ROM RAM           128 KiB|  M only: kernel stacks
 0x0022_0000  +--------------------------+
-             | Cartridge control 256 KiB|  read-only
-0x0026_0000  +--------------------------+
-             | S-RAM             512 KiB|  reserved, not implemented
+             | Cartridge header   64 KiB|  CH, read-only
+0x0023_0000  +--------------------------+
+             | Cartridge window  256 KiB|  CW, read-only
+0x0027_0000  +--------------------------+
+             | (unmapped)        448 KiB|
 0x002E_0000  +--------------------------+
              | Audio RAM         512 KiB|  reserved, not implemented
 0x0036_0000  +--------------------------+
-             | Cartridge window  128 KiB|  read-only
+             | (unmapped)        128 KiB|
 0x0038_0000  +--------------------------+
              | Video RAM           4 MiB|  Framebuffer A at its start
 0x0078_0000  +--------------------------+
@@ -37,6 +39,10 @@ All the values are little-endian.
 0x01A0_0000  +--------------------------+
              | .text (code)        6 MiB|
 0x0200_0000  +--------------------------+  end of memory
+             :         (unmapped)       :
+0x0800_0000  +--------------------------+
+             | I/O region        128 KiB|  device registers, no memory
+0x0802_0000  +--------------------------+
 ```
 
 ## Zones
@@ -45,10 +51,9 @@ All the values are little-endian.
 |------|-------|-----|------|--------------|
 | ROM / boot loader | `0x0000_0000` | `0x001F_FFFF` | 2 MiB | M: load and fetch. A store faults. See [ROM](#rom). |
 | ROM RAM | `0x0020_0000` | `0x0021_FFFF` | 128 KiB | M only, never executable. Kernel stacks at its start, see [Traps](cpu/traps.md#kernel-stacks). |
-| Cartridge control | `0x0022_0000` | `0x0025_FFFF` | 256 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
-| S-RAM | `0x0026_0000` | `0x002D_FFFF` | 512 KiB | Reserved, not implemented. M only. |
+| Cartridge Header (CH) | `0x0022_0000` | `0x0022_FFFF` | 64 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
+| Cartridge Window (CW) | `0x0023_0000` | `0x0026_FFFF` | 256 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
 | Audio RAM | `0x002E_0000` | `0x0035_FFFF` | 512 KiB | Reserved, not implemented. |
-| Cartridge window | `0x0036_0000` | `0x0037_FFFF` | 128 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
 | Video RAM | `0x0038_0000` | `0x0077_FFFF` | 4 MiB | Plain memory. Only Framebuffer A is used. See [Framebuffer A](#framebuffer-a). |
 | Stacks | `0x0078_0000` | `0x007F_FFFF` | 512 KiB | Plain memory. 64 KiB per thread. |
 | Heap | `0x0080_0000` | `0x00FF_FFFF` | 8 MiB | Plain memory. |
@@ -56,6 +61,7 @@ All the values are little-endian.
 | `.rodata` | `0x0120_0000` | `0x013F_FFFF` | 2 MiB | Read-only by convention. See [.rodata](#rodata). |
 | `.data` | `0x0140_0000` | `0x019F_FFFF` | 6 MiB | Plain memory. |
 | `.text` | `0x01A0_0000` | `0x01FF_FFFF` | 6 MiB | Plain memory. Code runs from here. |
+| I/O region | `0x0800_0000` | `0x0801_FFFF` | 128 KiB | Device registers, not memory. See [I/O region](#io-region). |
 
 The rights of each zone are in [Access rights](#access-rights).
 
@@ -67,8 +73,9 @@ A refused access raises an instruction (1), load (5) or store (7) access fault, 
 | Zone | U | M |
 |------|---|---|
 | ROM | none | load, fetch |
-| ROM RAM, S-RAM | none | load, store |
-| Cartridge control, cartridge window | load | load |
+| ROM RAM | none | load, store |
+| CH, CW | load | load |
+| I/O region | load, store (`lw` / `sw`, per device) | load, store (`lw` / `sw`, per device) |
 | Audio RAM, Video RAM | load, store | load, store |
 | Stacks | load, store, own stack only | load, store, fetch |
 | Heap, `.bss`, `.data` | load, store | load, store, fetch |
@@ -123,17 +130,32 @@ The host reads them through the [libvc C API](libvc-api.md#memory-cpu-and-thread
 ## Cartridge zones
 
 Two zones show the inserted cartridge to the program.
-Both are read-only for programs, in M and in U.
+Both are read-only for programs, in M and in U. The device answers each load from the file: nothing is in memory.
 
 | Zone | Content |
 |------|---------|
-| Cartridge control (`0x0022_0000`) | The control registers, a mirror of the cartridge header, the IHDR and the INDX. |
-| Cartridge window (`0x0036_0000`) | A 128 KiB view of the cartridge file, moved with the `cartbank` CSR. |
+| Cartridge Header, CH (`0x0022_0000`) | The cartridge header, the IHDR and the INDX. |
+| Cartridge Window, CW (`0x0023_0000`) | 256 KiB inside the asset selected by the running thread. |
 
 A store to these zones raises a store access fault.
 An instruction fetch from them raises an instruction access fault.
 
-The registers and the window are described in [Cartridge: console view](cartridge/console-view.md).
+The zones and the registers are described in [Cartridge: console view](cartridge/console-view.md).
+
+## I/O region
+
+The I/O region holds the registers of the devices. It is not memory: each access goes to the device.
+
+- 16 slots of 8 KiB from `0x0800_0000`. Slot `s` is at `0x0800_0000 + s × 0x2000`.
+- Each slot has page 0 (U and M) at `+0x0000` and page 1 (M only) at `+0x1000`, 4 KiB each.
+- Registers are 32-bit words, read and written with `lw` and `sw` only. Any other size, an offset with no register, an empty page or a free slot raises an access fault.
+- The region is never executable.
+- Register 0 of page 0 is the device ID: device code in bits 31-16, version in bits 15-0.
+
+| Slot | Device | Page 0 |
+|------|--------|--------|
+| 5 | Cartridge | `0x0800_A000`, see [Registers](cartridge/console-view.md#registers) |
+| Others | Not built | Every access faults |
 
 ## Framebuffer A
 

@@ -19,7 +19,7 @@ The project has four parts:
 
 - A 32-bit RISC-V CPU (RV32I and M, Zba, Zbb, Zbs, Zicond and part of Zbkb) with 8 cooperative threads, CSR registers and traps.
 - A 32 MiB memory map with a private zone for the thread state.
-- A cartridge device: the console checks a `.n32` file at reset, reads its chunk index and exposes it through a control block and a bank-switched window.
+- A cartridge device: the console checks a `.n32` file at reset, reads its chunk index and exposes it through a header zone, registers and a window inside one asset per thread.
 - A boot ROM that draws a logo with a fade-in and an "insert a cartridge" message in Framebuffer A (640x384, RGB565), and a trap screen.
 - `vchost`: window or headless run at 18 MHz and 60 fps, with the boot ROM and a cartridge given on the command line.
 - `n32asm`: assembler and disassembler with a preprocessor, and the `rscv` and `rom` outputs.
@@ -62,7 +62,7 @@ Everything else (video modes, GPU, inputs, audio, DMA, DSP, memory card) is not 
 | [Cartridge](console/cartridge/README.md) | What a cartridge is and how the parts fit |
 | [File format](console/cartridge/file-format.md) | The `.n32` layout: header, index, end marker |
 | [Chunks](console/cartridge/chunks.md) | Each chunk type and its fields |
-| [Console view](console/cartridge/console-view.md) | The control registers, the status codes, the 128 KiB window and bank switching |
+| [Console view](console/cartridge/console-view.md) | The header zone, the registers, the status codes, the 256 KiB window and asset selection |
 | [Insertion](console/cartridge/insertion.md) | Load, eject, reset and the status the console reports |
 
 ### Boot ROM
