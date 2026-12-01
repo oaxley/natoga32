@@ -220,39 +220,39 @@ TEST_CASE("Cartridge zones from the CPU", "[cpu][cartridge]") {
         REQUIRE(test.mem.read32(CART_STATUS) == 3);
     }
 
-    SECTION("SW straddling the start of the control zone faults") {
+    SECTION("SW straddling the start of the control zone is misaligned (04 3.2)") {
         test.run(SW_X2_X1, MMAP_CART_CONTROL - 2, 0xDEAD'BEEF);
-        REQUIRE(csr(test, CSR_MCAUSE) == CPU_STORE_ACCESS_FAULT);
+        REQUIRE(csr(test, CSR_MCAUSE) == CPU_STORE_ADDRESS_MISALIGNED);
         REQUIRE(csr(test, CSR_MTVAL) == MMAP_CART_CONTROL - 2);
     }
 
-    SECTION("SW straddling the end of the control zone faults") {
+    SECTION("SW straddling the end of the control zone is misaligned (04 3.2)") {
         test.run(SW_X2_X1, 0x0021'FFFE, 0xDEAD'BEEF);
-        REQUIRE(csr(test, CSR_MCAUSE) == CPU_STORE_ACCESS_FAULT);
+        REQUIRE(csr(test, CSR_MCAUSE) == CPU_STORE_ADDRESS_MISALIGNED);
         REQUIRE(csr(test, CSR_MTVAL) == 0x0021'FFFE);
     }
 
-    SECTION("LW straddling the end of the window raises a load access fault") {
+    SECTION("LW straddling the end of the window is misaligned (04 3.2)") {
         test.setReg(3, 0x1234);
         test.run(LW_X3_X1, 0x0037'FFFE);
 
-        REQUIRE(csr(test, CSR_MCAUSE) == CPU_LOAD_ACCESS_FAULT);
+        REQUIRE(csr(test, CSR_MCAUSE) == CPU_LOAD_ADDRESS_MISALIGNED);
         REQUIRE(csr(test, CSR_MTVAL) == 0x0037'FFFE);
         REQUIRE(test.getReg(3) == 0x1234);
         REQUIRE(test.getPC() == TRAP_HANDLER);
     }
 
-    SECTION("LW straddling the start of the window raises a load access fault") {
+    SECTION("LW straddling the start of the window is misaligned (04 3.2)") {
         test.run(LW_X3_X1, 0x0035'FFFE);
 
-        REQUIRE(csr(test, CSR_MCAUSE) == CPU_LOAD_ACCESS_FAULT);
+        REQUIRE(csr(test, CSR_MCAUSE) == CPU_LOAD_ADDRESS_MISALIGNED);
         REQUIRE(csr(test, CSR_MTVAL) == 0x0035'FFFE);
     }
 
-    SECTION("LW straddling the end of the control zone raises a load access fault") {
+    SECTION("LW straddling the end of the control zone is misaligned (04 3.2)") {
         test.run(LW_X3_X1, 0x0021'FFFE);
 
-        REQUIRE(csr(test, CSR_MCAUSE) == CPU_LOAD_ACCESS_FAULT);
+        REQUIRE(csr(test, CSR_MCAUSE) == CPU_LOAD_ADDRESS_MISALIGNED);
         REQUIRE(csr(test, CSR_MTVAL) == 0x0021'FFFE);
     }
 
