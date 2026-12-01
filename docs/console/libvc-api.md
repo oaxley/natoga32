@@ -17,7 +17,7 @@ A console goes through these calls: create, initialize, load the ROM, reset, run
 | Function | What it does |
 |----------|--------------|
 | `VC_Console_t* vc_create(void)` | Allocates a console. Returns `NULL` on failure. The console is not usable yet. |
-| `bool vc_initialize(console)` | Allocates the 32 MiB of memory and creates the CPU. Returns `true` at once if already initialized. |
+| `bool vc_initialize(console)` | Allocates the 64 MiB of memory and creates the CPU. Returns `true` at once if already initialized. |
 | `void vc_reset(console)` | Clears the memory except the ROM, applies the pending cartridge change, resets the 8 threads (thread 0 at `0x0000_0100`), clears the error and sets the state to Ready. Does nothing before `vc_initialize`. |
 | `void vc_shutdown(console)` | Frees the memory and the CPU and drops the cartridge. The state is Uninitialized again. |
 | `void vc_destroy(console)` | Shuts the console down and frees the handle. |
@@ -137,7 +137,7 @@ These functions are for debugging. They do not run any cycle.
 
 The CPU and thread functions never raise a trap. An unknown CSR reads 0 and a write to it is ignored. A `thread_id` outside 0 to 7 returns 0 (the setters do nothing).
 
-A read outside the 32 MiB returns 0, and a write outside is ignored.
+A read outside the 64 MiB returns 0, and a write outside is ignored.
 A write that touches the ROM is ignored as a whole.
 The memory functions reach console memory only: CH, CW and the I/O region are devices, not memory. A read there returns what is in the memory backing store (0), not the cartridge; use the cartridge functions instead.
 These functions do not check the M / U access rights of the [memory map](memory-map.md#access-rights): they are for the host and the debugger.

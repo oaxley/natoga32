@@ -18,11 +18,11 @@
 .equ CSR_MTVEC,         0x305
 .equ CSR_MCAUSE,        0x342
 
-.equ VIDEO_RAM,         0x00380000      ; framebuffer A, 640x384 RGB565
+.equ VIDEO_RAM,         0x00400000      ; framebuffer A, 640x384 RGB565
 .equ VIDEO_ROW_BYTES,   1280
 .equ VIDEO_WORDS,       122880          ; 640 * 384 / 2
 .equ HEAP,              0x00800000
-.equ STACK_TOP,         0x00790000      ; top of thread 0 stack slot
+.equ STACK_TOP,         0x02020000      ; top of the thread 0 stack (05 3.5)
 
 .equ FADE_TABLE,        0x00800000      ; 16 halfwords: colour of each level
 .equ PAIR_TABLE,        0x00800040      ; 256 words: colours of a logo byte
@@ -35,7 +35,7 @@
 
 .equ LOGO_ROW_BYTES,    280             ; 560 pixels at 4 bpp
 .equ LOGO_HEIGHT,       205
-.equ LOGO_DEST,         0x00392C50      ; VIDEO_RAM + 60 * 1280 + 40 * 2
+.equ LOGO_DEST,         0x00412C50      ; VIDEO_RAM + 60 * 1280 + 40 * 2
 
 .equ FADE_STEPS,        15
 .equ FADE_FRAMES,       3               ; frames shown per fade step

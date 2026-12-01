@@ -11,8 +11,7 @@
  *
  * @brief	Zone table and access check of the CPU (02 3.5, 05 3.2)
  *
- * The rows use the addresses of today's memory map as placeholders (02 section 5):
- * 05 step 1 changes the rows only, not the check.
+ * The rows follow the 64 MiB map of 05 3.2.
  */
 
 #pragma once
@@ -57,25 +56,26 @@ struct Zone
     u32 end;            // last byte + 1
     u8 u_rights;
     u8 m_rights;
-    bool own_stack;     // U: only the stack of the running thread (05 3.5)
+    bool own_stack;     // stack area: guards unmapped, U reaches only the stack of the running thread (05 3.5)
     Device device = Device::Ram;
 };
 
 // zones in address order; an address outside every row is unmapped (fault in both modes)
 // a store to the ROM faults in both modes (02 decision 14)
-constexpr std::array<Zone, 13> TABLE = {{
+constexpr std::array<Zone, 14> TABLE = {{
     { MMAP_ROM_BOOT_LOADER, MMAP_ROM_BOOT_LOADER + MMAP_ROM_SIZE,            NONE,  R | X,     false },  // ROM
     { MMAP_ROM_RAM,         MMAP_ROM_RAM + MMAP_ROM_RAM_SIZE,                NONE,  R | W,     false },  // ROM RAM
     { MMAP_CART_HEADER,     MMAP_CART_HEADER + MMAP_CART_HEADER_SIZE,        R,     R,         false, Device::CartHeader },  // CH
     { MMAP_CART_WINDOW,     MMAP_CART_WINDOW + MMAP_CART_WINDOW_SIZE,        R,     R,         false, Device::CartWindow },  // CW
+    { MMAP_CARD_RAM,        MMAP_CARD_RAM + MMAP_CARD_RAM_SIZE,              NONE,  R | W,     false },  // Card RAM
     { MMAP_AUDIO_RAM,       MMAP_AUDIO_RAM + MMAP_ARAM_SIZE,                 R | W, R | W,     false },  // Audio RAM
     { MMAP_VIDEO_RAM,       MMAP_VIDEO_RAM + MMAP_VRAM_SIZE,                 R | W, R | W,     false },  // Video RAM
-    { MMAP_STACK_BASE,      MMAP_STACK_BASE + MMAP_STACK_SIZE,               R | W, ALL,       true  },  // thread stacks
     { MMAP_HEAP,            MMAP_HEAP + MMAP_HEAP_SIZE,                      R | W, ALL,       false },  // heap
     { MMAP_BSS,             MMAP_BSS + MMAP_BSS_SIZE,                        R | W, ALL,       false },  // .bss
     { MMAP_RODATA,          MMAP_RODATA + MMAP_RODATA_SIZE,                  R,     ALL,       false },  // .rodata
     { MMAP_DATA,            MMAP_DATA + MMAP_DATA_SIZE,                      R | W, ALL,       false },  // .data
     { MMAP_CODE,            MMAP_CODE + MMAP_CODE_SIZE,                      R | X, ALL,       false },  // .text
+    { MMAP_STACK_BASE,      MMAP_STACK_BASE + MMAP_STACK_SIZE,               R | W, ALL,       true  },  // thread stacks and their guards
     { IO_BASE,              IO_BASE + IO_SIZE,                               R | W, R | W,     false, Device::Io },  // I/O region: the device checks the page, offset and size
 }};
 
@@ -104,10 +104,16 @@ constexpr bool allowed(u32 addr, Access kind, Mode mode, int tid)
         return false;
     }
 
-    // own stack only in U
-    if (zone->own_stack && mode == Mode::U) {
-        u32 slot = (addr - zone->start) / MMAP_THREAD_STACK_SIZE;
-        return slot == static_cast<u32>(tid);
+    if (zone->own_stack) {
+        // each slot is a guard (unmapped in both modes) followed by a stack
+        u32 offset = addr - zone->start;
+        if (offset % MMAP_STACK_SLOT_SIZE < MMAP_STACK_GUARD_SIZE) {
+            return false;
+        }
+        // own stack only in U
+        if (mode == Mode::U) {
+            return offset / MMAP_STACK_SLOT_SIZE == static_cast<u32>(tid);
+        }
     }
     return true;
 }

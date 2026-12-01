@@ -73,7 +73,7 @@ public:
 
     // Getters
     u32 getPC() const { return pc_; }
-    u32 getSP() const { return MMAP_STACK_BASE + (id_ + 1) * MMAP_THREAD_STACK_SIZE; }
+    u32 getSP() const { return STACK_TOP(id_); }
     ThreadState getState() const { return state_; }
     u32 getWaitKey() const { return waitkey_; }
     u64 getSleepUntil() const { return sleep_until_; }
@@ -95,7 +95,7 @@ public:
     void incrementPC(u32 offset = 4) { pc_ += offset; }
 
 private:
-    u32 getCanaryAddr() const { return MMAP_STACK_BASE + id_ * MMAP_THREAD_STACK_SIZE; }
+    u32 getCanaryAddr() const { return STACK_BOTTOM(id_); }
 
     // the thread context lives in the CPU, never in console memory (01 3.1)
     std::array<u32, THREADS_REGISTERS> registers_ = {};

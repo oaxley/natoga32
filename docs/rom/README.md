@@ -102,7 +102,7 @@ See [`sleep.t`](../console/cpu/instructions.md#sleept) and [Waitkey values](../c
 If the ROM itself traps, for example on an illegal instruction, the CPU jumps to the trap handler.
 The handler:
 
-1. sets `sp` to `0x0079_0000`, the top of the stack of thread 0;
+1. sets `sp` to `0x0202_0000`, the top of the stack of thread 0;
 2. fills the first 64 rows with red (`0xF800`);
 3. writes "SYSTEM ERROR" in white at `(16, 16)`;
 4. writes `mcause` as 8 hexadecimal digits (upper case) in white at `(16, 40)`;

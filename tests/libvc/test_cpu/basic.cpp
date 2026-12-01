@@ -35,7 +35,7 @@ TEST_CASE("CPU Basics", "[cpu][basic]") {
                     case 2:    // specific value for SP (x2)
                     {
                         // top of the thread's 64KiB stack, 16-byte aligned (RISC-V ABI)
-                        u32 value = 0x0078'0000 + (tid + 1) * 0x1'0000;
+                        u32 value = 0x0202'0000 + tid * 0x2'0000;          // 05 3.5
                         REQUIRE(thread.getSP() == value);
                         REQUIRE((thread.getSP() % 16) == 0);
                         REQUIRE(registers[r] == value);
@@ -51,7 +51,7 @@ TEST_CASE("CPU Basics", "[cpu][basic]") {
 
     SECTION("Stack canary is written at the bottom of each thread stack") {
         for (int tid = 0; tid < THREADS_COUNT; tid++) {
-            u32 canary_addr = 0x0078'0000 + tid * 0x1'0000;
+            u32 canary_addr = 0x0201'0000 + tid * 0x2'0000;
             REQUIRE(test.mem.read32(canary_addr) == STACK_CANARY_VALUE);
         }
     }

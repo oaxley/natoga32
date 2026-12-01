@@ -328,9 +328,11 @@ TEST_CASE("Cartridge Window zone (CW)", "[cpu][cartridge]") {
         REQUIRE(test.tval() == MMAP_CART_WINDOW);
     }
 
-    SECTION("the old window address is unmapped") {
+    SECTION("the old window address is Audio RAM now, not the cartridge") {
+        test.setReg(3, 0x1234);
         test.run(LW_X3_X1, 0x0036'0000);
-        REQUIRE(test.cause() == CPU_LOAD_ACCESS_FAULT);
+        REQUIRE(test.cause() == 0);
+        REQUIRE(test.getReg(3) == 0);
     }
 }
 
