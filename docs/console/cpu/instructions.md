@@ -97,7 +97,7 @@ The ranges below are the comment in `core/console/include/vc/events.h`. Nothing 
 | Waitkey | Kind | Wakes when |
 |---------|------|------------|
 | `0x0000_0000` | No event | `sleep.t` with a waitkey of 0 sleeps on its timer only |
-| `0x0000_0000` to `0x01FF_FFFF` | Valid RAM addresses (32 MiB) | A thread runs `wake.t` with the same value |
+| `0x0000_0000` to `0x03FF_FFFF` | RAM addresses (64 MiB) | A thread runs `wake.t` with the same value |
 | `0x1000_0000` to `0x1FFF_FFFF` | Software events, user-defined | A thread runs `wake.t` with the same value, or the host triggers it |
 | `0x8000_0000` to `0x8FFF_FFFF` | Hardware events (bit 31 set) | The host triggers it with `vc_triggerEvent` |
 

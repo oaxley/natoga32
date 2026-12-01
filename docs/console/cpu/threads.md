@@ -66,22 +66,26 @@ In U, a thread can only load and store in its own stack.
 
 ## Stacks
 
-Each thread has a stack of 64 KiB (`0x1_0000`) in the stack zone `0x0078_0000` to `0x007F_FFFF`.
+Each thread has a stack of 64 KiB (`0x1_0000`) in the stack zone `0x0200_0000` to `0x020F_FFFF`, just above `.text`.
+Below each stack is a 64 KiB guard, which is unmapped: any access to it raises an access fault.
 The stack grows downward.
 The first `sp` is the address just after the stack, so the first push writes at top - 4.
 
-| Thread | Stack base | Stack top (first `sp`) |
-|--------|------------|------------------------|
-| 0 | `0x0078_0000` | `0x0079_0000` |
-| 1 | `0x0079_0000` | `0x007A_0000` |
-| 2 | `0x007A_0000` | `0x007B_0000` |
-| 3 | `0x007B_0000` | `0x007C_0000` |
-| 4 | `0x007C_0000` | `0x007D_0000` |
-| 5 | `0x007D_0000` | `0x007E_0000` |
-| 6 | `0x007E_0000` | `0x007F_0000` |
-| 7 | `0x007F_0000` | `0x0080_0000` |
+| Thread | Guard | Stack base | Stack top (first `sp`) |
+|--------|-------|------------|------------------------|
+| 0 | `0x0200_0000` | `0x0201_0000` | `0x0202_0000` |
+| 1 | `0x0202_0000` | `0x0203_0000` | `0x0204_0000` |
+| 2 | `0x0204_0000` | `0x0205_0000` | `0x0206_0000` |
+| 3 | `0x0206_0000` | `0x0207_0000` | `0x0208_0000` |
+| 4 | `0x0208_0000` | `0x0209_0000` | `0x020A_0000` |
+| 5 | `0x020A_0000` | `0x020B_0000` | `0x020C_0000` |
+| 6 | `0x020C_0000` | `0x020D_0000` | `0x020E_0000` |
+| 7 | `0x020E_0000` | `0x020F_0000` | `0x0210_0000` |
 
-The base is `0x0078_0000 + tid * 0x1_0000` and the top is `0x0078_0000 + (tid + 1) * 0x1_0000`.
+The guard is at `0x0200_0000 + tid * 0x2_0000`, the base at `0x0201_0000 + tid * 0x2_0000` and the top at `0x0202_0000 + tid * 0x2_0000`.
+
+In U, a thread that runs past the base of its stack lands in its guard, in the stack of another thread, or (thread 0) at the end of `.text`: each of these raises an access fault at the first access (store 7, load 5).
+In M nothing stops an overflow except the canary below.
 
 ### Stack canary
 

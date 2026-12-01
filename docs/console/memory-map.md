@@ -1,10 +1,11 @@
 # Memory map
 
-This page lists every zone of the 32 MiB address space of the console, with its address, its size and who may read or write it.
+This page lists every zone of the address space of the console, with its address, its size and who may read or write it.
 
 ## Overview
 
-The CPU sees one flat address space of 32 MiB (`0x0000_0000` to `0x01FF_FFFF`).
+The console has 64 MiB of RAM (`0x0000_0000` to `0x03FF_FFFF`), and an I/O region at `0x0800_0000`.
+Only the zones below are mapped; the rest of the 4 GiB is unmapped.
 Every fetch, load and store from the CPU is checked against the rights of its zone, see [Access rights](#access-rights).
 An address outside every zone raises an access fault.
 All the values are little-endian.
@@ -19,15 +20,13 @@ All the values are little-endian.
 0x0023_0000  +--------------------------+
              | Cartridge window  256 KiB|  CW, read-only
 0x0027_0000  +--------------------------+
-             | (unmapped)        448 KiB|
-0x002E_0000  +--------------------------+
-             | Audio RAM         512 KiB|  reserved, not implemented
-0x0036_0000  +--------------------------+
-             | (unmapped)        128 KiB|
-0x0038_0000  +--------------------------+
+             | Card RAM          192 KiB|  M only
+0x002A_0000  +--------------------------+
+             | (unmapped)        384 KiB|  reserved
+0x0030_0000  +--------------------------+
+             | Audio RAM           1 MiB|  reserved, not implemented
+0x0040_0000  +--------------------------+
              | Video RAM           4 MiB|  Framebuffer A at its start
-0x0078_0000  +--------------------------+
-             | Stacks        8 x 64 KiB |
 0x0080_0000  +--------------------------+
              | Heap                8 MiB|
 0x0100_0000  +--------------------------+
@@ -38,7 +37,11 @@ All the values are little-endian.
              | .data               6 MiB|
 0x01A0_0000  +--------------------------+
              | .text (code)        6 MiB|
-0x0200_0000  +--------------------------+  end of memory
+0x0200_0000  +--------------------------+
+             | Stacks 8 x (guard + 64 KiB) 1 MiB|
+0x0210_0000  +--------------------------+
+             | (unmapped)         31 MiB|  reserved
+0x0400_0000  +--------------------------+  end of RAM (64 MiB)
              :         (unmapped)       :
 0x0800_0000  +--------------------------+
              | I/O region        128 KiB|  device registers, no memory
@@ -53,14 +56,15 @@ All the values are little-endian.
 | ROM RAM | `0x0020_0000` | `0x0021_FFFF` | 128 KiB | M only, never executable. Kernel stacks at its start, see [Traps](cpu/traps.md#kernel-stacks). |
 | Cartridge Header (CH) | `0x0022_0000` | `0x0022_FFFF` | 64 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
 | Cartridge Window (CW) | `0x0023_0000` | `0x0026_FFFF` | 256 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
-| Audio RAM | `0x002E_0000` | `0x0035_FFFF` | 512 KiB | Reserved, not implemented. |
-| Video RAM | `0x0038_0000` | `0x0077_FFFF` | 4 MiB | Plain memory. Only Framebuffer A is used. See [Framebuffer A](#framebuffer-a). |
-| Stacks | `0x0078_0000` | `0x007F_FFFF` | 512 KiB | Plain memory. 64 KiB per thread. |
+| Card RAM | `0x0027_0000` | `0x0029_FFFF` | 192 KiB | M only, never executable. Reserved for the memory card, not used yet. |
+| Audio RAM | `0x0030_0000` | `0x003F_FFFF` | 1 MiB | Reserved, not implemented. Plain memory, never executable. |
+| Video RAM | `0x0040_0000` | `0x007F_FFFF` | 4 MiB | Plain memory. Only Framebuffer A is used. See [Framebuffer A](#framebuffer-a). |
 | Heap | `0x0080_0000` | `0x00FF_FFFF` | 8 MiB | Plain memory. |
 | `.bss` | `0x0100_0000` | `0x011F_FFFF` | 2 MiB | Plain memory. |
 | `.rodata` | `0x0120_0000` | `0x013F_FFFF` | 2 MiB | Read-only by convention. See [.rodata](#rodata). |
 | `.data` | `0x0140_0000` | `0x019F_FFFF` | 6 MiB | Plain memory. |
 | `.text` | `0x01A0_0000` | `0x01FF_FFFF` | 6 MiB | Plain memory. Code runs from here. |
+| Stacks | `0x0200_0000` | `0x020F_FFFF` | 1 MiB | 8 slots of 128 KiB: a 64 KiB unmapped guard, then the 64 KiB stack of the thread. See [Stacks](cpu/threads.md#stacks). |
 | I/O region | `0x0800_0000` | `0x0801_FFFF` | 128 KiB | Device registers, not memory. See [I/O region](#io-region). |
 
 The rights of each zone are in [Access rights](#access-rights).
@@ -73,21 +77,21 @@ A refused access raises an instruction (1), load (5) or store (7) access fault, 
 | Zone | U | M |
 |------|---|---|
 | ROM | none | load, fetch |
-| ROM RAM | none | load, store |
+| ROM RAM, Card RAM | none | load, store |
 | CH, CW | load | load |
 | I/O region | load, store (`lw` / `sw`, per device) | load, store (`lw` / `sw`, per device) |
 | Audio RAM, Video RAM | load, store | load, store |
 | Stacks | load, store, own stack only | load, store, fetch |
+| Stack guards | none | none |
 | Heap, `.bss`, `.data` | load, store | load, store, fetch |
 | `.rodata` | load | load, store, fetch |
 | `.text` | load, fetch | load, store, fetch |
 | Anything else | none | none |
 
 - A load or a store in M with MPRV = 1 uses the rights of the mode in MPP (the ROM uses it to touch a game buffer with the game's rights).
-- In U, the stack zone of thread `n` is open only to thread `n`.
+- In U, the stack of thread `n` is open only to thread `n`, so a U stack overflow faults at its first access outside its own stack.
+- The guard below each stack is unmapped in both modes.
 - U never writes what it can run, and never runs what it can write.
-
-These addresses are temporary: a new memory map is planned, with the same rules.
 
 The reset clears all the memory except the ROM.
 
@@ -163,13 +167,13 @@ Framebuffer A is the only video memory in use. It is at the start of Video RAM.
 
 | Property | Value |
 |----------|-------|
-| Address | `0x0038_0000` |
+| Address | `0x0040_0000` |
 | Size in pixels | 640 x 384 |
 | Pixel format | RGB565, 16 bits, little-endian |
 | Row size | 1280 bytes (640 x 2) |
-| Size | 491,520 bytes, `0x0038_0000` to `0x003F_7FFF` |
+| Size | 491,520 bytes, `0x0040_0000` to `0x0047_7FFF` |
 
-The pixel `(x, y)` is at `0x0038_0000 + y * 1280 + x * 2`.
+The pixel `(x, y)` is at `0x0040_0000 + y * 1280 + x * 2`.
 A pixel has red in bits 15 to 11, green in bits 10 to 5, and blue in bits 4 to 0.
 A host reads the frame with [`vc_getFramebuffer`](libvc-api.md#framebuffer).
 

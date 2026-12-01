@@ -18,7 +18,7 @@ The project has four parts:
 ## What works today
 
 - A 32-bit RISC-V CPU (RV32I and M, Zba, Zbb, Zbs, Zicond and part of Zbkb) with 8 cooperative threads, CSR registers and traps.
-- A 32 MiB memory map with a private zone for the thread state.
+- A 64 MiB memory map with per-zone access rights, and an I/O region for the device registers.
 - A cartridge device: the console checks a `.n32` file at reset, reads its chunk index and exposes it through a header zone, registers and a window inside one asset per thread.
 - A boot ROM that draws a logo with a fade-in and an "insert a cartridge" message in Framebuffer A (640x384, RGB565), and a trap screen.
 - `vchost`: window or headless run at 18 MHz and 60 fps, with the boot ROM and a cartridge given on the command line.
@@ -42,7 +42,7 @@ Everything else (video modes, GPU, inputs, audio, DMA, DSP, memory card) is not 
 | Page | Content |
 |------|---------|
 | [Console](console/README.md) | What the emulated console contains |
-| [Memory map](console/memory-map.md) | Zones, addresses and sizes of the 32 MiB address space |
+| [Memory map](console/memory-map.md) | Zones, addresses and sizes of the address space |
 | [libvc C API](console/libvc-api.md) | The functions a host calls |
 
 ### CPU

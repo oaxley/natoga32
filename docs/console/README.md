@@ -7,7 +7,7 @@ This page describes the NATOGA32 console as a program sees it, and links to the 
 | Part | What it is |
 |------|------------|
 | CPU | One 32-bit RISC-V core running at 18 MHz, with 8 cooperative threads. |
-| Memory | 32 MiB in one flat address space, with fixed zones for the ROM, the registers, the stacks and the program sections. |
+| Memory | 64 MiB of RAM in one flat address space, with fixed zones for the ROM, the devices, the program sections and the stacks. |
 | Cartridge device | Shows the inserted `.n32` file to the program through a header zone, registers and a 256 KiB window inside one asset. |
 | Framebuffer A | A 640 x 384 RGB565 picture in memory. The host shows it on the screen. |
 
@@ -27,7 +27,7 @@ The details are in [CPU](cpu/README.md), [Threads](cpu/threads.md), [Instruction
 
 ## The memory
 
-The 32 MiB are split in zones, from the 2 MiB ROM at `0x0000_0000` to the 6 MiB of code that end at `0x01FF_FFFF`.
+The RAM is split in zones, from the 2 MiB ROM at `0x0000_0000` to the thread stacks that end at `0x020F_FFFF`.
 The CSRs and the thread state are not in memory. The cartridge zones are read-only.
 See the [memory map](memory-map.md).
 
