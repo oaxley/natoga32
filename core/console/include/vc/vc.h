@@ -149,6 +149,20 @@ uint8_t vc_cartridgeRead8(VC_Console_t* console, uint32_t offset);
  */
 size_t vc_getCartridgeSize(VC_Console_t* console);
 
+/**
+ * Get the cartridge status, the value of the CART_STATUS register, as checked at the last vc_reset()
+ * @param console Console handle
+ * @return Bit 0 = present, bit 1 = valid, bits 8-15 = error code; 0 with no cartridge
+ */
+uint32_t vc_getCartridgeStatus(VC_Console_t* console);
+
+/**
+ * Get the number of INDX entries, the value of the CART_INDX_COUNT register
+ * @param console Console handle
+ * @return Number of entries, 0 with no valid cartridge
+ */
+uint32_t vc_getCartridgeAssetCount(VC_Console_t* console);
+
 
 //----- Execution control functions
 

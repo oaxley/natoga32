@@ -131,6 +131,22 @@ size_t vc_getCartridgeSize(VC_Console_t* console)
     return console->ptr->getCartridgeSize();
 }
 
+uint32_t vc_getCartridgeStatus(VC_Console_t* console)
+{
+    if (!console || !console->ptr) {
+        return 0;
+    }
+    return console->ptr->getCartridgeStatus();
+}
+
+uint32_t vc_getCartridgeAssetCount(VC_Console_t* console)
+{
+    if (!console || !console->ptr) {
+        return 0;
+    }
+    return console->ptr->getCartridgeAssetCount();
+}
+
 
 //----- Execution control functions
 

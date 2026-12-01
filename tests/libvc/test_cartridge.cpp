@@ -17,7 +17,6 @@
 
 #include "cartridge_builder.h"
 #include "core/cartridge.h"
-#include "core/memory.h"
 
 using namespace vc;
 
@@ -332,20 +331,22 @@ TEST_CASE("Cartridge chunk checks", "[cartridge]")
 
 TEST_CASE("Cartridge device", "[cartridge]")
 {
-    Memory mem;
     Cartridge cart;
+    CartThreadState thread;
+    u32 value = 0;
 
     SECTION("absent") {
         CHECK_FALSE(cart.isPresent());
-        cart.map(mem);
-        CHECK(mem.read32(CART_STATUS) == 0);
+        cart.check();
+        CHECK(cart.status() == 0);
         CHECK_FALSE(cart.isValid());
-        CHECK(cart.readWindow(0, 0) == 0);
+        CHECK(cart.assetCount() == 0);
+        CHECK(cart.readHeader(0) == 0);
         CHECK(cart.read8(0) == 0);
         CHECK(cart.size() == 0);
     }
 
-    SECTION("valid cartridge fills the control zone") {
+    SECTION("valid cartridge: the CH view shows the header, IHDR and INDX") {
         test::CartBuilder b;
         b.ihdr[0x30] = 0xAB;
         b.chunks.push_back({ "TILS", std::vector<u8>(8, 1), 0 });
@@ -353,94 +354,125 @@ TEST_CASE("Cartridge device", "[cartridge]")
         cart.insert(file);
         CHECK(cart.isPresent());
         CHECK(cart.size() == file.size());
-        cart.map(mem);
+        cart.check();
 
         CHECK(cart.isValid());
-        CHECK(mem.read32(CART_STATUS) == (CART_STATUS_PRESENT | CART_STATUS_VALID));
-        CHECK(mem.read32(CART_SIZE) == file.size());
-        CHECK(mem.read32(CART_INDX_COUNT) == b.chunks.size());
+        CHECK(cart.status() == (CART_STATUS_PRESENT | CART_STATUS_VALID));
+        CHECK(cart.assetCount() == b.chunks.size());
         for (u32 i = 0; i < CART_HEADER_SIZE; ++i) {
-            CHECK(mem.read8(CART_HEADER_MIRROR + i) == file[i]);
+            CHECK(cart.readHeader(CH_HEADER + i) == file[i]);
         }
         for (u32 i = 0; i < CART_IHDR_SIZE; ++i) {
-            CHECK(mem.read8(CART_IHDR_MIRROR + i) == b.ihdr[i]);
+            CHECK(cart.readHeader(CH_IHDR + i) == b.ihdr[i]);
         }
-        CHECK(mem.read32(CART_INDX_MIRROR) == 0x5643'5352);     // "RSCV"
-        CHECK(mem.read32(CART_INDX_MIRROR + 8) == test::chunkOffset(file, 2) + 8);
-        CHECK(mem.read32(CART_INDX_MIRROR + CART_INDX_ENTRY_SIZE) == 0x534C'4954);     // "TILS"
-        for (u32 i = 0; i < b.chunks.size() * CART_INDX_ENTRY_SIZE; ++i) {
-            CHECK(mem.read8(CART_INDX_MIRROR + i) == file[test::chunkOffset(file, 1) + 8 + i]);
+        const u32 indx_bytes = static_cast<u32>(b.chunks.size()) * CART_INDX_ENTRY_SIZE;
+        for (u32 i = 0; i < indx_bytes; ++i) {
+            CHECK(cart.readHeader(CH_INDX + i) == file[indxData(file) + i]);
         }
+        CHECK(cart.readHeader(CH_INDX + indx_bytes) == 0);
+        CHECK(cart.readHeader(MMAP_CART_HEADER_SIZE - 1) == 0);
+
+        // asset 1 is the TILS chunk
+        const AssetRange range = cart.assetRange(1);
+        CHECK(range.offset == test::chunkOffset(file, 3) + 8);
+        CHECK(range.length == 8);
+        CHECK(cart.assetRange(2).length == 0);
     }
 
-    SECTION("invalid cartridge only sets status and size") {
+    SECTION("invalid cartridge: status only, CH reads 0") {
         auto file = test::CartBuilder{}.build();
         file[0] = 0;
         cart.insert(file);
-        cart.map(mem);
+        cart.check();
 
         CHECK_FALSE(cart.isValid());
-        CHECK(mem.read32(CART_STATUS) == (1u | (1u << 8)));
-        CHECK(mem.read32(CART_SIZE) == file.size());
-        CHECK(mem.read32(CART_INDX_COUNT) == 0);
-        CHECK(mem.read32(CART_HEADER_MIRROR) == 0);
-        CHECK(mem.read32(CART_IHDR_MIRROR) == 0);
-        CHECK(cart.readWindow(0, 0) == 0);
+        CHECK(cart.status() == (1u | (1u << 8)));
+        CHECK(cart.assetCount() == 0);
+        CHECK(cart.readHeader(1) == 0);
         CHECK(cart.read8(0) == file[0]);
         CHECK(cart.read8(5) == file[5]);
     }
 
-    SECTION("window reads") {
-        test::CartBuilder b;
-        std::vector<u8> pattern(8192);
-        for (size_t i = 0; i < pattern.size(); ++i) {
-            pattern[i] = static_cast<u8>(i * 7 + 1);
-        }
-        b.chunks.push_back({ "TILS", pattern, 0 });
-        const auto file = b.build();
-        REQUIRE(file.size() > 0x2000);
-        cart.insert(file);
-        cart.map(mem);
-        REQUIRE(cart.isValid());
-
-        CHECK(cart.readWindow(0, 0) == 0x7F);
-        CHECK(cart.readWindow(0, 0x1000 + 3) == file[0x1003]);
-        CHECK(cart.readWindow(1, 3) == file[0x1003]);
-        CHECK(cart.read8(0x1003) == file[0x1003]);
-
-        // no overflow of the 32-bit offset
-        CHECK(cart.readWindow(0xFFFF, 0x1FFFF) == 0);
-        CHECK(cart.readWindow(0xFFFF, 0) == 0);
-        CHECK(cart.readWindow(static_cast<u16>(file.size() >> 12) + 1, 0) == 0);
-
-        // last byte of the file, then the first one past the end
-        const u32 last = static_cast<u32>(file.size()) - 1;
-        CHECK(cart.readWindow(static_cast<u16>(last >> 12), last & 0xFFF) == file[last]);
-        CHECK(cart.readWindow(static_cast<u16>(last >> 12), (last & 0xFFF) + 1) == 0);
-        CHECK(cart.read8(last) == file[last]);
-        CHECK(cart.read8(last + 1) == 0);
-    }
-
-    SECTION("insert does not change validity until the next map") {
+    SECTION("insert does not change the state until the next check") {
         cart.insert(test::CartBuilder{}.build());
-        cart.map(mem);
+        cart.check();
         REQUIRE(cart.isValid());
 
         auto bad = test::CartBuilder{}.build();
         bad[0] = 0;
         cart.insert(bad);
         CHECK(cart.isValid());
-        mem.reset();
-        cart.map(mem);
+        cart.check();
         CHECK_FALSE(cart.isValid());
-        CHECK(mem.read32(CART_STATUS) == (1u | (1u << 8)));
+        CHECK(cart.status() == (1u | (1u << 8)));
 
         cart.eject();
         CHECK_FALSE(cart.isPresent());
         CHECK(cart.size() == 0);
-        mem.reset();
-        cart.map(mem);
-        CHECK(mem.read32(CART_STATUS) == 0);
+        cart.check();
+        CHECK(cart.status() == 0);
         CHECK_FALSE(cart.isValid());
+    }
+
+    SECTION("window: needs an asset and stays inside it") {
+        test::CartBuilder b;
+        std::vector<u8> pattern(0x1800);
+        for (size_t i = 0; i < pattern.size(); ++i) {
+            pattern[i] = static_cast<u8>(i * 7 + 1);
+        }
+        b.chunks.push_back({ "TILS", pattern, 0 });
+        const auto file = b.build();
+        cart.insert(file);
+        cart.check();
+        REQUIRE(cart.isValid());
+
+        CHECK_FALSE(cart.readWindow(thread, 0, 1, value));         // nothing selected
+
+        thread.asset = CART_ASSET_IN_USE | 1;
+        REQUIRE(cart.readWindow(thread, 0, 4, value));
+        CHECK(value == (pattern[0] | pattern[1] << 8 | pattern[2] << 16 | static_cast<u32>(pattern[3]) << 24));
+        REQUIRE(cart.readWindow(thread, 0x17FF, 1, value));
+        CHECK(value == pattern[0x17FF]);
+        CHECK_FALSE(cart.readWindow(thread, 0x1800, 1, value));    // first byte past the asset
+        CHECK_FALSE(cart.readWindow(thread, 0x17FC + 2, 4, value)); // last byte past the asset
+
+        thread.window_pos = 1;
+        REQUIRE(cart.readWindow(thread, 3, 1, value));
+        CHECK(value == pattern[0x1003]);
+        CHECK_FALSE(cart.readWindow(thread, 0x800, 1, value));
+        thread.window_pos = 0xFFFF;                                 // accepted, every load faults
+        CHECK_FALSE(cart.readWindow(thread, 0, 1, value));
+
+        thread.window_pos = 0;
+        CHECK_FALSE(cart.readWindow(thread, MMAP_CART_WINDOW_SIZE - 2, 4, value));   // crosses the end of CW
+    }
+
+    SECTION("DMA source: checkAssetRead and readAsset") {
+        test::CartBuilder b;
+        b.chunks.push_back({ "TILS", { 1, 2, 3, 4, 5, 6, 7, 8 }, 0 });
+        const auto file = b.build();
+        CHECK_FALSE(cart.checkAssetRead(0, 0, 0));          // no cartridge
+        cart.insert(file);
+        cart.check();
+
+        CHECK(cart.checkAssetRead(1, 0, 8));
+        CHECK(cart.checkAssetRead(1, 8, 0));
+        CHECK_FALSE(cart.checkAssetRead(1, 0, 9));
+        CHECK_FALSE(cart.checkAssetRead(1, 8, 1));
+        CHECK_FALSE(cart.checkAssetRead(2, 0, 1));          // bad id
+        CHECK_FALSE(cart.checkAssetRead(1, 0xFFFF'FFFF, 2));   // offset + length overflows 32 bits
+
+        std::vector<u8> dst(3, 0);
+        cart.readAsset(1, 5, dst);
+        CHECK(dst == std::vector<u8>{ 6, 7, 8 });
+        std::vector<u8> refused(2, 0xEE);
+        cart.readAsset(1, 7, refused);
+        CHECK(refused == std::vector<u8>{ 0xEE, 0xEE });
+
+        auto bad = file;
+        bad[0] = 0;
+        cart.insert(bad);
+        cart.check();
+        CHECK_FALSE(cart.checkAssetRead(1, 0, 1));         // invalid cartridge
     }
 }

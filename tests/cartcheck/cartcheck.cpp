@@ -45,8 +45,8 @@ int main(int argc, char* argv[])
 
     // the cartridge device checks the file at reset
     vc_reset(console);
-    const uint32_t status = vc_memRead32(console, vc::CART_STATUS);
-    const uint32_t count = vc_memRead32(console, vc::CART_INDX_COUNT);
+    const uint32_t status = vc_getCartridgeStatus(console);
+    const uint32_t count = vc_getCartridgeAssetCount(console);
     vc_destroy(console);
 
     if ((status & vc::CART_STATUS_VALID) != 0) {

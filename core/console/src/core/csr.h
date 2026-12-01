@@ -51,9 +51,6 @@ constexpr u16 CSR_MEPC     = 0x341;      // Exception program counter (per threa
 constexpr u16 CSR_MCAUSE   = 0x342;      // Trap cause (per thread)
 constexpr u16 CSR_MTVAL    = 0x343;      // Trap value (per thread)
 
-// cartridge bank of the thread (removed by 01 step 4, with 07)
-constexpr u16 CSR_CARTBANK = 0x7C0;
-
 // interrupts
 constexpr u16 CSR_MIE      = 0x304;      // interrupt enable (shared)
 constexpr u16 CSR_MIP      = 0x344;      // interrupt pending (shared)

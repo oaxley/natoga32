@@ -295,12 +295,12 @@ TEST_CASE("Console cartridge", "[console][cartridge]") {
         REQUIRE(c.loadCartridge(file.data(), file.size()));
 
         // nothing changes before the reset
-        REQUIRE(c.getMemory().read32(CART_STATUS) == 0);
+        REQUIRE(c.getCartridgeStatus() == 0);
         REQUIRE(c.getCartridgeSize() == 0);
 
         c.reset();
-        REQUIRE(c.getMemory().read32(CART_STATUS) == (CART_STATUS_PRESENT | CART_STATUS_VALID));
-        REQUIRE(c.getMemory().read32(CART_SIZE) == file.size());
+        REQUIRE(c.getCartridgeStatus() == (CART_STATUS_PRESENT | CART_STATUS_VALID));
+        REQUIRE(c.getCartridgeAssetCount() == 1);
         REQUIRE(c.readCartridge(0) == 0x7F);
         REQUIRE(c.getCartridgeSize() == file.size());
     }
@@ -308,16 +308,16 @@ TEST_CASE("Console cartridge", "[console][cartridge]") {
     SECTION("an ejected cartridge disappears at the next reset") {
         REQUIRE(c.loadCartridge(file.data(), file.size()));
         c.reset();
-        REQUIRE(c.getMemory().read32(CART_STATUS) == 3);
+        REQUIRE(c.getCartridgeStatus() == 3);
 
         c.ejectCartridge();
-        REQUIRE(c.getMemory().read32(CART_STATUS) == 3);
+        REQUIRE(c.getCartridgeStatus() == 3);
         REQUIRE(c.readCartridge(0) == 0x7F);
         REQUIRE(c.getCartridgeSize() == file.size());
 
         c.reset();
-        REQUIRE(c.getMemory().read32(CART_STATUS) == 0);
-        REQUIRE(c.getMemory().read32(CART_HEADER_MIRROR) == 0);
+        REQUIRE(c.getCartridgeStatus() == 0);
+        REQUIRE(c.getCartridgeAssetCount() == 0);
         REQUIRE(c.readCartridge(0) == 0);
         REQUIRE(c.getCartridgeSize() == 0);
     }
@@ -325,13 +325,13 @@ TEST_CASE("Console cartridge", "[console][cartridge]") {
     SECTION("a load after a reset is not seen until the next reset") {
         c.reset();
         REQUIRE(c.loadCartridge(file.data(), file.size()));
-        REQUIRE(c.getMemory().read32(CART_STATUS) == 0);
-        REQUIRE(c.getMemory().read32(CART_HEADER_MIRROR) == 0);
+        REQUIRE(c.getCartridgeStatus() == 0);
+        REQUIRE(c.getCartridgeAssetCount() == 0);
         REQUIRE(c.readCartridge(0) == 0);
 
         c.reset();
-        REQUIRE(c.getMemory().read32(CART_STATUS) == 3);
-        REQUIRE(c.getMemory().read32(CART_HEADER_MIRROR) != 0);
+        REQUIRE(c.getCartridgeStatus() == 3);
+        REQUIRE(c.getCartridgeAssetCount() == 1);
     }
 
     SECTION("replacing a cartridge keeps the old one until the next reset") {
@@ -348,11 +348,11 @@ TEST_CASE("Console cartridge", "[console][cartridge]") {
         REQUIRE(c.readCartridge(data_at) == 0xAA);
 
         REQUIRE(c.loadCartridge(file_b.data(), file_b.size()));
-        REQUIRE(c.getMemory().read32(CART_STATUS) == 3);
+        REQUIRE(c.getCartridgeStatus() == 3);
         REQUIRE(c.readCartridge(data_at) == 0xAA);
 
         c.reset();
-        REQUIRE(c.getMemory().read32(CART_STATUS) == 3);
+        REQUIRE(c.getCartridgeStatus() == 3);
         REQUIRE(c.readCartridge(data_at) == 0xBB);
     }
 
@@ -363,8 +363,8 @@ TEST_CASE("Console cartridge", "[console][cartridge]") {
 
         c.reset();
         const u32 code = static_cast<u32>(CartError::BadMagic);
-        REQUIRE(c.getMemory().read32(CART_STATUS) == (CART_STATUS_PRESENT | (code << 8)));
-        REQUIRE(c.getMemory().read32(CART_HEADER_MIRROR) == 0);
+        REQUIRE(c.getCartridgeStatus() == (CART_STATUS_PRESENT | (code << 8)));
+        REQUIRE(c.getCartridgeAssetCount() == 0);
         REQUIRE(c.getCartridgeSize() == bad.size());
     }
 
@@ -406,13 +406,15 @@ TEST_CASE("Console cartridge", "[console][cartridge]") {
         REQUIRE(vc_initialize(vc));
         REQUIRE(vc_loadCartridgeData(vc, file.data(), file.size()));
         vc_reset(vc);
-        REQUIRE(vc_memRead32(vc, 0x0022'0000) == 3);
+        REQUIRE(vc_getCartridgeStatus(vc) == 3);
+        REQUIRE(vc_getCartridgeAssetCount(vc) == 1);
         REQUIRE(vc_cartridgeRead8(vc, 1) == 'N');
         REQUIRE(vc_getCartridgeSize(vc) == file.size());
 
         vc_ejectCartridge(vc);
         vc_reset(vc);
-        REQUIRE(vc_memRead32(vc, 0x0022'0000) == 0);
+        REQUIRE(vc_getCartridgeStatus(vc) == 0);
+        REQUIRE(vc_getCartridgeAssetCount(vc) == 0);
         REQUIRE(vc_getCartridgeSize(vc) == 0);
 
         REQUIRE_FALSE(vc_loadCartridgeData(vc, nullptr, 0));
@@ -420,6 +422,8 @@ TEST_CASE("Console cartridge", "[console][cartridge]") {
         REQUIRE_FALSE(vc_loadCartridgeFile(nullptr, "x"));
         REQUIRE(vc_cartridgeRead8(nullptr, 0) == 0);
         REQUIRE(vc_getCartridgeSize(nullptr) == 0);
+        REQUIRE(vc_getCartridgeStatus(nullptr) == 0);
+        REQUIRE(vc_getCartridgeAssetCount(nullptr) == 0);
         vc_ejectCartridge(nullptr);
         vc_destroy(vc);
     }

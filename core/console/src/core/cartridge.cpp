@@ -19,7 +19,6 @@
 // program-specific headers
 #include "cartridge.h"
 #include "crc32.h"
-#include "memory.h"
 
 
 namespace vc {
@@ -51,8 +50,6 @@ constexpr u32 IHDR_OFF_RESERVED_2 = 0x16;
 constexpr u32 IHDR_OFF_RESERVED_3 = 0x38;
 constexpr u32 IHDR_RESERVED_3_SIZE = 8;
 constexpr u8 IHDR_REGIONS_MASK = 0x07;
-
-constexpr u32 CART_BANK_SHIFT = 12;
 
 constexpr u32 IHDR_DATA_OFFSET = CART_HEADER_SIZE + CHUNK_HEADER_SIZE;
 constexpr u32 INDX_CHUNK_OFFSET = CART_HEADER_SIZE + CHUNK_OVERHEAD + CART_IHDR_SIZE;
@@ -278,53 +275,150 @@ size_t Cartridge::size() const {
     return file_.size();
 }
 
-void Cartridge::map(Memory& mem) {
+void Cartridge::check() {
     valid_ = false;
+    status_ = 0;
+    indx_count_ = 0;
     if (!present_) {
         return;
     }
 
     const CartError error = checkCartridge(file_);
-    const u32 status = CART_STATUS_PRESENT | (error == CartError::None ? CART_STATUS_VALID : static_cast<u32>(error) << 8);
-    const std::span<const u8> file = file_;
-
-    auto write32 = [&mem](u32 addr, u32 value) {
-        const auto dst = mem.memview<u8>(addr, 4);
-        for (u32 i = 0; i < 4; ++i) {
-            dst[i] = static_cast<u8>(value >> (8 * i));
-        }
-    };
-
-    write32(CART_STATUS, status);
-    write32(CART_SIZE, static_cast<u32>(file.size()));
+    status_ = CART_STATUS_PRESENT | (error == CartError::None ? CART_STATUS_VALID : static_cast<u32>(error) << 8);
     if (error != CartError::None) {
         return;
     }
     valid_ = true;
 
     // the check guarantees IHDR first, then INDX, right after the header
-    const u32 indx_length = read32(file, INDX_CHUNK_OFFSET);
-    write32(CART_INDX_COUNT, indx_length / CART_INDX_ENTRY_SIZE);
-
-    std::copy_n(file.begin(), CART_HEADER_SIZE, mem.memview<u8>(CART_HEADER_MIRROR, CART_HEADER_SIZE).begin());
-    std::copy_n(file.begin() + IHDR_DATA_OFFSET, CART_IHDR_SIZE, mem.memview<u8>(CART_IHDR_MIRROR, CART_IHDR_SIZE).begin());
-    std::copy_n(file.begin() + INDX_DATA_OFFSET, indx_length, mem.memview<u8>(CART_INDX_MIRROR, indx_length).begin());
+    indx_count_ = read32(file_, INDX_CHUNK_OFFSET) / CART_INDX_ENTRY_SIZE;
 }
 
 bool Cartridge::isValid() const {
     return valid_;
 }
 
+u32 Cartridge::status() const {
+    return status_;
+}
+
+u32 Cartridge::assetCount() const {
+    return indx_count_;
+}
+
+AssetRange Cartridge::assetRange(u32 id) const {
+    if (!valid_ || id >= indx_count_) {
+        return {};
+    }
+    const u64 entry = INDX_DATA_OFFSET + static_cast<u64>(id) * CART_INDX_ENTRY_SIZE;
+    return { read32(file_, entry + INDX_ENTRY_OFF_DATA), read32(file_, entry + INDX_ENTRY_OFF_LENGTH) };
+}
+
 u8 Cartridge::read8(u32 offset) const {
     return offset < file_.size() ? file_[offset] : 0;
 }
 
-u8 Cartridge::readWindow(u16 bank, u32 window_offset) const {
+u8 Cartridge::readHeader(u32 offset) const {
     if (!valid_) {
         return 0;
     }
-    const u64 offset = (static_cast<u64>(bank) << CART_BANK_SHIFT) + window_offset;
-    return offset < file_.size() ? file_[offset] : 0;
+    if (offset < CH_IHDR) {
+        return file_[offset];
+    }
+    if (offset < CH_INDX) {
+        return file_[IHDR_DATA_OFFSET + offset - CH_IHDR];
+    }
+    const u64 indx = offset - CH_INDX;
+    if (indx < static_cast<u64>(indx_count_) * CART_INDX_ENTRY_SIZE) {
+        return file_[INDX_DATA_OFFSET + indx];
+    }
+    return 0;
+}
+
+bool Cartridge::readWindow(const CartThreadState& thread, u32 offset, u32 size, u32& value) const {
+    if ((thread.asset & CART_ASSET_IN_USE) == 0 || !valid_) {
+        return false;
+    }
+    if (static_cast<u64>(offset) + size > MMAP_CART_WINDOW_SIZE) {
+        return false;
+    }
+
+    const AssetRange range = assetRange(thread.asset & CART_ASSET_ID_MASK);
+    const u64 start = static_cast<u64>(thread.window_pos) * CART_WINDOW_STEP + offset;
+    if (start + size > range.length) {
+        return false;
+    }
+
+    value = 0;
+    for (u32 i = 0; i < size; ++i) {
+        value |= static_cast<u32>(file_[range.offset + start + i]) << (8 * i);
+    }
+    return true;
+}
+
+bool Cartridge::readRegister(const CartThreadState& thread, u32 offset, u32 size, u32& value) const {
+    // 32-bit words only, page 0 only (I/O rules 3, 4; page 1 is empty)
+    if (size != 4) {
+        return false;
+    }
+    switch (offset) {
+        case CART_ID - IO_CARTRIDGE:            value = CART_ID_VALUE; return true;
+        case CART_STATUS - IO_CARTRIDGE:        value = status_; return true;
+        case CART_ASSET - IO_CARTRIDGE:         value = thread.asset; return true;
+        case CART_WINDOW_POS - IO_CARTRIDGE:    value = thread.window_pos; return true;
+        case CART_INDX_COUNT - IO_CARTRIDGE:    value = indx_count_; return true;
+        default:                                return false;
+    }
+}
+
+bool Cartridge::writeRegister(CartThreadState& thread, u32 offset, u32 size, u32 value) const {
+    if (size != 4) {
+        return false;
+    }
+    switch (offset) {
+        case CART_ASSET - IO_CARTRIDGE:
+        {
+            // deselect: always accepted (07 3.4)
+            if (value == 0) {
+                thread.asset = 0;
+                return true;
+            }
+            const u32 id = value & CART_ASSET_ID_MASK;
+            if ((value & ~(CART_ASSET_IN_USE | CART_ASSET_ID_MASK)) != 0 || (value & CART_ASSET_IN_USE) == 0) {
+                return false;
+            }
+            if (!valid_ || id >= indx_count_) {
+                return false;
+            }
+            thread.asset = value;
+            thread.window_pos = 0;
+            return true;
+        }
+        case CART_WINDOW_POS - IO_CARTRIDGE:
+            if ((value & ~CART_WINDOW_POS_MASK) != 0) {
+                return false;
+            }
+            thread.window_pos = static_cast<u16>(value);
+            return true;
+        default:
+            // read-only registers, unused offsets, page 1
+            return false;
+    }
+}
+
+bool Cartridge::checkAssetRead(u32 id, u32 offset, u32 length) const {
+    if (!valid_ || id >= indx_count_) {
+        return false;
+    }
+    return static_cast<u64>(offset) + length <= assetRange(id).length;
+}
+
+void Cartridge::readAsset(u32 id, u32 offset, std::span<u8> dst) const {
+    if (!checkAssetRead(id, offset, static_cast<u32>(dst.size()))) {
+        return;
+    }
+    const AssetRange range = assetRange(id);
+    std::copy_n(file_.begin() + range.offset + offset, dst.size(), dst.begin());
 }
 
 }

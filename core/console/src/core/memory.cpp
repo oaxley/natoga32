@@ -126,16 +126,6 @@ bool Memory::isReadOnly(u32 addr) const
         return true;
     }
 
-    // Cartridge control zone
-    if (isInside(addr, MMAP_CART_CONTROL, MMAP_CART_CONTROL_SIZE)) {
-        return true;
-    }
-
-    // Cartridge window
-    if (isInside(addr, MMAP_CART_WINDOW, MMAP_CART_WINDOW_SIZE)) {
-        return true;
-    }
-
     return false;
 }
 

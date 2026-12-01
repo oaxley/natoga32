@@ -90,6 +90,12 @@ public:
     // Size in bytes of the inserted cartridge file, 0 when none (same view as readCartridge)
     size_t getCartridgeSize() const;
 
+    // Value of the CART_STATUS register (07 3.4), as checked at the last reset()
+    u32 getCartridgeStatus() const;
+
+    // Value of the CART_INDX_COUNT register: number of INDX entries, 0 with no valid cartridge
+    u32 getCartridgeAssetCount() const;
+
     //----- Execution control
 
     // Execute one CPU cycle
