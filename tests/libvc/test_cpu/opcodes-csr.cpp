@@ -81,9 +81,7 @@ TEST_CASE("instret CSRs read the counter of the executing thread", "[cpu][instru
     InstructionTest test;
 
     // thread 0 counter = 0x5'0000'0010, the CPU global counter is 0
-    for (u64 i = 0; i < 0x5'0000'0010ull; i++) {
-        test.getCtx(0).incrementCycles();
-    }
+    test.getCtx(0).setTotalCycles(0x5'0000'0010ull);
 
     test.loadInstruction(0xC02022F3);   // CSRRS x5, instret, x0
     test.loadInstruction(0xC8202373);   // CSRRS x6, instreth, x0

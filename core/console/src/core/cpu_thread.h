@@ -80,6 +80,7 @@ public:
     void setState(ThreadState state) { state_ = state; }
     void setCartBank(u16 bank) { cartbank_ = bank; }
     void incrementCycles() { total_cycles_++; }
+    void setTotalCycles(u64 cycles) { total_cycles_ = cycles; }     // debug and tests only
     void incrementPC(u32 offset = 4) { pc_ += offset; }
 
 private:
