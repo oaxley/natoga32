@@ -273,7 +273,7 @@ struct Row {
 
 // placeholder rows of zones.h (today's addresses, 02 section 5)
 const Row ROWS[] = {
-    { "ROM",            MMAP_ROM_BOOT_LOADER + 0x1000, false, false, false, true,  true,  true  },
+    { "ROM",            MMAP_ROM_BOOT_LOADER + 0x1000, false, false, false, true,  false, true  },
     { "ROM RAM",        MMAP_ROM_RAM + 0x100,          false, false, false, true,  true,  false },
     { "cart control",   MMAP_CART_CONTROL,             true,  false, false, true,  false, false },
     { "S-RAM",          MMAP_HOST_S_RAM,               false, false, false, true,  true,  false },

@@ -52,9 +52,9 @@ struct Zone
 };
 
 // zones in address order; an address outside every row is unmapped (fault in both modes)
-// a store to the ROM in M is allowed here: Memory ignores it (no fault, 02 3.5)
+// a store to the ROM faults in both modes (02 decision 14)
 constexpr std::array<Zone, 13> TABLE = {{
-    { MMAP_ROM_BOOT_LOADER, MMAP_ROM_BOOT_LOADER + MMAP_ROM_SIZE,            NONE,  R | W | X, false },  // ROM
+    { MMAP_ROM_BOOT_LOADER, MMAP_ROM_BOOT_LOADER + MMAP_ROM_SIZE,            NONE,  R | X,     false },  // ROM
     { MMAP_ROM_RAM,         MMAP_ROM_RAM + MMAP_ROM_RAM_SIZE,                NONE,  R | W,     false },  // ROM RAM
     { MMAP_CART_CONTROL,    MMAP_CART_CONTROL + MMAP_CART_CONTROL_SIZE,      R,     R,         false },  // cartridge control
     { MMAP_HOST_S_RAM,      MMAP_HOST_S_RAM + MMAP_SRAM_SIZE,                NONE,  R | W,     false },  // S-RAM (future Card RAM)
