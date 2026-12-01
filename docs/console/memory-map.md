@@ -9,6 +9,7 @@ Only the zones below are mapped; the rest of the 4 GiB is unmapped.
 Every fetch, load and store from the CPU is checked against the rights of its zone, see [Access rights](#access-rights).
 An address outside every zone raises an access fault.
 All the values are little-endian.
+The addresses and sizes of this page are constants in `sdk/n32hw.json`, see [n32hwgen](../tools/n32hwgen.md).
 
 ```
 0x0000_0000  +--------------------------+
@@ -186,6 +187,7 @@ M (the boot ROM loader) can write it.
 
 ## See also
 
+- [n32hwgen](../tools/n32hwgen.md): every value of this page as a constant, for C++ and n32asm
 - [Console](README.md)
 - [libvc C API](libvc-api.md)
 - [Threads](cpu/threads.md)
