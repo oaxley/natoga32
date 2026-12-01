@@ -13,7 +13,7 @@ The field `funct3` selects the instruction.
 
 | Instruction | Syntax | n32asm format | `funct3` | Fields used | Example |
 |-------------|--------|--------------|----------|-------------|---------|
-| `new.t` | `new.t rd, rs1` | R | `000` | `rd`, `rs1` | `new.t a1, a0` = `0x0005_058B` |
+| `new.t` | `new.t rd, rs1, rs2` | R | `000` | `rd`, `rs1`, `rs2` | `new.t a1, a0, a2` = `0x00C5_058B` |
 | `yield.t` | `yield.t` | I | `001` | none | `0x0000_100B` |
 | `id.t` | `id.t rd` | I | `010` | `rd` | `id.t a2` = `0x0000_260B` |
 | `sleep.t` | `sleep.t rs1, rs2` | R2 | `100` | `rs1`, `rs2` | `sleep.t a0, a1` = `0x00B5_400B` |
@@ -33,16 +33,20 @@ A thread that gives the CPU away resumes there.
 
 ### new.t
 
-`new.t rd, rs1` starts a new thread.
+`new.t rd, rs1, rs2` starts a new thread at the address in `rs1`, with `a0` = the value of `rs2`.
 
-1. The CPU looks for the first Free thread, from thread 1 up to thread 7.
-2. It resets the slot: registers at 0, `sp` set, `tp` 0, thread context cleared, canary written. See [Threads](threads.md).
-3. The new thread starts at the address in `rs1` and its state is Ready.
-4. `rd` receives the number of the new thread (1 to 7).
+1. The CPU reads `rs1` and `rs2`. If the address in `rs1` is not a multiple of 4, it raises a trap with `mcause` 0 and `mtval` = the address (see [Alignment](traps.md#alignment)).
+2. It looks for the first Free or Dead thread, from thread 1 up to thread 7.
+3. It resets the slot: registers at 0, `sp` set, `tp` 0, thread context cleared, canary written. See [Threads](threads.md).
+4. It sets `a0` of the new thread to the value of `rs2`.
+5. The new thread starts at the address in `rs1`, in the mode of the current thread, and its state is Ready.
+6. `rd` receives the number of the new thread (1 to 7).
 
 The new thread does not run now: the current thread keeps the CPU.
-If no slot is Free, the CPU raises a trap with `mcause` 25 and `rd` is unchanged.
-A Dead slot is not Free, see [Threads](threads.md#states).
+If every slot from 1 to 7 is Ready, Running or Sleeping, the CPU raises a trap with `mcause` 25; `rd` and the slots are unchanged.
+
+`rs1` and `rs2` are read before `rd` is written, so `new.t a0, a1, a0` gives the old `a0` to the new thread and the thread number to the current one.
+With `rs2` = `zero`, the new thread starts with `a0` = 0. n32asm accepts `new.t rd, rs1` for this form.
 
 ### yield.t
 
@@ -146,7 +150,8 @@ The [boot ROM](../../rom/README.md) waits for the frames the same way.
 .global main
 main:
     la   a0, worker
-    new.t s1, a0            # s1 = 1, the number of the new thread
+    li   a1, 7
+    new.t s1, a0, a1        # s1 = 1, the number of the new thread; its a0 = 7
     yield.t                 # the worker runs until it sleeps
     li   a0, KEY
     wake.t a0               # the worker is Ready again
@@ -156,13 +161,13 @@ done:
     j    done
 
 worker:
+    mv   s3, a0             # s3 = 7, the value given by new.t
     li   a0, KEY
     sleep.t a0, zero        # sleep until wake.t KEY
-    li   s3, 7
     end.t
 ```
 
-The order is: thread 0 starts the worker, the worker sleeps, thread 0 wakes it, the worker sets its own `s3` and ends.
+The order is: thread 0 starts the worker with the value 7, the worker keeps it in its own `s3` and sleeps, thread 0 wakes it, and the worker ends.
 
 ## See also
 

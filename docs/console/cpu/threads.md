@@ -11,7 +11,7 @@ This page describes the 8 threads of the CPU: their states, their context, their
 - Each thread has its own context in the CPU: 32 registers, program counter, state, trap CSRs and counters. See [Thread context](#thread-context).
 
 At reset, thread 0 is Running and the threads 1 to 7 are Free.
-A thread is created with `new.t` and it uses the first Free slot.
+A thread is created with `new.t` and it uses the first Free or Dead slot, from 1 to 7.
 The instructions are described in [Instructions](instructions.md).
 
 ## States
@@ -24,14 +24,15 @@ The state of a thread is one of five values, and a thread has one state at a tim
 | Ready | The thread can run. It waits for its turn |
 | Running | The thread runs now. Only one thread is Running |
 | Sleeping | The thread waits for an event, a timer, or both |
-| Dead | The thread has ended |
+| Dead | The thread has ended. `new.t` can take the slot again |
 
-A Dead slot is not reused: only a Free slot can be taken by `new.t`.
-A program can start at most 7 threads between two resets, even if they all ended.
+`new.t` treats a Dead slot like a Free one, so a slot is available again as soon as its thread ends: a program can start and end threads as often as it needs.
+The two states stay separate so a debugger can tell an ended thread from a slot never used.
+Thread ids are reused: after a thread ended, a new thread can get its id.
 
 | From | To | Cause |
 |------|----|-------|
-| Free | Ready | `new.t` takes the slot |
+| Free or Dead | Ready | `new.t` takes the slot |
 | Ready | Running | The CPU gives the thread its turn |
 | Running | Ready | `yield.t` |
 | Running | Sleeping | `sleep.t` |
@@ -57,12 +58,41 @@ The host reads it through the [libvc C API](../libvc-api.md#memory-cpu-and-threa
 | Mode | M or U, see [Privilege modes](traps.md#privilege-modes) |
 | Trap state | `mstatus`, `mepc`, `mcause`, `mtval`, `mscratch`: see [CSR registers](csr.md) |
 
-A new thread starts with all its registers at 0, except `sp` (`x2`), which is the top of its stack (see [Stacks](#stacks)).
+A new thread starts with all its registers at 0, except `sp` (`x2`), which is the top of its stack (see [Stacks](#stacks)), and `a0` (`x10`), which is the value of `rs2` given to `new.t`.
 It runs in the mode of the thread that ran `new.t`, and its `mscratch` is its kernel stack top (see [Kernel stacks](traps.md#kernel-stacks)).
 In U, a thread can only load and store in its own stack.
 `tp` (`x4`) is 0: there is no thread local storage in the console.
-`new.t` does not pass an argument. A new thread gets its work from memory.
-`new.t` and the reset set the whole context to these values.
+`new.t` and the reset set the whole context to these values, so a reused slot shows nothing of its old thread.
+At reset, thread 0 has every register at 0 except `sp`.
+
+## Passing data to a thread
+
+`new.t rd, rs1, rs2` gives the new thread one word in `a0`: the value of `rs2`.
+To pass more, put the data in a structure (in `.bss`, `.data` or the heap) and pass its address.
+
+`tp` belongs to the program: the console never writes it after `new.t` and the RISC-V ABI never uses it.
+A thread can keep the address of its own data there for its whole life:
+
+```asm
+.equ CTX_PLAYER, 0          # offsets in the game's per-thread structure
+.equ CTX_FRAMES, 4
+
+main:                       # thread 0: its data in .bss
+    la   tp, main_ctx
+    la   a0, worker_ctx     # structure for the worker
+    la   a1, worker
+    new.t s1, a1, a0        # the worker starts with a0 = worker_ctx
+    ...
+
+worker:
+    mv   tp, a0
+    lw   t0, CTX_PLAYER(tp)
+    ...
+```
+
+The size and content of the structure are the program's choice.
+Do not pass the address of a buffer on the stack of a thread: in U, another thread cannot reach it (see [Stacks](#stacks)).
+
 
 ## Stacks
 
