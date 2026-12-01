@@ -70,6 +70,12 @@ constexpr u32 FRAMES_PER_SECOND      = 60;
 constexpr u32 CYCLES_PER_FRAME       = CPU_FREQUENCY_HZ / FRAMES_PER_SECOND;
 static_assert(CPU_FREQUENCY_HZ % FRAMES_PER_SECOND == 0, "the frame must have a whole number of cycles");
 
+// timebase read by the time / timeh CSRs: 3 MHz, one tick every 6 cycles (06 3.1)
+constexpr u32 TIMER_FREQUENCY_HZ     = 3'000'000;
+constexpr u32 CYCLES_PER_TIME_TICK   = CPU_FREQUENCY_HZ / TIMER_FREQUENCY_HZ;
+static_assert(CPU_FREQUENCY_HZ % TIMER_FREQUENCY_HZ == 0, "a time tick must have a whole number of cycles");
+static_assert(CYCLES_PER_FRAME % CYCLES_PER_TIME_TICK == 0, "a frame must have a whole number of time ticks");
+
 // threads count + number of registers
 constexpr int THREADS_COUNT = 8;
 constexpr int THREADS_REGISTERS = 32;

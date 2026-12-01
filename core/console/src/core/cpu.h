@@ -71,7 +71,6 @@ private:
     std::array<CPUThread, THREADS_COUNT> threads_;
     int current_thread_ = 0;
     u64 total_cycles_ = 0;
-    u64 virtual_time_ = 0;
     bool trap_taken_ = false;       //< set by triggerTrap during the current instruction
     bool stack_overflow_ = false;   //< a stack canary was found broken: the canary is no longer checked
     u32 mtvec_ = 0;                 //< trap vector, shared by the threads

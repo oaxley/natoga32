@@ -57,10 +57,10 @@ The reset clears every CSR to 0, except `misa` and the identification CSRs, whic
 | `0x343` | `mtval` | Per thread | Read/write | Value that goes with the cause (an address, or 0) |
 | `0x344` | `mip` | Shared | Read/write | Storage only |
 | `0xC00` | `cycle` | Computed | Read-only | Global cycle counter, low 32 bits |
-| `0xC01` | `time` | Computed | Read-only | Low 32 bits of the virtual time. Always 0 today |
+| `0xC01` | `time` | Computed | Read-only | Timebase, low 32 bits: `cycle` / 6 (3 MHz) |
 | `0xC02` | `instret` | Computed | Read-only | Instructions completed by the current thread, low 32 bits |
 | `0xC80` | `cycleh` | Computed | Read-only | Global cycle counter, high 32 bits |
-| `0xC81` | `timeh` | Computed | Read-only | High 32 bits of the virtual time. Always 0 today |
+| `0xC81` | `timeh` | Computed | Read-only | Timebase, high 32 bits: `cycle` / 6 (3 MHz) |
 | `0xC82` | `instreth` | Computed | Read-only | Instructions completed by the current thread, high 32 bits |
 | `0xF11` | `mvendorid` | Constant | Read-only | 0 (non-commercial implementation) |
 | `0xF12` | `marchid` | Constant | Read-only | 0 |
@@ -95,9 +95,9 @@ The six counters are read-only and computed when they are read.
 |------|---------|-------|
 | `cycle` / `cycleh` | Global | Every tick since the reset, idle ticks and trapped instructions included |
 | `instret` / `instreth` | Per thread | Instructions completed by the thread that runs the read. A thread has its own value |
-| `time` / `timeh` | Virtual time | Not driven by the console: 0 |
+| `time` / `timeh` | Timebase | 3 MHz ticks since the reset: `cycle` / 6 (unsigned, floor). One frame is exactly 50,000 ticks. Never written, not even by the host |
 
-Read the 64-bit value with the usual sequence: read `cycleh`, `cycle`, then `cycleh` again, and start over if the high word changed.
+Read a 64-bit value (`cycle` or `time`) with the usual sequence: read the high half, the low half, then the high half again, and start over if the high word changed.
 The value read is the counter before the reading instruction is counted.
 See [CPU](README.md#cycle-counters).
 

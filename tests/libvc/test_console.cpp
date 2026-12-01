@@ -23,6 +23,7 @@
 #include "core/cpu.h"
 #include "core/memory.h"
 #include "core/constants.h"
+#include "core/csr.h"
 #include "vc/events.h"
 #include "vc/vc.h"
 
@@ -159,6 +160,16 @@ TEST_CASE("Console frame", "[console]") {
 
         REQUIRE(c.getCPU().getTotalCycles() == CYCLES_PER_FRAME);
         REQUIRE(c.getCPU().getThread(0).getState() != ThreadState::Sleeping);
+    }
+
+    SECTION("one frame is exactly 50,000 time ticks") {
+        REQUIRE(TIMER_FREQUENCY_HZ == 3'000'000);
+        REQUIRE(CYCLES_PER_TIME_TICK == 6);
+        for (u32 frame = 1; frame <= 3; ++frame) {
+            c.runFrame();
+            REQUIRE(c.getCPU().peekCSR(CSR_TIME, 0) == 50'000 * frame);
+            REQUIRE(c.getCPU().peekCSR(CSR_TIMEH, 0) == 0);
+        }
     }
 
     SECTION("framebuffer maps the video RAM") {

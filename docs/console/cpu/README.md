@@ -76,6 +76,7 @@ The CPU has two counters, and they can differ.
 |---------|-------|----------------|
 | Global | `CPU::getTotalCycles`, [`vc_getTotalCycles`](../libvc-api.md), CSR `cycle` | Every tick since the reset: executed instructions, instructions that trap, and idle ticks |
 | Per thread | `total_cycles` in the [thread context](threads.md#thread-context), CSR `instret` | Only the instructions of this thread that complete. An instruction that traps is not counted |
+| Timebase | CSR `time` | 3 MHz ticks: the global counter / 6. Not a counter of its own |
 
 A program reads them with the [counter CSRs](csr.md#counters).
 The value read is the counter before the reading instruction is counted.

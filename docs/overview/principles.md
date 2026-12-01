@@ -28,6 +28,7 @@ The global clock is 18 MHz and the console runs at 60 frames per second. The val
 | `CPU_FREQUENCY_HZ` | 18,000,000 |
 | `FRAMES_PER_SECOND` | 60 |
 | `CYCLES_PER_FRAME` | 300,000 (`CPU_FREQUENCY_HZ / FRAMES_PER_SECOND`, exact division) |
+| `TIMER_FREQUENCY_HZ` | 3,000,000: the `time` CSR counts one tick every 6 cycles, 50,000 ticks per frame |
 
 A frame is `CYCLES_PER_FRAME` cycles of the CPU, followed by the `HW_VBLANK` event (`0x8000_0001`).
 The vblank event wakes the threads that sleep on it.
@@ -35,7 +36,7 @@ The vblank event wakes the threads that sleep on it.
 ## Cycles drive everything
 
 - The CPU executes an instruction and consumes cycles. Today every instruction costs one cycle.
-- Time inside the console is counted in cycles, never in seconds. `sleep.t` durations are in cycles too.
+- Time inside the console is counted in cycles, never in seconds. `sleep.t` durations are in cycles too. The `time` CSR counts 3 MHz ticks derived from the cycles (`cycle` / 6), not from a host clock.
 - When all the threads sleep, the CPU is idle. The cycles still pass, and the console skips the idle stretch in one jump instead of looping one cycle at a time.
 - The vblank event is raised from the cycle count, not from the clock of the host.
 - The only device, the cartridge, has no time of its own. The vblank is the only time-driven event.
