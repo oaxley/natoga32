@@ -2,6 +2,7 @@
 
 #include "instruction_test.h"
 #include "core/csr.h"
+#include "vc/events.h"
 #include "vc/exceptions.h"
 
 using namespace vc;
@@ -80,9 +81,7 @@ TEST_CASE("instret CSRs read the counter of the executing thread", "[cpu][instru
     InstructionTest test;
 
     // thread 0 counter = 0x5'0000'0010, the CPU global counter is 0
-    for (u64 i = 0; i < 0x5'0000'0010ull; i++) {
-        test.getCtx(0).incrementCycles();
-    }
+    test.getCtx(0).setTotalCycles(0x5'0000'0010ull);
 
     test.loadInstruction(0xC02022F3);   // CSRRS x5, instret, x0
     test.loadInstruction(0xC8202373);   // CSRRS x6, instreth, x0
@@ -170,5 +169,69 @@ TEST_CASE("CSR Instructions Immediate", "[cpu][instruction][csr]") {
         REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_MAIN_ILLEGAL_INSTRUCTION);
         REQUIRE(test.readCsr(CSR_MEPC) == instr_addr);
         REQUIRE(test.getReg(17) == 0);
+    }
+}
+
+TEST_CASE("time CSRs read the 3 MHz timebase", "[cpu][instruction][csr][timer]") {
+    InstructionTest test;
+
+    SECTION("time reads 0 right after reset") {
+        test.loadInstruction(0xC01022F3);   // CSRRS x5, time, x0
+        test.loadInstruction(0xC8102373);   // CSRRS x6, timeh, x0
+        test.execute(2);
+
+        REQUIRE(test.getReg(5) == 0);
+        REQUIRE(test.getReg(6) == 0);
+    }
+
+    SECTION("time = cycle / 6, floor, split in two halves") {
+        // every thread sleeps on an event, the idle skip moves the global counter to T
+        constexpr u64 TICKS = 0x1'2345'6789ull;             // timeh = 1
+        constexpr u64 T = TICKS * CYCLES_PER_TIME_TICK + 4; // not a multiple of 6
+        test.setReg(10, HW_VBLANK);
+        test.setReg(11, 0);
+        test.loadInstruction(0x00B5400B);   // SLEEP.T a0, a1
+        test.loadInstruction(0xC01022F3);   // CSRRS x5, time, x0   (reads at T)
+        test.loadInstruction(0xC8102373);   // CSRRS x6, timeh, x0  (reads at T + 1)
+        test.loadInstruction(0xC01023F3);   // CSRRS x7, time, x0   (reads at T + 2)
+        test.execute();
+        REQUIRE(test.cpu.getState() == CPUState::Idle);
+
+        REQUIRE(test.cpu.skipIdle(T - test.cpu.getTotalCycles()) > 0);
+        REQUIRE(test.cpu.getTotalCycles() == T);
+        test.cpu.wakeThreadOnEvent(HW_VBLANK);
+        test.execute(3);
+
+        REQUIRE(test.getReg(5) == static_cast<u32>(TICKS));
+        REQUIRE(test.getReg(6) == static_cast<u32>(TICKS >> 32));
+        REQUIRE(test.getReg(7) == static_cast<u32>(TICKS + 1));   // T + 2 = 6 (TICKS + 1)
+    }
+
+    SECTION("an idle skip advances time by the skipped cycles / 6") {
+        test.setReg(10, HW_VBLANK);
+        test.setReg(11, 0);
+        test.loadInstruction(0x00B5400B);   // SLEEP.T a0, a1
+        test.execute();
+        u32 before = test.readCsr(CSR_TIME);
+
+        REQUIRE(test.cpu.skipIdle(6000 - 1) == 6000 - 1);   // counter = 6000
+        REQUIRE(test.readCsr(CSR_TIME) == before + 1000);
+    }
+
+    SECTION("writing time or timeh is an illegal instruction") {
+        constexpr u32 HANDLER = 0x0000'0200;
+        auto csr = GENERATE(CSR_TIME, CSR_TIMEH);
+
+        test.writeCsr(CSR_MTVEC, HANDLER);
+        test.setReg(5, 0xAAAA'5555);
+        test.setReg(6, 0x1234'5678);
+        // CSRRW x5, csr, x6
+        test.loadInstruction((u32(csr) << 20) | (6u << 15) | (0b001u << 12) | (5u << 7) | 0x73u);
+        test.execute();
+
+        REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_MAIN_ILLEGAL_INSTRUCTION);
+        REQUIRE(test.getPC() == HANDLER);
+        REQUIRE(test.getReg(5) == 0xAAAA'5555);
+        REQUIRE(test.readCsr(CSR_TIME) == test.cpu.getTotalCycles() / 6);
     }
 }

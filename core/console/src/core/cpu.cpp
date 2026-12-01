@@ -1252,10 +1252,11 @@ u32 CPU::readCSR(u16 csr)
         case CSR_INSTRETH:
             return static_cast<u32>(current.getTotalCycles() >> 32);
 
+        // 3 MHz timebase derived from the global counter, never stored (06 3.1)
         case CSR_TIME:
-            return static_cast<u32>(virtual_time_);
+            return static_cast<u32>(total_cycles_ / CYCLES_PER_TIME_TICK);
         case CSR_TIMEH:
-            return static_cast<u32>(virtual_time_ >> 32);
+            return static_cast<u32>((total_cycles_ / CYCLES_PER_TIME_TICK) >> 32);
 
         case CSR_MHARTID:
             return static_cast<u32>(current_thread_);
