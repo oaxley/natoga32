@@ -20,7 +20,7 @@ namespace vc
 {
 
 /* 32-bit waitkey space
-0x00000000 - 0x01FFFFFF  // Valid RAM addresses (32MB)
+0x00000000 - 0x03FFFFFF  // RAM addresses (64 MiB)
 0x10000000 - 0x1FFFFFFF  // Software events (user-defined)
 0x80000000 - 0x8FFFFFFF  // Hardware events (bit 31 set)
 */

@@ -271,21 +271,33 @@ struct Row {
     bool m_load, m_store, m_fetch;
 };
 
-// placeholder rows of zones.h (today's addresses, 02 section 5)
+// rows of zones.h (05 3.2) and the unmapped probes of 05 section 5. Thread 0 runs the tests
 const Row ROWS[] = {
     { "ROM",            MMAP_ROM_BOOT_LOADER + 0x1000, false, false, false, true,  false, true  },
     { "ROM RAM",        MMAP_ROM_RAM + 0x100,          false, false, false, true,  true,  false },
     { "cart header",    MMAP_CART_HEADER,              true,  false, false, true,  false, false },
+    { "Card RAM",       MMAP_CARD_RAM,                 false, false, false, true,  true,  false },
+    { "Card RAM end",   MMAP_CARD_RAM + MMAP_CARD_RAM_SIZE - 4, false, false, false, true, true, false },
+    { "reserved",       0x002A'0000,                   false, false, false, false, false, false },
     { "Audio RAM",      MMAP_AUDIO_RAM,                true,  true,  false, true,  true,  false },
-    { "old S-RAM",      0x0027'0000,                   false, false, false, false, false, false },
-    { "old window",     0x0036'0000,                   false, false, false, false, false, false },
+    { "Audio RAM end",  MMAP_VIDEO_RAM - 4,            true,  true,  false, true,  true,  false },
     { "Video RAM",      MMAP_VIDEO_RAM,                true,  true,  false, true,  true,  false },
     { "heap",           MMAP_HEAP,                     true,  true,  false, true,  true,  true  },
     { ".bss",           MMAP_BSS,                      true,  true,  false, true,  true,  true  },
     { ".rodata",        MMAP_RODATA,                   true,  false, false, true,  true,  true  },
     { ".data",          MMAP_DATA,                     true,  true,  false, true,  true,  true  },
     { ".text",          MMAP_CODE + 0x2000,            true,  false, true,  true,  true,  true  },
-    { "unmapped",       0x0200'0000,                   false, false, false, false, false, false },
+    { "guard 0",        0x0200'0000,                   false, false, false, false, false, false },
+    { "stack 0",        STACK_BOTTOM(0),               true,  true,  false, true,  true,  true  },
+    { "stack 0 end",    STACK_TOP(0) - 4,              true,  true,  false, true,  true,  true  },
+    { "guard 1",        STACK_TOP(0),                  false, false, false, false, false, false },
+    { "stack 1",        STACK_BOTTOM(1),               false, false, false, true,  true,  true  },
+    { "stack 7 end",    STACK_TOP(7) - 4,              false, false, false, true,  true,  true  },
+    { "above stacks",   0x0210'0000,                   false, false, false, false, false, false },
+    { "end of RAM",     0x0400'0000,                   false, false, false, false, false, false },
+    { "I/O last word",  0x0801'FFFC,                   false, false, false, false, false, false },
+    { "after I/O",      0x0802'0000,                   false, false, false, false, false, false },
+    { "top",            0xFFFF'FFFC,                   false, false, false, false, false, false },
 };
 
 // run one instruction at USER in the given mode, a0 = addr
@@ -361,8 +373,8 @@ TEST_CASE("Zone rights: each zone, each access, each mode", "[cpu][privilege][zo
 
 TEST_CASE("Thread stacks: own stack only in U", "[cpu][privilege][zones]") {
     InstructionTest test;
-    u32 own = MMAP_STACK_BASE + 0x40;           // thread 0 stack
-    u32 other = own + MMAP_THREAD_STACK_SIZE;
+    u32 own = STACK_BOTTOM(0) + 0x40;           // thread 0 stack
+    u32 other = STACK_BOTTOM(1) + 0x40;
 
     SECTION("U: own stack load and store") {
         runAt(test, Mode::U, SW_T1_A0, own);
@@ -504,8 +516,8 @@ TEST_CASE("Zone edges: the last word of a zone and the first of the next", "[cpu
         REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
     }
 
-    SECTION("U: halfword at the last two bytes of thread 0 stack allowed, first of stack 1 faults") {
-        u32 end0 = MMAP_STACK_BASE + MMAP_THREAD_STACK_SIZE;
+    SECTION("U: halfword at the last two bytes of thread 0 stack allowed, first of guard 1 faults") {
+        u32 end0 = STACK_TOP(0);
         runAt(test, Mode::U, 0x0065'1023, end0 - 2);    // sh t1, 0(a0)
         REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
         test.mem.write32(USER + 4, 0x0065'1023);

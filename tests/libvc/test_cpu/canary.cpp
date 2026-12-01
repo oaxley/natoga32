@@ -49,7 +49,7 @@ static void writeCsr(InstructionTest& test, u16 id, u32 value, int tid = 1)
 
 static void breakCanary(InstructionTest& test, int tid)
 {
-    test.mem.write32(MMAP_STACK_BASE + tid * MMAP_THREAD_STACK_SIZE, 0);
+    test.mem.write32(STACK_BOTTOM(tid), 0);
 }
 
 // thread 0 starts threads 1 and 2, then yields: thread 1 runs `instruction` at ENTRY_1
