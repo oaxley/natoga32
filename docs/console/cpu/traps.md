@@ -6,7 +6,7 @@ This page describes what the CPU does when an instruction cannot complete: the p
 
 A trap stops the current instruction and jumps to a handler written in the program.
 The CPU raises traps for errors, `ecall` and `ebreak`.
-It raises no interrupt: the interrupt bit of `mcause` is never set today.
+It can also take interrupts (see [Interrupts](#interrupts)), but no device raises one in this version, so outside the tests the interrupt bit of `mcause` is never set.
 
 A trap runs in the thread that trapped.
 It does not switch thread, and the handler sees and changes the registers of that thread.
@@ -179,6 +179,30 @@ The [boot ROM](../../rom/README.md) has no syscall handler: its trap handler sho
 There is no `+ 4`: `mret` resumes at `mepc`, as in RISC-V.
 After an `ecall` or an `ebreak`, the handler adds 4 to `mepc` to resume after it.
 After a fault, `mret` with an unchanged `mepc` runs the instruction that trapped again.
+
+## Interrupts
+
+The CPU takes interrupts as RISC-V does, but no device sets a `mip` bit yet: devices signal with hardware events (see [Threads](threads.md)).
+The rules below are ready for a future source.
+
+| Code | Name | `mie` / `mip` bit |
+|------|------|-------------------|
+| 3 | Machine software interrupt | 3 (MSIE / MSIP) |
+| 7 | Machine timer interrupt | 7 (MTIE / MTIP) |
+| 11 | Machine external interrupt | 11 (MEIE / MEIP) |
+
+Before the Running thread fetches an instruction, the CPU computes `mip & mie`.
+If it is not 0, and the thread is in U, or in M with `mstatus.MIE` = 1:
+
+1. the CPU picks the pending interrupt with the highest priority: 11, then 3, then 7;
+2. it takes a trap (see [Trap entry](#trap-entry)) with `mcause` = `0x8000_0000 | code`, `mepc` = the PC of the instruction not yet run, and `mtval` = 0;
+3. the instruction is not run. Taking the interrupt uses one cycle, and it is not counted in `instret`.
+
+`mret` returns to `mepc`, so the interrupted instruction then runs once.
+
+- An interrupt goes to the thread that is Running when the CPU checks. `mstatus.MIE` is per thread.
+- While every thread sleeps (the CPU is Idle), a pending interrupt waits, and the first thread that runs takes it. An interrupt never wakes a thread.
+- The check happens between two instructions only.
 
 ## Kernel stacks
 
