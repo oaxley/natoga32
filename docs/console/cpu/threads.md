@@ -54,9 +54,12 @@ The host reads it through the [libvc C API](../libvc-api.md#memory-cpu-and-threa
 | `waitkey` | Event the thread waits for, 0 = none |
 | `sleep_until` | Global cycle at which the thread wakes, 0 = none |
 | `total_cycles` | Instructions completed by the thread (the `instret` counter) |
+| Mode | M or U, see [Privilege modes](traps.md#privilege-modes) |
 | Trap state | `mstatus`, `mepc`, `mcause`, `mtval`, `mscratch`: see [CSR registers](csr.md) |
 
 A new thread starts with all its registers at 0, except `sp` (`x2`), which is the top of its stack (see [Stacks](#stacks)).
+It runs in the mode of the thread that ran `new.t`, and its `mscratch` is its kernel stack top (see [Kernel stacks](traps.md#kernel-stacks)).
+In U, a thread can only load and store in its own stack.
 `tp` (`x4`) is 0: there is no thread local storage in the console.
 `new.t` does not pass an argument. A new thread gets its work from memory.
 `new.t` and the reset set the whole context to these values.

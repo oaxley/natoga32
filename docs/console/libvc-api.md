@@ -137,6 +137,7 @@ The CPU and thread functions never raise a trap. An unknown CSR reads 0 and a wr
 
 A read outside the 32 MiB returns 0, and a write outside is ignored.
 A write that touches the ROM, the cartridge control zone or the cartridge window is ignored as a whole.
+These functions do not check the M / U access rights of the [memory map](memory-map.md#access-rights): they are for the host and the debugger.
 These accesses do not raise faults and do not use the `cartbank` CSR. The thread state is not in memory: use the functions below to read it.
 Writes to the ROM are filtered as the memory does it (see [ROM](memory-map.md#rom)).
 A `thread_id` outside 0 to 7, or a `reg_num` outside 0 to 31, returns 0.

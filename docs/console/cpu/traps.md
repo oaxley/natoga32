@@ -1,6 +1,6 @@
 # Traps
 
-This page describes what the CPU does when an instruction cannot complete: how a trap is taken, which causes exist, and how `ecall` and `mret` work.
+This page describes what the CPU does when an instruction cannot complete: the privilege modes, how a trap is taken, which causes exist, and how `ecall` and `mret` work.
 
 ## Overview
 
@@ -11,6 +11,19 @@ It raises no interrupt: the interrupt bit of `mcause` is never set today.
 A trap runs in the thread that trapped.
 It does not switch thread, and the handler sees and changes the registers of that thread.
 
+## Privilege modes
+
+Each thread runs in one of two modes:
+
+| Mode | Value (MPP) | Who | Rights |
+|------|-------------|-----|--------|
+| M (machine) | 3 | The boot ROM | Every CSR; the memory zones with the M rights of the [memory map](../memory-map.md#access-rights) |
+| U (user) | 0 | The game | Only `cycle`, `time`, `instret` (read); the memory zones with the U rights |
+
+- Thread 0 starts in M at reset. `new.t` gives the new thread the mode of the thread that runs it.
+- The mode only changes on a trap (to M) and on `mret` (to the mode in MPP). U cannot enter M in another way.
+- The mode is per thread: `yield.t` and `sleep.t` keep it.
+
 ## Trap entry
 
 When an instruction traps, the CPU does these steps:
@@ -18,12 +31,14 @@ When an instruction traps, the CPU does these steps:
 1. `mepc` receives the address of the instruction that trapped.
 2. `mcause` receives the cause code (see [Causes](#causes)).
 3. `mtval` receives a value that goes with the cause (see the `mtval` column of [Causes](#causes)).
-4. The PC becomes the value of `mtvec`.
+4. In `mstatus`: MPIE receives MIE, MIE becomes 0, MPP receives the current mode.
+5. The mode becomes M.
+6. The PC becomes the value of `mtvec`.
 
 `mtvec` is direct mode only: every trap jumps to the same address. Its bits 1:0 always read 0, and so do the bits 1:0 of `mepc`: a write keeps only the multiple of 4.
 
-The registers are not saved and `mstatus` is not changed.
-The handler must save what it uses.
+The registers are not saved and the CPU does not switch stacks.
+The handler must save what it uses; see [Kernel stacks](#kernel-stacks).
 `mepc`, `mcause`, `mtval` and `mstatus` are per thread: a trap writes them for the thread that trapped, and the other threads keep theirs.
 
 The instruction that trapped has no other effect:
@@ -53,38 +68,37 @@ The address 0 cannot be a handler.
 | `mcause` | Name | Raised by | `mtval` |
 |----------|------|-----------|---------|
 | 0 | Instruction address misaligned | A taken branch, `jal`, `jalr` or `new.t` whose target is not a multiple of 4. See [Alignment](#alignment) | The target |
-| 1 | Instruction access fault | A fetch where the 4 bytes at the PC touch the cartridge control zone or the cartridge window | The PC |
-| 2 | Illegal instruction | An opcode that does not exist, an unassigned encoding of a known opcode, a write to a read-only CSR | 0 |
+| 1 | Instruction access fault | A fetch from a zone without the fetch right for the mode. See [Access faults](#access-faults) | The PC |
+| 2 | Illegal instruction | An opcode that does not exist, an unassigned encoding of a known opcode, a write to a read-only CSR, an M CSR or `mret` in U | 0 |
 | 3 | Breakpoint | `ebreak` | The PC of the `ebreak` |
 | 4 | Load address misaligned | A load whose address is not a multiple of its size | The address of the load |
-| 5 | Load access fault | A load that crosses the edge of a cartridge zone | The address of the load |
+| 5 | Load access fault | A load from a zone without the load right for the mode | The address of the load |
 | 6 | Store address misaligned | A store whose address is not a multiple of its size | The address of the store |
-| 7 | Store access fault | A store that touches a cartridge zone | The address of the store |
-| 11 | Environment call from M-mode | `ecall` | 0 |
+| 7 | Store access fault | A store to a zone without the store right for the mode | The address of the store |
+| 8 | Environment call from U-mode | `ecall` in U | 0 |
+| 11 | Environment call from M-mode | `ecall` in M | 0 |
 | 24 | Main thread exit | `end.t` in thread 0 | 0 |
 | 25 | Thread spawn error | `new.t` with no Free slot | 0 |
 | 26 | Stack overflow | `yield.t`, `sleep.t` or `end.t` when the stack canary has changed. Fatal: every other thread stops | 0 |
 | 27 | Deadlock | `sleep.t` or `end.t` when no thread is Ready and none can wake up | 0 |
 
-The values 0 to 7 and 11 are the RISC-V ones.
+The values 0 to 8 and 11 are the RISC-V ones.
 The values 24 to 27 are specific to the console.
 
 ### Access faults
 
-The rules for the zones are in the [memory map](../memory-map.md).
-For a program:
+Every fetch, load and store is checked against the rights of its zone, in the [memory map](../memory-map.md#access-rights).
+A refused access raises 1 (fetch), 5 (load) or 7 (store); nothing is read or written and `rd` is unchanged.
 
-| Access | Result |
-|--------|--------|
-| Load fully inside the cartridge control zone or the cartridge window | Works. The window is read through `cartbank` |
-| Aligned load that starts outside a cartridge zone and ends inside it, or the reverse | Load access fault (5). Zone edges are multiples of 4, so an aligned load never does this: a load across an edge is misaligned (4) first |
-| Store that touches the cartridge control zone or the cartridge window | Store access fault (7) |
-| Fetch that touches the cartridge control zone or the cartridge window | Instruction access fault (1) |
+- A fetch uses the mode of the thread.
+- A load or a store uses the **effective mode**: MPP when the thread is in M with MPRV = 1, otherwise the mode of the thread. The ROM sets MPRV = 1, MPP = U to access a game buffer with the rights of the game.
+- In U, a thread reaches only its own stack. M reaches every stack.
+- An address outside every zone faults in both modes.
+- A store to the ROM faults in both modes.
 
 The alignment check comes first: a word at `0x0020_4FFE` raises 4 or 6, not 5 or 7.
-The check uses the size of the access (1, 2 or 4 bytes).
-Outside these rules, there is no access fault: an address beyond the 32 MiB reads 0 and a write is ignored.
-The CSR zone and the thread state have no addresses: a load or a store cannot reach them.
+An aligned access never crosses a zone edge (edges are multiples of 4 KiB), so the check looks at the zone of the first byte.
+The CSRs and the thread state have no addresses: a load or a store cannot reach them.
 
 ### Illegal instruction
 
@@ -94,6 +108,7 @@ The CPU raises an illegal instruction trap (2) for:
 - opcode `0x0F` with a `funct3` other than 0 (`fence`) and 1 (`fence.i`);
 - a load with `funct3` 3, 6 or 7, and a store with `funct3` above 2. The CPU checks this before any access;
 - a CSR instruction that writes a read-only CSR, or that uses a CSR number not in the list, see [CSR registers](csr.md#access-rules);
+- in U, a CSR instruction on a CSR whose number has bits 9:8 not 0 (every M CSR), and `mret`. This check comes before the others;
 - a known opcode with an unassigned `funct3`, `funct7` or `rs2` field, see [CPU](README.md#what-the-cpu-does-with-the-rest).
 
 ### Alignment
@@ -124,12 +139,11 @@ The instructions are in [Instructions](instructions.md), the stacks in [Threads]
 
 ## ecall
 
-`ecall` raises the trap 11 and the PC jumps to `mtvec`.
+`ecall` raises the trap 8 in U and 11 in M; the PC jumps to `mtvec`.
 The CPU does not look at the registers: the handler does, in software.
 
 `mepc` is the address of the `ecall` itself.
-The handler ends with `mret`, which resumes at `mepc + 4`, the instruction after the `ecall`.
-The handler does not add 4 to `mepc` (see [mret](#mret)).
+To resume after the `ecall`, the handler adds 4 to `mepc` before `mret`.
 
 ### Calling convention
 
@@ -151,24 +165,35 @@ A call behaves like a function call:
 Syscall numbers are not defined yet.
 The [boot ROM](../../rom/README.md) has no syscall handler: its trap handler shows an error screen and the value of `mcause`, for every trap.
 
+**Rule for every syscall.** Every address a game passes to a syscall (buffer, string, structure, with its full length) is accessed with U rights, never with M rights: with MPRV = 1 and MPP = U, or after a check of the whole range against the U rights. Otherwise a game could make the ROM write a protected zone for it.
+
 ## mret
 
-`mret` (`0x3020_0073`) ends a handler.
+`mret` (`0x3020_0073`) ends a handler. It is an illegal instruction (2) in U. In M:
 
-- The PC becomes `mepc + 4`.
-- In `mstatus`, bit 3 (MIE) receives bit 7 (MPIE), then bit 7 (MPIE) is set to 1.
+1. The mode becomes the one in MPP. If it is U, MPRV is cleared.
+2. MIE receives MPIE, then MPIE is set to 1.
+3. MPP is set to U.
+4. The PC becomes `mepc`.
 
-The `+ 4` is part of the instruction, whatever the cause of the trap.
-It is what a handler for `ecall` needs: the program resumes after the `ecall`.
-After another trap (a fault, an illegal instruction), `mret` also skips the instruction that trapped.
-A handler that wants to run it again, or to resume somewhere else, writes `mepc` before `mret`: to resume at the address `x`, it writes `x - 4`.
+There is no `+ 4`: `mret` resumes at `mepc`, as in RISC-V.
+After an `ecall` or an `ebreak`, the handler adds 4 to `mepc` to resume after it.
+After a fault, `mret` with an unchanged `mepc` runs the instruction that trapped again.
 
-The trap entry does not change `mstatus`, so its bits only follow what the program wrote.
+## Kernel stacks
+
+A handler must not push on the `sp` of the game: in U the game chooses it, and could point it at a protected zone.
+The ROM RAM holds one 4 KiB kernel stack per thread slot. Its top is `KSTACK_TOP(n)` = `0x0020_1000 + n × 0x1000`.
+
+- The CPU writes `KSTACK_TOP(n)` into `mscratch` of thread `n` at reset (thread 0) and at `new.t` (the new thread).
+- U cannot read or write `mscratch`.
+- The handler switches stacks itself, the RISC-V way: its first instruction is `csrrw sp, mscratch, sp`, and it swaps back before `mret`.
 
 ## Example: a handler for ecall
 
 ```asm
 .equ CSR_MTVEC, 0x305
+.equ CSR_MEPC,  0x341
 
 .text
 .global main
@@ -184,7 +209,10 @@ done:
 
 handler:
     addi a0, a0, 1          # result in a0
-    mret                    # resumes after the ecall
+    csrr t0, CSR_MEPC
+    addi t0, t0, 4          # resume after the ecall
+    csrw CSR_MEPC, t0
+    mret
 ```
 
 ## See also
