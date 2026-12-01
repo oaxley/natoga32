@@ -45,6 +45,7 @@ void CPUThread::init(Memory& mem, int tid, u32 entrypoint)
     total_cycles_ = 0;
     cartbank_ = 0;
     trap_ = {};
+    mode_ = Mode::M;
 
     // set the canary at the bottom of the thread stack
     mem.write32(getCanaryAddr(), STACK_CANARY_VALUE);

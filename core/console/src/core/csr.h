@@ -26,10 +26,21 @@ constexpr u16 CSR_MHARTID   = 0xF14;     // id of the running thread
 constexpr u16 CSR_MCONFIGPTR = 0xF15;    // configuration structure pointer
 
 // machine ISA and status
-constexpr u32 MISA_VALUE   = 0x4080'1102;  // RV32 IMB + X, before U-mode (01 3.2.1)
+constexpr u32 MISA_VALUE   = 0x4090'1102;  // RV32 IMB + U + X (01 3.2.1, 02 3.1)
 constexpr u16 CSR_MISA     = 0x301;      // ISA description, writes ignored
 constexpr u16 CSR_MSTATUS  = 0x300;      // machine status (per thread)
 constexpr u16 CSR_MSTATUSH = 0x310;      // machine status, high bits (constant 0)
+
+// mstatus fields (02 3.2); every other bit reads 0
+constexpr u32 MSTATUS_MIE       = 1u << 3;
+constexpr u32 MSTATUS_MPIE      = 1u << 7;
+constexpr u32 MSTATUS_MPP_SHIFT = 11;
+constexpr u32 MSTATUS_MPP       = 3u << MSTATUS_MPP_SHIFT;
+constexpr u32 MSTATUS_MPRV      = 1u << 17;
+constexpr u32 MSTATUS_MASK      = MSTATUS_MIE | MSTATUS_MPIE | MSTATUS_MPP | MSTATUS_MPRV;
+
+// mcounteren: U may read cycle, time and instret (02 3.2)
+constexpr u32 MCOUNTEREN_VALUE  = 0b111;
 constexpr u16 CSR_MCOUNTEREN = 0x306;    // counter enable (constant)
 constexpr u16 CSR_MENVCFG  = 0x30A;      // environment configuration (constant 0)
 constexpr u16 CSR_MENVCFGH = 0x31A;      // environment configuration, high bits (constant 0)

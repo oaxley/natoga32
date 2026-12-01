@@ -340,8 +340,9 @@ void CPU::newT(u8 rd, u8 rs1)
         auto& t = threads_[tid];
 
         if (t.getState() == ThreadState::Free) {
-            // initialize this thread with the user parameters
+            // initialize this thread with the user parameters, in the mode of its creator (02 3.1)
             t.init(mem_, tid, registers[rs1]);
+            t.setMode(thread.getMode());
             t.setState(ThreadState::Ready);
 
             // return its id
@@ -1252,6 +1253,17 @@ bool CPU::isReadOnlyCSR(u16 csr)
     return (csr >> 10) == 3;
 }
 
+// mstatus keeps MIE, MPIE, MPP and MPRV only; MPP 1 or 2 is stored as 0 (U) (02 3.2, decision 11)
+u32 CPU::warlMstatus(u32 value)
+{
+    value &= MSTATUS_MASK;
+    u32 mpp = (value & MSTATUS_MPP) >> MSTATUS_MPP_SHIFT;
+    if (mpp != static_cast<u32>(Mode::M)) {
+        value &= ~MSTATUS_MPP;
+    }
+    return value;
+}
+
 // CSR numbers of the table of 01 3.2; any other number is illegal
 bool CPU::isKnownCSR(u16 csr)
 {
@@ -1298,8 +1310,10 @@ u32 CPU::readCSR(u16 csr)
             return static_cast<u32>(current_thread_);
         case CSR_MISA:
             return MISA_VALUE;
+        case CSR_MCOUNTEREN:
+            return MCOUNTEREN_VALUE;
         case CSR_MVENDORID: case CSR_MARCHID: case CSR_MIMPID: case CSR_MCONFIGPTR:
-        case CSR_MCOUNTEREN: case CSR_MENVCFG: case CSR_MENVCFGH: case CSR_MSTATUSH:
+        case CSR_MENVCFG: case CSR_MENVCFGH: case CSR_MSTATUSH:
             return 0;
 
         case CSR_CARTBANK:  // cartridge bank of the current thread
@@ -1333,7 +1347,7 @@ void CPU::writeCSR(u16 csr, u32 value)
 
     switch (csr)
     {
-        case CSR_MSTATUS:   trap.mstatus = value; return;
+        case CSR_MSTATUS:   trap.mstatus = warlMstatus(value); return;
         case CSR_MEPC:      trap.mepc = value & ~3u; return;     // WARL: bits 1:0 read 0 (04 3.4)
         case CSR_MCAUSE:    trap.mcause = value; return;
         case CSR_MTVAL:     trap.mtval = value; return;

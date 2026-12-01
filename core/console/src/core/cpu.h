@@ -107,6 +107,7 @@ private:
     // CSR read/write
     static bool isReadOnlyCSR(u16 csr);
     static bool isKnownCSR(u16 csr);
+    static u32 warlMstatus(u32 value);
     u32 readCSR(u16 csr);
     void writeCSR(u16 csr, u32 value);
 };
