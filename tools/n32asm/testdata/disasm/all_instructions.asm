@@ -229,6 +229,7 @@ fence_instrs:
 
 thread_instrs:
     new.t  t0, t1
+    new.t  t0, t1, t2
     yield.t
     id.t   t2
     sleep.t ra, t3

@@ -2,6 +2,8 @@
 #include <iostream>
 
 #include "instruction_test.h"
+#include "core/csr.h"
+#include "vc/exceptions.h"
 
 using namespace vc;
 
@@ -238,4 +240,214 @@ TEST_CASE("NEW.T resets the thread context of the reused slot", "[cpu][instructi
     REQUIRE(test.getCtx(1).getWaitKey() == 0);
     REQUIRE(test.getCtx(1).getSleepUntil() == 0);
     REQUIRE(test.getCtx(1).getTotalCycles() == 0);
+}
+
+namespace
+{
+
+// new.t rd, rs1, rs2: R format, opcode 0x0B, funct3 0 (03 3.1)
+constexpr u32 newT(u32 rd, u32 rs1, u32 rs2)
+{
+    return (rs2 << 20) | (rs1 << 15) | (rd << 7) | 0x0B;
+}
+
+constexpr u32 YIELD_T = 0x0000'100B;
+constexpr u32 END_T   = 0x0000'700B;
+
+}
+
+TEST_CASE("NEW.T passes rs2 to the new thread in a0", "[cpu][instruction][thread]") {
+    InstructionTest test;
+    const u32 entry = MMAP_CODE + 0x100;
+
+    SECTION("a0 = rs2, sp = top of its stack, every other register 0 (tp included)") {
+        test.setReg(3, entry);
+        test.setReg(4, 0x1234'5678);
+        test.setReg(4, 0x1234'5678, 1);         // a stale value in the slot itself
+        test.loadInstruction(newT(2, 3, 4));
+        test.execute();
+
+        REQUIRE(test.getReg(2) == 1);
+        REQUIRE(test.getReg(10, 1) == 0x1234'5678);
+        REQUIRE(test.getReg(2, 1) == STACK_TOP(1));
+        for (int r = 0; r < THREADS_REGISTERS; r++) {
+            if (r != 2 && r != 10) {
+                CAPTURE(r);
+                REQUIRE(test.getReg(r, 1) == 0);
+            }
+        }
+        REQUIRE(test.getReg(4) == 0x1234'5678);  // the creator keeps its registers
+    }
+
+    SECTION("new.t a0, a1, a0: the child gets the old a0, the creator gets the tid") {
+        test.setReg(11, entry);
+        test.setReg(10, 0xCAFE'0000);
+        test.loadInstruction(newT(10, 11, 10));
+        test.execute();
+
+        REQUIRE(test.getReg(10) == 1);
+        REQUIRE(test.getReg(10, 1) == 0xCAFE'0000);
+    }
+
+    SECTION("new.t a1, a1, a2: rs1 is read before rd is written") {
+        test.setReg(11, entry);
+        test.setReg(12, 7);
+        test.loadInstruction(newT(11, 11, 12));
+        test.execute();
+
+        REQUIRE(test.getReg(11) == 1);
+        REQUIRE(test.getPC(1) == entry);
+        REQUIRE(test.getReg(10, 1) == 7);
+    }
+
+    SECTION("rs2 = x0 gives a0 = 0: the two-operand form behaves as before") {
+        test.setReg(3, entry);
+        test.loadInstruction(newT(2, 3, 0));
+        test.execute();
+
+        REQUIRE(test.getReg(10, 1) == 0);
+        REQUIRE(test.getCtx(1).getState() == ThreadState::Ready);
+    }
+}
+
+TEST_CASE("tp is 0 at reset and in a new thread", "[cpu][instruction][thread]") {
+    InstructionTest test;
+    REQUIRE(test.getReg(4) == 0);
+    REQUIRE(test.getReg(2) == STACK_TOP(0));
+
+    test.setReg(3, MMAP_CODE + 0x100);
+    test.setReg(4, 0xDEAD'BEEF);
+    test.loadInstruction(newT(5, 3, 4));
+    test.execute();
+    REQUIRE(test.getReg(4, 1) == 0);
+}
+
+TEST_CASE("NEW.T reuses the slot of an ended thread", "[cpu][instruction][thread]") {
+    InstructionTest test;
+    const u32 entry = MMAP_CODE + 0x1000;
+    test.mem.write32(entry, END_T);
+
+    SECTION("7 threads running, one ends: new.t gets its id") {
+        test.setReg(3, entry);
+        for (int i = 0; i < THREADS_COUNT; i++) {
+            test.loadInstruction(newT(2, 3, 0));
+        }
+        test.execute(THREADS_COUNT - 1);
+        for (int tid = 1; tid < THREADS_COUNT; tid++) {
+            REQUIRE(test.getCtx(tid).getState() == ThreadState::Ready);
+        }
+
+        test.getCtx(4).end();
+        REQUIRE(test.getCtx(4).getState() == ThreadState::Dead);
+        test.execute();                         // 8th new.t
+        REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
+        REQUIRE(test.getReg(2) == 4);
+        REQUIRE(test.getCtx(4).getState() == ThreadState::Ready);
+    }
+
+    SECTION("the first Free or Dead slot from 1 to 7 is taken") {
+        test.setReg(3, entry);
+        test.loadInstruction(newT(2, 3, 0));
+        test.loadInstruction(newT(2, 3, 0));
+        test.loadInstruction(newT(2, 3, 0));
+        test.execute(2);                        // slots 1 and 2
+        test.getCtx(1).end();                   // 1 Dead, 2 Ready, 3 Free
+        test.execute();
+        REQUIRE(test.getReg(2) == 1);
+    }
+
+    SECTION("start and end a thread 20 times: never runs out of slots") {
+        test.setReg(3, entry);
+        for (int i = 0; i < 20; i++) {
+            test.loadInstruction(newT(2, 3, 0));
+            test.loadInstruction(YIELD_T);
+        }
+        for (int i = 0; i < 20; i++) {
+            CAPTURE(i);
+            test.execute();                     // new.t
+            REQUIRE(test.readCsr(CSR_MCAUSE) == 0);
+            REQUIRE(test.getReg(2) == 1);
+            test.execute();                     // yield.t: the child runs
+            REQUIRE(test.cpu.getCurrentThreadID() == 1);
+            test.execute();                     // end.t: back to thread 0
+            REQUIRE(test.getCtx(1).getState() == ThreadState::Dead);
+            REQUIRE(test.cpu.getCurrentThreadID() == 0);
+        }
+    }
+}
+
+TEST_CASE("NEW.T: a reused slot shows nothing of the old thread", "[cpu][instruction][thread]") {
+    InstructionTest test;
+    const u32 entry = MMAP_CODE + 0x100;
+
+    // an old thread 1 that ended with a dirty context
+    CPUThread& old = test.getCtx(1);
+    old.getRegisters().fill(0x5555'5555);
+    old.setPC(MMAP_CODE + 0x2000);
+    old.setMode(Mode::U);
+    old.getTrapState().mstatus = MSTATUS_MPIE;
+    old.getTrapState().mepc = 0x1111'1110;
+    old.getTrapState().mcause = 7;
+    old.getTrapState().mtval = 0x2222;
+    old.getTrapState().mscratch = 0x3333;
+    old.getCartState() = { CART_ASSET_IN_USE | 2, 5 };
+    old.sleep(100, 0x1234, 77);
+    for (int i = 0; i < 88; i++) {
+        old.incrementCycles();
+    }
+    old.end();
+    test.mem.write32(STACK_BOTTOM(1), 0);       // broken canary
+
+    test.setReg(3, entry);
+    test.setReg(4, 42);
+    test.loadInstruction(newT(2, 3, 4));
+    test.execute();
+
+    CPUThread& t = test.getCtx(1);
+    REQUIRE(test.getReg(2) == 1);
+    REQUIRE(t.getState() == ThreadState::Ready);
+    REQUIRE(t.getPC() == entry);
+    REQUIRE(t.getMode() == Mode::M);            // the mode of the creator
+    REQUIRE(t.getRegisters()[10] == 42);
+    REQUIRE(t.getRegisters()[2] == STACK_TOP(1));
+    REQUIRE(t.getRegisters()[1] == 0);
+    REQUIRE(t.getRegisters()[31] == 0);
+    REQUIRE(t.getTrapState().mstatus == 0);
+    REQUIRE(t.getTrapState().mepc == 0);
+    REQUIRE(t.getTrapState().mcause == 0);
+    REQUIRE(t.getTrapState().mtval == 0);
+    REQUIRE(t.getTrapState().mscratch == KSTACK_TOP(1));
+    REQUIRE(t.getCartState().asset == 0);
+    REQUIRE(t.getCartState().window_pos == 0);
+    REQUIRE(t.getWaitKey() == 0);
+    REQUIRE(t.getSleepUntil() == 0);
+    REQUIRE(t.getTotalCycles() == 0);
+    REQUIRE(test.mem.read32(STACK_BOTTOM(1)) == STACK_CANARY_VALUE);
+}
+
+TEST_CASE("NEW.T with no Free or Dead slot changes nothing", "[cpu][instruction][thread][trap]") {
+    InstructionTest test;
+    test.writeCsr(CSR_MTVEC, MMAP_CODE + 0x800);
+    test.setReg(3, MMAP_CODE + 0x100);
+    test.setReg(4, 99);
+    for (int i = 0; i < THREADS_COUNT; i++) {
+        test.loadInstruction(newT(2, 3, 4));
+    }
+    test.execute(THREADS_COUNT - 1);
+    test.getCtx(5).sleep(test.cpu.getTotalCycles(), 0x1000'0000, 0);     // Sleeping still holds its slot
+
+    ThreadState states[THREADS_COUNT];
+    for (int tid = 0; tid < THREADS_COUNT; tid++) {
+        states[tid] = test.getCtx(tid).getState();
+    }
+    test.setReg(2, 0xAAAA);
+    test.execute();
+
+    REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_THREAD_SPAWN_ERROR);
+    REQUIRE(test.getReg(2) == 0xAAAA);
+    for (int tid = 1; tid < THREADS_COUNT; tid++) {
+        CAPTURE(tid);
+        REQUIRE(test.getCtx(tid).getState() == states[tid]);
+        REQUIRE(test.getReg(10, tid) == 99);
+    }
 }

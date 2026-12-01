@@ -122,12 +122,15 @@ func (f *Formatter) formatInstruction(addr uint32, instr *decoder.DecodedInstruc
 }
 
 // formatThread formats the thread instructions in their syntax, which has
-// fewer operands than their R or I format: new.t rd, rs1; yield.t; id.t rd;
+// fewer operands than their R or I format: new.t rd, rs1 (when rs2 is x0); yield.t; id.t rd;
 // sleep.t rs1, rs2; wake.t rs1; end.t
 func (f *Formatter) formatThread(instr *decoder.DecodedInstruction) (string, bool) {
 	switch instr.Mnemonic {
 	case "new.t":
-		return fmt.Sprintf("new.t %s, %s", f.regName(instr.Rd), f.regName(instr.Rs1)), true
+		if instr.Rs2 == 0 {
+			return fmt.Sprintf("new.t %s, %s", f.regName(instr.Rd), f.regName(instr.Rs1)), true
+		}
+		return fmt.Sprintf("new.t %s, %s, %s", f.regName(instr.Rd), f.regName(instr.Rs1), f.regName(instr.Rs2)), true
 	case "yield.t", "end.t":
 		return instr.Mnemonic, true
 	case "id.t":

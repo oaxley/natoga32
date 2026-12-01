@@ -640,8 +640,8 @@ func TestInstructionOperandCounts(t *testing.T) {
 		{"beq a0, a1", "beq expects 3 operands (rs1, rs2, label), got 2"},
 		{"lui a0", "lui expects 2 operands (rd, imm), got 1"},
 		{"auipc a0, 1, 2", "auipc expects 2 operands (rd, imm), got 3"},
-		{"new.t a1", "new.t expects 2 operands (rd, rs1), got 1"},
-		{"new.t a1, a0, a2", "new.t expects 2 operands (rd, rs1), got 3"},
+		{"new.t a1", "new.t expects 3 operands (rd, rs1, rs2), got 1"},
+		{"new.t a1, a0, a2, a3", "new.t expects 3 operands (rd, rs1, rs2), got 4"},
 		{"yield.t a0", "yield.t expects no operands, got 1"},
 		{"end.t a0", "end.t expects no operands, got 1"},
 		{"id.t", "id.t expects 1 operand (rd), got 0"},
@@ -669,6 +669,8 @@ func TestInstructionOperandCounts(t *testing.T) {
 		{"lw a0, (sp)", []byte{0x03, 0x25, 0x01, 0x00}},
 		{"sw a0, -4(sp)", []byte{0x23, 0x2e, 0xa1, 0xfe}},
 		{"new.t a1, a0", []byte{0x8b, 0x05, 0x05, 0x00}},
+		{"new.t a1, a0, zero", []byte{0x8b, 0x05, 0x05, 0x00}},
+		{"new.t a0, a1, a0", []byte{0x0b, 0x85, 0xa5, 0x00}},
 		{"wake.t a0", []byte{0x0b, 0x50, 0x05, 0x00}},
 		{"yield.t", []byte{0x0b, 0x10, 0x00, 0x00}},
 	}
@@ -684,7 +686,7 @@ func TestDisasmThreadSyntax(t *testing.T) {
 	n32asm := buildN32asm(t)
 	defer os.Remove(n32asm)
 
-	src := ".rom\nnew.t a1, a0\nyield.t\nid.t a2\nsleep.t a0, a1\nwake.t a0\nend.t\n"
+	src := ".rom\nnew.t a1, a0\nnew.t a0, a1, a0\nyield.t\nid.t a2\nsleep.t a0, a1\nwake.t a0\nend.t\n"
 	data, out, err := assembleSource(t, n32asm, src, "rom")
 	if err != nil {
 		t.Fatalf("assembling failed: %v\n%s", err, out)
@@ -697,7 +699,7 @@ func TestDisasmThreadSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatalf("disasm failed: %v\n%s", err, dis)
 	}
-	for _, want := range []string{"new.t a1, a0\n", "yield.t\n", "id.t a2\n", "sleep.t a0, a1\n", "wake.t a0\n", "end.t\n"} {
+	for _, want := range []string{"new.t a1, a0\n", "new.t a0, a1, a0\n", "yield.t\n", "id.t a2\n", "sleep.t a0, a1\n", "wake.t a0\n", "end.t\n"} {
 		if !strings.Contains(string(dis), want) {
 			t.Errorf("expected %q in:\n%s", want, dis)
 		}

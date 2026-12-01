@@ -456,7 +456,7 @@ func checkOffset(instr *ast.Instruction, offset int64, limit int64) error {
 func operandNames(mnemonic string, op arch.InstrOpcode) (names []string, ok bool) {
 	switch mnemonic {
 	case "new.t":
-		return []string{"rd", "rs1"}, true
+		return []string{"rd", "rs1", "rs2"}, true
 	case "yield.t", "end.t":
 		return []string{}, true
 	case "id.t":
@@ -496,6 +496,10 @@ func operandNames(mnemonic string, op arch.InstrOpcode) (names []string, ok bool
 func checkOperandCount(instr *ast.Instruction, op arch.InstrOpcode) error {
 	names, ok := operandNames(instr.Opcode, op)
 	if !ok || len(instr.Operands) == len(names) {
+		return nil
+	}
+	// new.t rd, rs1 is new.t rd, rs1, x0: the form before the argument (03 decision 4)
+	if instr.Opcode == "new.t" && len(instr.Operands) == 2 {
 		return nil
 	}
 	var want string
