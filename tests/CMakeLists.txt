@@ -21,8 +21,11 @@ add_executable(vctests
     libvc/test_cartridge.cpp
     libvc/test_video.cpp
     libvc/test_dma.cpp
+    libvc/test_input.cpp
+    libvc/test_inputs_rom.cpp
     libvc/test_cpu/video_io.cpp
     libvc/test_cpu/dma.cpp
+    libvc/test_cpu/input_io.cpp
 
     libvc/test_cpu/basic.cpp
     libvc/test_cpu/opcode-memory.cpp
@@ -45,6 +48,7 @@ add_executable(vctests
     libvc/test_cpu/interrupts.cpp
 
     host/test_frame_pacer.cpp
+    host/test_input_codes.cpp
 )
 
 # link targets
@@ -63,6 +67,10 @@ target_include_directories(vctests
 if(TARGET rombios)
     target_compile_definitions(vctests PRIVATE VC_ROMBIOS_PATH="${VC_ROMBIOS_FILE}")
     add_dependencies(vctests rombios)
+endif()
+if(TARGET inputs_rom)
+    target_compile_definitions(vctests PRIVATE VC_INPUTS_ROM_PATH="${VC_INPUTS_ROM_FILE}")
+    add_dependencies(vctests inputs_rom)
 endif()
 
 # Catch2 tests auto-discovery

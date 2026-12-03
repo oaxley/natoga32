@@ -62,3 +62,18 @@ add_custom_command(
 )
 
 add_custom_target(rombios ALL DEPENDS ${VC_ROMBIOS_FILE})
+
+# input test ROM: shows the input registers (12); run it with vchost --rombios inputs.sys
+set(VC_INPUTS_ROM_FILE ${CMAKE_BINARY_DIR}/core/host/inputs.sys)
+set(VC_INPUTS_ROM_FILE ${VC_INPUTS_ROM_FILE} PARENT_SCOPE)
+set(VC_INPUTS_ROM_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/tests/inputs.s)
+add_custom_command(
+    OUTPUT ${VC_INPUTS_ROM_FILE}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/core/host
+    COMMAND ${VC_N32ASM_EXECUTABLE} ${VC_INPUTS_ROM_SOURCE} -f rom -o ${VC_INPUTS_ROM_FILE} -I ${VC_ROM_INCLUDE_DIR} -B ${VC_ROM_ASSET_DIR}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    DEPENDS vc_n32asm ${VC_N32ASM_EXECUTABLE} ${VC_INPUTS_ROM_SOURCE} ${VC_ROM_HW_INC} ${VC_ROM_FONT}
+    COMMENT "Assembling the input test ROM"
+    VERBATIM
+)
+add_custom_target(inputs_rom ALL DEPENDS ${VC_INPUTS_ROM_FILE})

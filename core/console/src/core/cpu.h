@@ -29,6 +29,7 @@ namespace vc
 
 class Video;
 class Dma;
+class Input;
 // forward declarations
 class Memory;
 class Cartridge;
@@ -69,6 +70,9 @@ public:
     // DMA of I/O slot 1 (nullptr = none, its page faults); its ends are applied by tick() (08)
     void setDma(Dma* dma);
 
+    // input device of I/O slot 6 (nullptr = none, its page faults) (12)
+    void setInput(Input* input);
+
     // debug access
     CPUThread& getThread(int id);
     // CSR of a thread (shared CSRs give the same value for every thread), no trap
@@ -93,6 +97,7 @@ private:
     const Cartridge* cartridge_ = nullptr;
     Video* video_ = nullptr;
     Dma* dma_ = nullptr;
+    Input* input_ = nullptr;
     CPUState cpu_state_;
 
     //----- private methods

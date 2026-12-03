@@ -10,6 +10,7 @@ set(VC_SOURCES
     src/core/cpu_thread.cpp
     src/core/crc32.cpp
     src/core/dma.cpp
+    src/core/input.cpp
     src/core/memory.cpp
     src/core/video.cpp
     src/core/video_compose.cpp

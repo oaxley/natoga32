@@ -317,6 +317,112 @@ void vc_getVideoSize(VC_Console_t* console, uint32_t* width, uint32_t* height)
 }
 
 
+//----- Input functions
+
+namespace
+{
+
+// the input device of an initialized console, or nullptr
+vc::Input* inputOf(VC_Console_t* console)
+{
+    if (!console || !console->ptr || console->ptr->getState() == vc::ConsoleState::Uninitialized) {
+        return nullptr;
+    }
+    return &console->ptr->getInput();
+}
+
+} // namespace
+
+void vc_setPadConnected(VC_Console_t* console, uint32_t n, bool connected, bool can_rumble)
+{
+    if (auto* in = inputOf(console)) {
+        in->setPadConnected(n, connected, can_rumble);
+    }
+}
+
+void vc_setPadState(VC_Console_t* console, uint32_t n, uint32_t buttons, uint32_t stick_l, uint32_t stick_r, uint32_t triggers)
+{
+    if (auto* in = inputOf(console)) {
+        in->setPadState(n, buttons, stick_l, stick_r, triggers);
+    }
+}
+
+uint32_t vc_getPadRumble(VC_Console_t* console, uint32_t n)
+{
+    auto* in = inputOf(console);
+    return (in && n < vc::INPUT_PADS) ? in->padRumble(n) : 0;
+}
+
+void vc_setKeyboardConnected(VC_Console_t* console, bool connected)
+{
+    if (auto* in = inputOf(console)) {
+        in->setKeyboardConnected(connected);
+    }
+}
+
+void vc_setKeyHeld(VC_Console_t* console, uint32_t usage_id, bool held)
+{
+    if (auto* in = inputOf(console)) {
+        in->setKeyHeld(usage_id, held);
+    }
+}
+
+void vc_setKeyMods(VC_Console_t* console, uint32_t mods)
+{
+    if (auto* in = inputOf(console)) {
+        in->setKeyMods(mods);
+    }
+}
+
+void vc_queueKeyChar(VC_Console_t* console, uint32_t entry)
+{
+    if (auto* in = inputOf(console)) {
+        in->queueKeyChar(entry);
+    }
+}
+
+void vc_setMouseConnected(VC_Console_t* console, bool connected)
+{
+    if (auto* in = inputOf(console)) {
+        in->setMouseConnected(connected);
+    }
+}
+
+void vc_setMouse(VC_Console_t* console, int32_t x, int32_t y, bool inside, bool captured, uint32_t buttons)
+{
+    if (auto* in = inputOf(console)) {
+        in->setMouse(x, y, inside, captured, buttons);
+    }
+}
+
+void vc_addMouseMotion(VC_Console_t* console, int32_t dx, int32_t dy, int32_t wheel)
+{
+    if (auto* in = inputOf(console)) {
+        in->addMouseMotion(dx, dy, wheel);
+    }
+}
+
+bool vc_getMouseCapture(VC_Console_t* console)
+{
+    auto* in = inputOf(console);
+    return in && in->mouseCaptureRequested();
+}
+
+void vc_setGunConnected(VC_Console_t* console, uint32_t g, bool connected)
+{
+    if (auto* in = inputOf(console)) {
+        in->setGunConnected(g, connected);
+    }
+}
+
+void vc_setGun(VC_Console_t* console, uint32_t g, int32_t x, int32_t y, uint32_t buttons)
+{
+    if (auto* in = inputOf(console)) {
+        in->setGun(g, x, y, buttons);
+    }
+}
+
+
 //----- Memory access functions
 
 uint8_t vc_memRead8(VC_Console_t* console, uint32_t addr)

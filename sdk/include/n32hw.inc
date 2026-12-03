@@ -300,4 +300,104 @@
 .equ DMA_ERR_DEVICE_RANGE,   9                           ; device side out of the device memory
 .equ DMA_ERR_MODE,           10                          ; channel refused in this mode
 
+; Inputs: registers (offsets in page 0 of IO_SLOT_INPUTS) (12 3.2-3.6)
+.equ INPUT_ID,        0x000                              ; load: INPUT_ID_VALUE
+.equ INPUT_CONNECTED, 0x004                              ; load: bit n pad n, bit 8 keyboard, bit 9 mouse, bit 12 + g gun g
+.equ INPUT_FRAME,     0x008                              ; load: number of latches since reset
+.equ INPUT_PAD_BASE,  0x040                              ; pad n group at INPUT_PAD_BASE + n * INPUT_PAD_SIZE
+.equ INPUT_PAD_SIZE,  0x20                               ; 8 words
+.equ PAD_BUTTONS,     0x00                               ; offset in a pad group: load, PAD_* bits
+.equ PAD_STICK_L,     0x04                               ; load: X bits 0-15, Y bits 16-31, signed, Y positive down
+.equ PAD_STICK_R,     0x08                               ; load: same, right stick
+.equ PAD_TRIGGERS,    0x0C                               ; load: L2 bits 0-7, R2 bits 8-15
+.equ PAD_STATUS,      0x10                               ; load: bit 0 connected, bit 1 can rumble
+.equ PAD_RUMBLE,      0x14                               ; load / store: heavy bits 0-7, light bits 8-15
+.equ INPUT_KEYBOARD,  0x100                              ; keyboard group
+.equ KEY_HELD0,       0x100                              ; load: held key positions 0-31
+.equ KEY_HELD1,       0x104                              ; load: held key positions 32-63
+.equ KEY_HELD2,       0x108                              ; load: held key positions 64-95
+.equ KEY_HELD3,       0x10C                              ; load: held key positions 96-127
+.equ KEY_CHAR,        0x110                              ; load: next text entry, removed by the read; 0 = empty
+.equ KEY_STATUS,      0x114                              ; load: entries waiting bits 0-7, overflow bit 8, connected bit 9; store bit 8 = 1 clears the overflow
+.equ KEY_MODS,        0x118                              ; load: KEY_MOD_* bits held at the latch
+.equ INPUT_MOUSE,     0x140                              ; mouse group
+.equ MOUSE_POS,       0x140                              ; load: X bits 0-15, Y bits 16-31, picture pixels
+.equ MOUSE_DELTA,     0x144                              ; load: dX bits 0-15, dY bits 16-31, signed, since the previous latch
+.equ MOUSE_BUTTONS,   0x148                              ; load: MOUSE_BTN_* bits 0-4, wheel bits 16-31 signed
+.equ MOUSE_STATUS,    0x14C                              ; load: bit 0 connected, bit 1 inside, bit 2 captured
+.equ MOUSE_CTRL,      0x150                              ; load / store: bit 0 capture request
+.equ INPUT_GUN_BASE,  0x160                              ; gun g group at INPUT_GUN_BASE + g * INPUT_GUN_SIZE
+.equ INPUT_GUN_SIZE,  0x10                               ; 4 words
+.equ GUN_POS,         0x00                               ; offset in a gun group: load, X bits 0-15, Y bits 16-31
+.equ GUN_BUTTONS,     0x04                               ; load: GUN_* bits
+.equ GUN_STATUS,      0x08                               ; load: bit 0 connected
+.equ INPUT_REGS_END,  0x180                              ; 0x180-0xFFF reserved
+
+; Inputs: counts and register bits (12 3.2-3.6)
+.equ INPUT_PADS,             4                           ; controllers
+.equ INPUT_GUNS,             2                           ; light guns
+.equ KEY_BUFFER_SIZE,        64                          ; text buffer entries
+.equ KEY_PENDING_MAX,        256                         ; entries queued by the host between two latches
+.equ KEY_POSITIONS,          128                         ; held key bitmap: USB HID usage ids 0-127
+.equ INPUT_CONN_KEYBOARD,    0x100                       ; INPUT_CONNECTED bit 8
+.equ INPUT_CONN_MOUSE,       0x200                       ; INPUT_CONNECTED bit 9
+.equ INPUT_CONN_GUN_SHIFT,   12                          ; INPUT_CONNECTED bit 12 + g
+.equ PAD_UP,                 0x1                         ; bit 0
+.equ PAD_DOWN,               0x2                         ; bit 1
+.equ PAD_LEFT,               0x4                         ; bit 2
+.equ PAD_RIGHT,              0x8                         ; bit 3
+.equ PAD_A,                  0x10                        ; bit 4, bottom
+.equ PAD_B,                  0x20                        ; bit 5, right
+.equ PAD_X,                  0x40                        ; bit 6, left
+.equ PAD_Y,                  0x80                        ; bit 7, top
+.equ PAD_L1,                 0x100                       ; bit 8
+.equ PAD_R1,                 0x200                       ; bit 9
+.equ PAD_L2,                 0x400                       ; bit 10, trigger >= PAD_TRIGGER_PRESSED
+.equ PAD_R2,                 0x800                       ; bit 11, trigger >= PAD_TRIGGER_PRESSED
+.equ PAD_L3,                 0x1000                      ; bit 12
+.equ PAD_R3,                 0x2000                      ; bit 13
+.equ PAD_START,              0x4000                      ; bit 14
+.equ PAD_SELECT,             0x8000                      ; bit 15
+.equ PAD_HOME,               0x10000                     ; bit 16
+.equ PAD_BUTTONS_MASK,       0x1FFFF                     ; bits 0-16
+.equ PAD_TRIGGER_PRESSED,    128                         ; L2 / R2 pressed bit threshold
+.equ PAD_STATUS_CONNECTED,   0x1                         ; bit 0
+.equ PAD_STATUS_RUMBLE,      0x2                         ; bit 1: can rumble
+.equ PAD_RUMBLE_MASK,        0xFFFF                      ; bits 0-15
+.equ KEY_STATUS_COUNT_MASK,  0xFF                        ; bits 0-7: entries waiting
+.equ KEY_STATUS_OVERFLOW,    0x100                       ; bit 8, sticky
+.equ KEY_STATUS_CONNECTED,   0x200                       ; bit 9
+.equ KEY_MOD_SHIFT,          0x1                         ; bit 0
+.equ KEY_MOD_CTRL,           0x2                         ; bit 1
+.equ KEY_MOD_ALT,            0x4                         ; bit 2
+.equ KEY_MOD_GUI,            0x8                         ; bit 3
+.equ KEY_MOD_CAPS,           0x10                        ; bit 4: Caps Lock on
+.equ KEY_MOD_NUM,            0x20                        ; bit 5: Num Lock on
+.equ KEY_MODS_MASK,          0x3F                        ; bits 0-5
+.equ KEY_ENTRY_CODE_MASK,    0xFF                        ; text entry bits 0-7: code
+.equ KEY_ENTRY_SHIFT,        0x100                       ; text entry bit 8
+.equ KEY_ENTRY_CTRL,         0x200                       ; text entry bit 9
+.equ KEY_ENTRY_ALT,          0x400                       ; text entry bit 10
+.equ KEY_ENTRY_GUI,          0x800                       ; text entry bit 11
+.equ KEY_ENTRY_REPEAT,       0x1000                      ; text entry bit 12
+.equ KEY_ENTRY_POS_SHIFT,    16                          ; text entry bits 16-23: key position
+.equ KEY_ENTRY_MASK,         0xFF1FFF                    ; defined bits of a text entry
+.equ MOUSE_BTN_LEFT,         0x1                         ; bit 0
+.equ MOUSE_BTN_RIGHT,        0x2                         ; bit 1
+.equ MOUSE_BTN_MIDDLE,       0x4                         ; bit 2
+.equ MOUSE_BTN_BACK,         0x8                         ; bit 3
+.equ MOUSE_BTN_FORWARD,      0x10                        ; bit 4
+.equ MOUSE_BTN_MASK,         0x1F                        ; bits 0-4
+.equ MOUSE_WHEEL_SHIFT,      16                          ; MOUSE_BUTTONS bits 16-31
+.equ MOUSE_STATUS_CONNECTED, 0x1                         ; bit 0
+.equ MOUSE_STATUS_INSIDE,    0x2                         ; bit 1: pointer inside the picture
+.equ MOUSE_STATUS_CAPTURED,  0x4                         ; bit 2
+.equ MOUSE_CTRL_CAPTURE,     0x1                         ; bit 0: capture request
+.equ GUN_TRIGGER,            0x1                         ; bit 0
+.equ GUN_A,                  0x2                         ; bit 1
+.equ GUN_B,                  0x4                         ; bit 2
+.equ GUN_BTN_MASK,           0x7                         ; bits 0-2
+.equ GUN_OFFSCREEN,          0x100                       ; bit 8: aimed outside the picture
+.equ GUN_STATUS_CONNECTED,   0x1                         ; bit 0
+
 .endif

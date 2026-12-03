@@ -48,6 +48,7 @@ Everything else (inputs, audio, MPU, memory card) is not built and is not docume
 | [libvc C API](console/libvc-api.md) | The functions a host calls |
 | [Video chip](console/video.md) | Registers, frame sequence, layers, sprites, text, raster table and the video RAM formats |
 | [DMA](console/dma.md) | Channels, registers, checks and error codes, timing, end event, waiting for a copy |
+| [Inputs](console/inputs.md) | Controllers, keyboard and text codes, mouse, light guns, the latch at vblank |
 
 ### CPU
 

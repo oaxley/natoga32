@@ -18,6 +18,9 @@ add_executable(vchost
     src/console_runner.h
     src/console_runner.cpp
     src/frame_pacer.h
+    src/input_codes.h
+    src/input_router.h
+    src/input_router.cpp
 )
 
 # include directories
