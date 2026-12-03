@@ -41,6 +41,9 @@ constexpr u32 IO_DMA                 = IO_BASE + IO_SLOT_DMA * IO_SLOT_SIZE;
 // page 0 of the cartridge slot
 constexpr u32 IO_CARTRIDGE           = IO_BASE + IO_SLOT_CARTRIDGE * IO_SLOT_SIZE;
 
+// page 0 of the inputs slot
+constexpr u32 IO_INPUTS              = IO_BASE + IO_SLOT_INPUTS * IO_SLOT_SIZE;
+
 // console default address on reset
 constexpr u32 RESET_DEFAULT_ADDR     = MMAP_ROM_BOOT_LOADER + 0x100;
 
@@ -65,6 +68,10 @@ static_assert(VIDEO_WIDTH * VIDEO_HEIGHT * 2 <= VRAM_FB_A_SIZE, "framebuffer A m
 static_assert(IO_SIZE == IO_SLOTS * IO_SLOT_SIZE, "the I/O region holds 16 slots");
 static_assert(IO_SLOT_SIZE == 2 * IO_PAGE_SIZE, "a slot holds two pages");
 static_assert(CART_ID_VALUE == ((IO_SLOT_CARTRIDGE + 1) << 16 | 0x0100), "device code = slot + 1, version 1.0");
+static_assert(INPUT_ID_VALUE == ((IO_SLOT_INPUTS + 1) << 16 | 0x0100), "device code = slot + 1, version 1.0");
+static_assert(INPUT_PAD_BASE + INPUT_PADS * INPUT_PAD_SIZE <= INPUT_KEYBOARD, "the pad groups end before the keyboard (0xC0-0xFF reserved)");
+static_assert(INPUT_GUN_BASE + INPUT_GUNS * INPUT_GUN_SIZE == INPUT_REGS_END, "the gun groups end the registers");
+static_assert(KEY_PENDING_MAX >= KEY_BUFFER_SIZE && KEY_BUFFER_SIZE <= KEY_STATUS_COUNT_MASK, "the count fits KEY_STATUS");
 static_assert(CYCLES_PER_FRAME * FRAMES_PER_SECOND == CPU_FREQUENCY_HZ, "the frame must have a whole number of cycles");
 static_assert(CYCLES_PER_TIME_TICK * TIMER_FREQUENCY_HZ == CPU_FREQUENCY_HZ, "a time tick must have a whole number of cycles");
 static_assert(CYCLES_PER_FRAME % CYCLES_PER_TIME_TICK == 0, "a frame must have a whole number of time ticks");
