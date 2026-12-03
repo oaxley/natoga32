@@ -46,7 +46,7 @@ They read the file by absolute offset with [`vc_cartridgeRead8`](../libvc-api.md
 
 ## Not built
 
-The boot ROM does not read the cartridge yet, and the console has no DMA.
+The boot ROM does not read the cartridge yet. A program copies an asset into memory with [DMA](../dma.md) channel 0.
 Today a program reads the cartridge itself with the CPU.
 
 ## Pages
