@@ -539,6 +539,90 @@ TEST_CASE("Console frame loop with the input device (12 3.1, 3.7)", "[console][i
     }
 }
 
+// 0x128-byte ROM: at each vblank, a4 = 2 * a4 + PAD0_BUTTONS + KEY_CHAR (order-sensitive digest)
+std::vector<u8> makeInputDigestRom()
+{
+    std::vector<u8> rom(0x128, 0);
+    const u32 code[] = {
+        0x80000537,     // lui   a0, 0x80000
+        0x00150513,     // addi  a0, a0, 1          a0 = HW_VBLANK
+        0x0800C437,     // lui   s0, 0x0800C        s0 = IO_INPUTS
+        0x0005400B,     // loop: sleep.t a0, zero
+        0x04042283,     // lw    t0, 0x40(s0)       PAD0_BUTTONS
+        0x11042303,     // lw    t1, 0x110(s0)      KEY_CHAR
+        0x00E70733,     // add   a4, a4, a4
+        0x00570733,     // add   a4, a4, t0
+        0x00670733,     // add   a4, a4, t1
+        0xFE9FF06F,     // jal   zero, loop
+    };
+    static_assert(KEY_CHAR == 0x110);
+    for (size_t i = 0; i < std::size(code); ++i) {
+        for (size_t b = 0; b < 4; ++b) {
+            rom[0x100 + i * 4 + b] = static_cast<u8>(code[i] >> (8 * b));
+        }
+    }
+    return rom;
+}
+
+TEST_CASE("libvc input calls and replay (12 3.9, 3.1 replay rule)", "[console][input]") {
+    auto rom = makeInputDigestRom();
+
+    // the host's calls before each frame, as a replay recorder keeps them
+    auto play = [](VC_Console_t* vc, u32 frame) {
+        if (frame == 0) {
+            vc_setPadConnected(vc, 0, true, true);
+            vc_setKeyboardConnected(vc, true);
+        }
+        vc_setPadState(vc, 0, (frame * 7) & PAD_BUTTONS_MASK & ~(PAD_L2 | PAD_R2), 0, 0, 0);
+        if (frame % 3 == 1) {
+            vc_queueKeyChar(vc, 'a' + frame);
+        }
+    };
+    auto runOne = [&](u32& digest, u64& cycles) {
+        VC_Console_t* vc = vc_create();
+        REQUIRE(vc_initialize(vc));
+        REQUIRE(vc_loadRomData(vc, rom.data(), rom.size()));
+        vc_reset(vc);
+        vc_resume(vc);
+        for (u32 f = 0; f < 20; ++f) {
+            play(vc, f);
+            vc_runFrame(vc);
+        }
+        digest = vc_getThreadRegister(vc, 0, 14);
+        cycles = vc_getTotalCycles(vc);
+        vc_destroy(vc);
+    };
+
+    u32 d1 = 0, d2 = 0;
+    u64 c1 = 0, c2 = 0;
+    runOne(d1, c1);
+    runOne(d2, c2);
+    REQUIRE(d1 != 0);
+    REQUIRE(d1 == d2);
+    REQUIRE(c1 == c2);
+    REQUIRE(c1 == 20ull * CYCLES_PER_FRAME);
+
+    SECTION("outputs and a missing console") {
+        VC_Console_t* vc = vc_create();
+        REQUIRE(vc_getPadRumble(vc, 0) == 0);                   // not initialized
+        REQUIRE_FALSE(vc_getMouseCapture(vc));
+        vc_setPadConnected(vc, 0, true, true);                  // ignored, no crash
+        REQUIRE(vc_initialize(vc));
+        vc_reset(vc);
+        vc_setMouseConnected(vc, true);
+        vc_setMouse(vc, 5, 6, true, false, MOUSE_BTN_RIGHT);
+        vc_addMouseMotion(vc, 1, 2, 3);
+        vc_setGunConnected(vc, 1, true);
+        vc_setGun(vc, 1, 7, 8, GUN_A);
+        vc_setKeyHeld(vc, 4, true);
+        vc_setKeyMods(vc, KEY_MOD_ALT);
+        REQUIRE(vc_getPadRumble(vc, 4) == 0);                   // out of range
+        vc_setPadConnected(nullptr, 0, true, true);
+        REQUIRE_FALSE(vc_getMouseCapture(nullptr));
+        vc_destroy(vc);
+    }
+}
+
 TEST_CASE("Console stops in error when the CPU traps without a handler", "[console]") {
     // the ROM executes an illegal instruction without setting mtvec
     std::vector<u8> rom(0x104, 0);

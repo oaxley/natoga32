@@ -290,6 +290,60 @@ const uint16_t* vc_getFramebuffer(VC_Console_t* console);
 void vc_getVideoSize(VC_Console_t* console, uint32_t* width, uint32_t* height);
 
 
+//----- Input functions (12 3.9; final names in 15)
+//
+// These calls write a pending state, at any time; the console copies it into
+// its registers once per frame that runs, at vblank (12 3.1). Register formats:
+// docs/console/inputs.md. Out-of-range indexes are ignored.
+
+/** Controller n (0-3) plugged in or not; can_rumble = it has motors */
+void vc_setPadConnected(VC_Console_t* console, uint32_t n, bool connected, bool can_rumble);
+
+/**
+ * Whole state of controller n: buttons (PAD_* bits; L2 / R2 pressed bits are
+ * computed from the triggers), sticks (X bits 0-15, Y bits 16-31, signed,
+ * Y positive down), triggers (L2 bits 0-7, R2 bits 8-15)
+ */
+void vc_setPadState(VC_Console_t* console, uint32_t n, uint32_t buttons,
+                    uint32_t stick_l, uint32_t stick_r, uint32_t triggers);
+
+/** PADn_RUMBLE as written by the program: heavy motor bits 0-7, light bits 8-15 */
+uint32_t vc_getPadRumble(VC_Console_t* console, uint32_t n);
+
+/** Keyboard plugged in or not */
+void vc_setKeyboardConnected(VC_Console_t* console, bool connected);
+
+/** Key position usage_id (USB HID usage id 0-127) held or released */
+void vc_setKeyHeld(VC_Console_t* console, uint32_t usage_id, bool held);
+
+/** Modifiers held: KEY_MOD_* bits */
+void vc_setKeyMods(VC_Console_t* console, uint32_t mods);
+
+/** Append one text entry (code bits 0-7, modifier bits 8-12, key position bits 16-23) */
+void vc_queueKeyChar(VC_Console_t* console, uint32_t entry);
+
+/** Mouse plugged in or not */
+void vc_setMouseConnected(VC_Console_t* console, bool connected);
+
+/**
+ * Mouse position in pixels of the picture (vc_getVideoSize), pointer inside
+ * the picture, capture granted by the host, buttons (MOUSE_BTN_* bits 0-4)
+ */
+void vc_setMouse(VC_Console_t* console, int32_t x, int32_t y, bool inside, bool captured, uint32_t buttons);
+
+/** Movement and wheel steps since the last call; summed until the latch */
+void vc_addMouseMotion(VC_Console_t* console, int32_t dx, int32_t dy, int32_t wheel);
+
+/** MOUSE_CTRL bit 0: the program asks the host to capture the mouse */
+bool vc_getMouseCapture(VC_Console_t* console);
+
+/** Light gun g (0-1) plugged in or not */
+void vc_setGunConnected(VC_Console_t* console, uint32_t g, bool connected);
+
+/** Gun g position in picture pixels, buttons (GUN_TRIGGER, GUN_A, GUN_B, GUN_OFFSCREEN) */
+void vc_setGun(VC_Console_t* console, uint32_t g, int32_t x, int32_t y, uint32_t buttons);
+
+
 //----- Memory access functions (for debugging)
 
 /**
