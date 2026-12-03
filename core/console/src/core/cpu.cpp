@@ -31,6 +31,7 @@
 #include "cpu.h"
 #include "video.h"
 #include "dma.h"
+#include "input.h"
 #include "cpu_thread.h"
 #include "csr.h"
 #include "zones.h"
@@ -181,6 +182,11 @@ void CPU::setVideo(Video* video)
 void CPU::setDma(Dma* dma)
 {
     dma_ = dma;
+}
+
+void CPU::setInput(Input* input)
+{
+    input_ = input;
 }
 
 // apply the DMA transfers whose end cycle is reached and wake their waiters (08 3.6)
@@ -521,7 +527,7 @@ bool CPU::busRead(u32 addr, u32 size, u32& value)
             return cartridge().readWindow(cart, addr - MMAP_CART_WINDOW, size, value);
 
         case zones::Device::Io:
-            // only the video and cartridge slots are built; every other slot and page faults (05 3.6)
+            // only the video, DMA, cartridge and input slots are built; every other slot and page faults (05 3.6)
             if (addr >= IO_CARTRIDGE && addr < IO_CARTRIDGE + IO_PAGE_SIZE) {
                 return cartridge().readRegister(cart, addr - IO_CARTRIDGE, size, value);
             }
@@ -530,6 +536,9 @@ bool CPU::busRead(u32 addr, u32 size, u32& value)
             }
             if (dma_ != nullptr && addr >= IO_DMA && addr < IO_DMA + IO_PAGE_SIZE) {
                 return dma_->readRegister(addr - IO_DMA, size, value);
+            }
+            if (input_ != nullptr && addr >= IO_INPUTS && addr < IO_INPUTS + IO_PAGE_SIZE) {
+                return input_->readRegister(addr - IO_INPUTS, size, value);
             }
             return false;
     }
@@ -572,6 +581,9 @@ bool CPU::busWrite(u32 addr, u32 size, u32 value)
                     wakeThreadOnEvent(event);
                 }
                 return true;
+            }
+            if (input_ != nullptr && addr >= IO_INPUTS && addr < IO_INPUTS + IO_PAGE_SIZE) {
+                return input_->writeRegister(addr - IO_INPUTS, size, value);
             }
             return false;
 

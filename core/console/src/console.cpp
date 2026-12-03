@@ -62,6 +62,7 @@ bool Console::initialize()
         cpu_->setCartridge(&cartridge_);
         cpu_->setVideo(&video_);
         cpu_->setDma(&dma_);
+        cpu_->setInput(&input_);
 
         // Set state to ready
         state_ = ConsoleState::Ready;
@@ -96,10 +97,12 @@ void Console::reset()
     }
     cartridge_.check();
 
-    // Reset CPU, video chip and DMA (a transfer in progress is dropped, 08 3.9)
+    // Reset CPU, video chip, DMA (a transfer in progress is dropped, 08 3.9) and the input
+    // registers (the devices plugged in show again at the first latch, 12 3.7)
     cpu_->reset();
     video_.reset();
     dma_.reset();
+    input_.reset();
 
     // Clear error state
     clearError();
@@ -291,12 +294,14 @@ void Console::runFrame()
     }
 
     // a frame is CYCLES_PER_FRAME cycles of the 18 MHz clock, then the composition
-    // (no CPU cycle, 09 decision 56), then the vblank event
+    // (no CPU cycle, 09 decision 56), the input latch (12 3.1), then the vblank event:
+    // a thread woken by HW_VBLANK sees the new picture and the new inputs
     run(CYCLES_PER_FRAME);
     if (state_ != ConsoleState::Running) {
         return;
     }
     video_.vblank(*memory_);
+    input_.latch(video_.width(), video_.height());
     triggerEvent(HW_VBLANK);
 }
 

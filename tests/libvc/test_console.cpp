@@ -461,6 +461,84 @@ TEST_CASE("A DMA copy that ends in the frame is composed at its vblank (09 5, 08
     }
 }
 
+// 0x11C-byte ROM: sleeps on vblank, then reads INPUT_FRAME into a2 and PAD0_BUTTONS into a3
+std::vector<u8> makeInputReaderRom()
+{
+    std::vector<u8> rom(0x11C, 0);
+    const u32 code[] = {
+        0x80000537,     // lui   a0, 0x80000
+        0x00150513,     // addi  a0, a0, 1          a0 = HW_VBLANK
+        0x0800C437,     // lui   s0, 0x0800C        s0 = IO_INPUTS
+        0x0005400B,     // sleep.t a0, zero
+        0x00842603,     // lw    a2, 8(s0)          INPUT_FRAME
+        0x04042683,     // lw    a3, 0x40(s0)       PAD0_BUTTONS
+        0xFF5FF06F,     // jal   zero, -12
+    };
+    static_assert(IO_INPUTS == 0x0800'C000 && INPUT_FRAME == 8 && INPUT_PAD_BASE + PAD_BUTTONS == 0x40);
+    for (size_t i = 0; i < std::size(code); ++i) {
+        for (size_t b = 0; b < 4; ++b) {
+            rom[0x100 + i * 4 + b] = static_cast<u8>(code[i] >> (8 * b));
+        }
+    }
+    return rom;
+}
+
+TEST_CASE("Console frame loop with the input device (12 3.1, 3.7)", "[console][input]") {
+    Console c;
+    auto rom = makeInputReaderRom();
+    startConsole(c, rom);
+    Input& in = c.getInput();
+    auto reg = [&c](u32 r) { return c.getCPU().getThread(0).getRegisters()[r]; };
+
+    SECTION("each frame that runs latches once, before the woken thread reads") {
+        in.setPadConnected(0, true, false);
+        in.setPadState(0, PAD_A, 0, 0, 0);
+        c.runFrame();
+        REQUIRE(in.frame() == 1);
+        in.setPadState(0, PAD_B, 0, 0, 0);          // between two latches: not seen in frame 2
+        c.runFrame();
+        REQUIRE(reg(12) == 1);
+        REQUIRE(reg(13) == PAD_A);
+        c.runFrame();
+        REQUIRE(reg(12) == 2);
+        REQUIRE(reg(13) == PAD_B);                  // A was seen at latch 1: released since, not kept
+    }
+
+    SECTION("a paused console latches nothing; the pending state goes on collecting (12 decision 17)") {
+        in.setMouseConnected(true);
+        c.runFrame();
+        c.pause();
+        in.addMouseMotion(5, 0, 0);
+        in.setKeyboardConnected(true);
+        in.queueKeyChar('k');
+        c.runFrame();
+        c.runFrame();
+        REQUIRE(in.frame() == 1);
+        REQUIRE(in.keyCount() == 0);
+        c.resume();
+        c.runFrame();
+        REQUIRE(in.frame() == 2);
+        REQUIRE(in.keyCount() == 1);
+        u32 delta = 0;
+        REQUIRE(in.readRegister(MOUSE_DELTA, 4, delta));
+        REQUIRE(delta == 5);
+    }
+
+    SECTION("reset clears the registers; the devices come back at the first latch") {
+        in.setPadConnected(2, true, true);
+        c.runFrame();
+        c.reset();
+        u32 connected = 0xFF;
+        REQUIRE(in.readRegister(INPUT_CONNECTED, 4, connected));
+        REQUIRE(connected == 0);
+        REQUIRE(in.frame() == 0);
+        c.resume();
+        c.runFrame();
+        REQUIRE(in.readRegister(INPUT_CONNECTED, 4, connected));
+        REQUIRE(connected == 0x4);
+    }
+}
+
 TEST_CASE("Console stops in error when the CPU traps without a handler", "[console]") {
     // the ROM executes an illegal instruction without setting mtvec
     std::vector<u8> rom(0x104, 0);

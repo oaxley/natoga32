@@ -24,6 +24,7 @@ add_executable(vctests
     libvc/test_input.cpp
     libvc/test_cpu/video_io.cpp
     libvc/test_cpu/dma.cpp
+    libvc/test_cpu/input_io.cpp
 
     libvc/test_cpu/basic.cpp
     libvc/test_cpu/opcode-memory.cpp

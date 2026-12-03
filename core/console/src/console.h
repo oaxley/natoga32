@@ -24,6 +24,7 @@
 #include "core/cartridge.h"
 #include "core/video.h"
 #include "core/dma.h"
+#include "core/input.h"
 
 namespace vc
 {
@@ -106,7 +107,7 @@ public:
     // Execute N CPU cycles
     void run(u32 cycles);
 
-    // Run one frame (CYCLES_PER_FRAME cycles), then the video vblank and the vblank event (09 3.5)
+    // Run one frame (CYCLES_PER_FRAME cycles), then the video vblank, the input latch and the vblank event (09 3.5, 12 3.1)
     void runFrame();
 
     // Pause execution
@@ -162,6 +163,10 @@ public:
     Dma& getDma() { return dma_; }
     const Dma& getDma() const { return dma_; }
 
+    // input device (12)
+    Input& getInput() { return input_; }
+    const Input& getInput() const { return input_; }
+
     //----- Error handling
 
     // Get last error message
@@ -177,6 +182,7 @@ private:
     Cartridge cartridge_;                   // outlives cpu_, which reads its window
     Video video_;                           // outlives cpu_, which reaches its registers
     Dma dma_;                               // outlives cpu_, which reaches its registers and applies its ends
+    Input input_;                           // outlives cpu_, which reaches its registers
     std::unique_ptr<CPU> cpu_;
 
     // insertion or removal requested since the last reset(), applied to cartridge_ by reset()
