@@ -71,7 +71,7 @@ A `sw` of a value with bit 0 set to `DMA_CTL` starts the channel. In the same st
 
 1. records the mode used for the rights: the thread's mode, or MPP when the thread is in M with `MPRV` = 1;
 2. takes a copy of its registers;
-3. runs the checks below. On the first failure, nothing is copied: the status holds the error code, busy stays 0 and `HW_DMAn` is raised at once. The store itself does not trap;
+3. runs the checks below. On the first failure, nothing is copied: the status holds the error code and `HW_DMAn` is raised at once. The store itself does not trap. Busy stays 0, except for code 1: the copy already running goes on, so the status reads busy 1 with code 1 until it ends;
 4. on success: busy = 1, error code = 0, the whole source is read now, and the end cycle is set.
 
 ## Checks and error codes
@@ -129,6 +129,8 @@ At the end cycle, before the instruction of that cycle:
 ## Waiting for a copy
 
 Threads are cooperative: no other thread runs between a `lw` of the status and the start, so no lock is needed.
+A wake-up on `HW_DMAn` does not always mean that your copy ended: a start refused on the same channel raises the event too.
+So wait in a loop on the busy bit, as below, and read the error code once busy is 0.
 
 ```asm
 .include "n32hw.inc"
@@ -157,11 +159,16 @@ start:
     sw    a4, DMA0_LEN(s0)
     li    t0, DMA_CTL_START
     sw    t0, DMA0_CTL(s0)
-    # wait for the end, then read the error code
+    # wait for the end: a wake-up does not mean this copy ended, so test busy again
+wait_end:
+    lw    t0, DMA0_STATUS(s0)
+    andi  t1, t0, DMA_STATUS_BUSY
+    beqz  t1, done
     li    a0, HW_DMA0
     sleep.t a0, zero
-    lw    t0, DMA0_STATUS(s0)
-    srli  t0, t0, DMA_STATUS_ERROR_SHIFT
+    j     wait_end
+done:
+    srli  t0, t0, DMA_STATUS_ERROR_SHIFT    # error code of the start, 0 = copied
 ```
 
 A hardware event is not kept: raised while no thread waits for it, it is lost.
