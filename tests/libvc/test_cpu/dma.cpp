@@ -18,6 +18,7 @@
 #include "core/csr.h"
 #include "core/dma.h"
 #include "core/cartridge.h"
+#include "cartridge_builder.h"
 #include "vc/exceptions.h"
 #include "vc/events.h"
 
@@ -35,11 +36,15 @@ constexpr u32 SW_X2_X1      = 0x0020A023;       // sw x2, 0(x1)
 constexpr u32 SB_X2_X1      = 0x00208023;       // sb x2, 0(x1)
 constexpr u32 MRET          = 0x3020'0073;
 constexpr u32 NEW_T_X2_X3   = 0x0001810B;       // new.t x2, x3
+constexpr u32 NEW_T_X2_X4   = 0x0002010B;       // new.t x2, x4
+constexpr u32 NEW_T_X2_X5   = 0x0002810B;       // new.t x2, x5
 constexpr u32 YIELD_T       = 0x0000100B;       // yield.t
 constexpr u32 SLEEP_T_A0_A1 = 0x00B5400B;       // sleep.t a0, a1
 constexpr u32 NOP           = 0x00000013;       // addi x0, x0, 0
 
 constexpr u32 ENTRY_1 = MMAP_CODE + 0x100;
+constexpr u32 ENTRY_2 = MMAP_CODE + 0x200;
+constexpr u32 ENTRY_3 = MMAP_CODE + 0x300;
 
 constexpr u32 SRC = MMAP_HEAP;
 constexpr u32 DST = MMAP_HEAP + 0x1'0000;
@@ -53,10 +58,15 @@ struct DmaCpuTest : InstructionTest
 {
     Dma dma;
     Cartridge no_cart;
+    Cartridge cart;                                     // asset id 1: 0x1000 bytes
 
     DmaCpuTest()
     {
         cpu.setDma(&dma);
+        test::CartBuilder builder;
+        builder.chunks.push_back({ "TILS", std::vector<u8>(0x1000, 0x3C), 0 });
+        cart.insert(builder.build());
+        cart.check();
         writeCsr(CSR_MTVEC, TRAP_HANDLER);
     }
 
@@ -341,4 +351,102 @@ TEST_CASE("sleep.t on a finished DMA transfer acts as yield.t (08 3.10, 03 3.6)"
         test.execute();
         REQUIRE(test.getCtx(0).getState() == ThreadState::Sleeping);
     }
+}
+
+TEST_CASE("Lost wake-up: sleep.t after a copy ended does not sleep (08 3.10, 5)", "[dma][cpu][threads]") {
+    DmaCpuTest test;
+
+    // thread 0: start a 4-byte copy (ends 5 cycles after the start), run past its end, then sleep.t HW_DMA3
+    test.fill(DST, 4);
+    test.setReg(3, ENTRY_1);
+    test.setReg(1, reg(3, DMA_CTL));
+    test.setReg(2, DMA_CTL_START);
+    test.setReg(10, HW_DMA3);
+    test.setReg(11, 0);
+    test.loadInstruction(NEW_T_X2_X3);
+    test.loadInstruction(SW_X2_X1);
+    for (int i = 0; i < 8; ++i) {
+        test.loadInstruction(NOP);
+    }
+    test.loadInstruction(SLEEP_T_A0_A1);
+    test.loadInstruction(NOP);
+    test.loadInstruction(NOP, 0x100, 1);
+    test.loadInstruction(YIELD_T, 0x100, 1);
+
+    test.execute(2);
+    REQUIRE(test.dma.isBusy(3));
+    test.execute(8);
+    REQUIRE_FALSE(test.dma.isBusy(3));                      // ended while nobody slept on HW_DMA3
+    REQUIRE(test.mem.read32(DST) == 0x4342'4140);
+
+    const u32 sleep_pc = test.getPC();
+    test.execute();                                         // sleep.t: acts as yield.t
+    REQUIRE(test.getCtx(0).getState() == ThreadState::Ready);
+    REQUIRE(test.cpu.getCurrentThreadID() == 1);
+    test.execute(2);                                        // thread 1: NOP, yield.t
+    REQUIRE(test.cpu.getCurrentThreadID() == 0);
+    REQUIRE(test.getPC(0) == sleep_pc + 4);
+}
+
+TEST_CASE("sleep.t on a finished copy checks the canary before it yields (08 3.10)", "[dma][cpu][threads][canary]") {
+    DmaCpuTest test;
+
+    test.setReg(3, ENTRY_1);
+    test.loadInstruction(NEW_T_X2_X3);
+    test.loadInstruction(SLEEP_T_A0_A1);
+    test.loadInstruction(NOP, 0x100, 1);
+    test.execute();
+    test.setReg(10, HW_DMA3);
+    test.setReg(11, 0);
+    test.mem.write32(STACK_BOTTOM(0), 0);                   // break the canary of thread 0
+    test.execute();
+
+    REQUIRE(test.readCsr(CSR_MCAUSE) == CPU_THREAD_STACK_OVERFLOW_ERROR);
+    REQUIRE(test.cpu.getCurrentThreadID() == 0);
+    REQUIRE(test.getPC(0) == TRAP_HANDLER);
+    REQUIRE(test.getCtx(1).getState() == ThreadState::Dead);
+}
+
+TEST_CASE("Two channels ending on the same cycle wake only their own waiters (08 3.6)", "[dma][cpu][threads]") {
+    DmaCpuTest test;
+    test.cpu.setCartridge(&test.cart);
+
+    // thread 0 starts threads 1, 2, 3 and runs NOPs; they wait on HW_DMA3, HW_DMA0 and HW_DMA1
+    test.setReg(3, ENTRY_1);
+    test.setReg(4, ENTRY_2);
+    test.setReg(5, ENTRY_3);
+    test.loadInstruction(NEW_T_X2_X3);
+    test.loadInstruction(NEW_T_X2_X4);
+    test.loadInstruction(NEW_T_X2_X5);
+    for (int i = 0; i < 32; ++i) {
+        test.loadInstruction(NOP);
+    }
+    test.execute(3);
+    test.getCtx(1).sleep(test.cpu.getTotalCycles(), HW_DMA3, 0);
+    test.getCtx(2).sleep(test.cpu.getTotalCycles(), HW_DMA0, 0);
+    test.getCtx(3).sleep(test.cpu.getTotalCycles(), HW_DMA1, 0);
+
+    // channel 3: 16 bytes heap -> DST; channel 0: 16 bytes of asset 1 -> DST + 0x100; same start, same end
+    test.fill(DST, 16);
+    const DmaStart start{ Mode::M, Mode::M, 0, test.cpu.getTotalCycles(), test.mem, test.cart };
+    u32 event = 0;
+    REQUIRE(test.dma.writeRegister(DMA_CH_BASE + DMA_SRC, 4, 1, start, event));
+    REQUIRE(test.dma.writeRegister(DMA_CH_BASE + DMA_DST, 4, DST + 0x100, start, event));
+    REQUIRE(test.dma.writeRegister(DMA_CH_BASE + DMA_LEN, 4, 16, start, event));
+    REQUIRE(test.dma.writeRegister(DMA_CH_BASE + DMA_CTL, 4, DMA_CTL_START, start, event));
+    REQUIRE(test.dma.writeRegister(DMA_CH_BASE + 3 * DMA_CH_SIZE + DMA_CTL, 4, DMA_CTL_START, start, event));
+    const u64 end = test.dma.endCycle(3);
+    REQUIRE(test.dma.endCycle(0) == end);
+
+    while (test.cpu.getTotalCycles() < end) {
+        REQUIRE(test.getCtx(1).getState() == ThreadState::Sleeping);
+        REQUIRE(test.getCtx(2).getState() == ThreadState::Sleeping);
+        test.execute();
+    }
+    test.execute();                                         // the tick of the end cycle
+    REQUIRE(test.getCtx(1).getState() == ThreadState::Ready);
+    REQUIRE(test.getCtx(2).getState() == ThreadState::Ready);
+    REQUIRE(test.getCtx(3).getState() == ThreadState::Sleeping);   // another channel's end does not wake it
+    REQUIRE(test.mem.read8(DST + 0x100) == 0x3C);
+    REQUIRE(test.mem.read8(DST + 15) == 0x4F);
 }

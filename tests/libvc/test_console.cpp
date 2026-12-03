@@ -374,19 +374,53 @@ TEST_CASE("Console idle fast-forward stops at every DMA end (08 3.5)", "[console
     }
 }
 
+TEST_CASE("A program takes the same cycles with or without DMA copies running (08 5)", "[console][dma]") {
+    // the DMA loop ROM with sleep.t replaced by a nop: the loop starts channel 3 again and again while
+    // copies run in the background. The same ROM with the stores aimed at a heap page copies nothing.
+    auto with_dma = makeDmaLoopRom();
+    auto without = makeDmaLoopRom();
+    auto put = [](std::vector<u8>& rom, u32 off, u32 word) {
+        for (u32 i = 0; i < 4; ++i) {
+            rom[off + i] = static_cast<u8>(word >> (8 * i));
+        }
+    };
+    put(with_dma, 0x12C, 0x00000013);                       // sleep.t -> nop
+    put(without, 0x12C, 0x00000013);
+    put(without, 0x100, 0x00900437);                        // lui s0, 0x08002 (IO_DMA) -> lui s0, 0x00900 (heap)
+
+    Console a;
+    Console b;
+    startConsole(a, with_dma);
+    startConsole(b, without);
+    a.run(5000);
+    b.run(5000);
+    REQUIRE(a.getDma().nextEndCycle() != DMA_NO_END);       // copies did run alongside
+    REQUIRE(b.getDma().nextEndCycle() == DMA_NO_END);
+    REQUIRE(a.getCPU().getTotalCycles() == b.getCPU().getTotalCycles());
+    REQUIRE(a.getCPU().getThread(0).getPC() == b.getCPU().getThread(0).getPC());
+    REQUIRE(a.getCPU().getThread(0).getRegisters()[9] == b.getCPU().getThread(0).getRegisters()[9]);   // s1: loops
+    REQUIRE(a.getCPU().getThread(0).getRegisters()[9] > 1000);
+}
+
 TEST_CASE("Console reset drops a DMA transfer in progress (08 3.9)", "[console][dma]") {
     auto rom = makeDmaLoopRom();
     Console c;
     startConsole(c, rom);
+    for (u32 i = 0; i < 0x1000; ++i) {
+        c.getMemory().write8(MMAP_HEAP + i, 0xA5);          // the bytes the first copy reads at its start
+    }
     c.run(12);                                              // the first start is done, the copy is running
     REQUIRE(c.getDma().isBusy(3));
+    const u64 old_end = c.getDma().endCycle(3);
 
-    c.reset();
+    c.reset();                                              // clears the memory: the new copies move zeros
     REQUIRE_FALSE(c.getDma().isBusy(3));
     REQUIRE(c.getDma().nextEndCycle() == DMA_NO_END);
     c.resume();
-    c.run(5);                                               // not up to the end of a new copy
-    REQUIRE(c.getMemory().read8(0x0081'0000) == 0);
+    c.run(static_cast<u32>(old_end) + 2000);                // past the old end and a new end
+    for (u32 i = 0; i < 0x1000; i += 0x100) {
+        REQUIRE(c.getMemory().read8(0x0081'0000 + i) == 0); // the dropped copy never landed
+    }
 }
 
 TEST_CASE("Console stops in error when the CPU traps without a handler", "[console]") {
