@@ -13,6 +13,7 @@
  */
 
 // standard library headers
+#include <cassert>
 #include <cstring>
 #include <array>
 #include <span>
@@ -109,11 +110,13 @@ u64 CPU::skipIdle(u64 max_cycles)
     // an idle tick always consumes one cycle before checking the sleepers
     u64 cycles = max_cycles;
 
-    // never jump over a DMA end (08 3.5): stop on its cycle, the next tick applies it
+    // never jump over a DMA end (08 3.5): stop on its cycle, the next tick applies it.
+    // applyDmaEnds() above already applied every end <= total_cycles_, so end > total_cycles_ here
     if (dma_ != nullptr) {
         const u64 end = dma_->nextEndCycle();
         if (end != DMA_NO_END) {
-            cycles = std::min(cycles, (end > total_cycles_) ? end - total_cycles_ : 1);
+            assert(end > total_cycles_);
+            cycles = std::min(cycles, end - total_cycles_);
         }
     }
     for (const auto& t : threads_) {

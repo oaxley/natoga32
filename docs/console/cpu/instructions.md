@@ -74,7 +74,7 @@ The CPU checks the [stack canary](threads.md#stack-canary) first.
 - With both at 0, `sleep.t` does nothing and the thread keeps running.
 - With a one-time hardware event that already happened (`HW_DMAn` while channel `n` is not busy), the thread does not sleep: `sleep.t` acts as `yield.t`, with or without a duration. A hardware event is not kept, so this is how a thread that checks too late does not sleep forever. `HW_VBLANK` always sleeps until the next one. See [DMA: waiting for a copy](../dma.md#waiting-for-a-copy).
 
-When the thread really sleeps, the CPU checks the [stack canary](threads.md#stack-canary) first.
+When the thread sleeps, or yields because its event already happened, the CPU checks the [stack canary](threads.md#stack-canary) first.
 
 The registers are read as unsigned 32-bit values.
 A duration of 18,000,000 is one second.

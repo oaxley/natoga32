@@ -115,11 +115,20 @@ struct DmaTest
     /// start a refused transfer and check the common rules: code, nothing written, idle, event at once
     void refused(u32 n, u32 src, u32 src_offset, u32 dst, u32 len, u32 code, u32 ctl = DMA_CTL_START)
     {
+        // the first destination bytes that are plain RAM get a marker, checked again at the end
+        const bool ram = dmaRangeAllowed(dst, 4, zones::Access::Store, Mode::M, tid);
+        if (ram) {
+            mem.write32(dst, 0x5A5A'5A5A);
+        }
         const u32 event = start(n, src, src_offset, dst, len, ctl);
         CHECK(event == HW_DMA0 + n);
         CHECK(error(n) == code);
         CHECK_FALSE(dma.isBusy(n));
         CHECK(dma.nextEndCycle() == DMA_NO_END);
+        dma.process(DMA_NO_END - 1, mem);
+        if (ram) {
+            CHECK(mem.read32(dst) == 0x5A5A'5A5A);
+        }
     }
 };
 
@@ -381,6 +390,21 @@ TEST_CASE("DMA rights in U", "[dma][privilege]") {
             t.refused(DMA_CH_MEM, src, 0, heap, 4, DMA_ERR_SRC);
         }
     }
+}
+
+
+TEST_CASE("DMA with a huge LEN is refused before any copy (08 3.4)", "[dma]") {
+    DmaTest t;
+    const Mode mode = GENERATE(Mode::M, Mode::U);
+    t.mode = mode;
+    t.thread_mode = mode;
+    CAPTURE(mode == Mode::U);
+
+    t.refused(DMA_CH_MEM, MMAP_HEAP, 0, MMAP_VIDEO_RAM, 0xFFFF'FFFF, DMA_ERR_SRC);
+    t.refused(DMA_CH_MEM, MMAP_VIDEO_RAM, 0, MMAP_HEAP, 0xFFFF'FFFF, DMA_ERR_SRC);  // the source is checked first
+    t.refused(DMA_CH_MEM, MMAP_HEAP, 0, MMAP_HEAP + 0x1000, 0x8000'0000, DMA_ERR_SRC);
+    t.refused(DMA_CH_CART, 1, 0, MMAP_HEAP, 0xFFFF'FFFF, DMA_ERR_ASSET_END);
+    t.refused(DMA_CH_CART, 1, 0x80, MMAP_HEAP, 0xFFFF'FF80, DMA_ERR_ASSET_END);        // offset + len wraps to 0
 }
 
 
