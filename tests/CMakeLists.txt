@@ -21,6 +21,7 @@ add_executable(vctests
     libvc/test_cartridge.cpp
     libvc/test_video.cpp
     libvc/test_dma.cpp
+    libvc/test_input.cpp
     libvc/test_cpu/video_io.cpp
     libvc/test_cpu/dma.cpp
 
