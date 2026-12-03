@@ -209,7 +209,7 @@ Notes:
 - A wrong operand count stops with `.space expects 1 operand` (or `.align`, `.org`), or `.equ expects 2 operands (name, value)`. `.space -1` stops with `size -1 is negative`, `.align 32` with `out of range (0..31)`.
 - `.org` takes an absolute address, not an offset: `.org 0x100` in `.rom`, `.org 0x01A00010` in `.text`. An address before the current one stops with `.org address 0xX is before current address 0xY`.
 - `.global` can come before or after the label it marks.
-- `.incbin` reads the file relative to the directory of the input file. The bytes count in the section size. A missing file stops with `cannot stat incbin file`.
+- `.incbin` looks the file up relative to the directory of the file that holds it (the included file, for a `.incbin` inside an `.include`), then in each `-B DIR` given on the command line, in order. An absolute path is used as is. `-I` directories are not searched: they are for `.include` only. The bytes count in the section size. A missing file stops with `.incbin "X": file not found (searched: ...)`, listing the searched places.
 - A name that is not a directive stops with `error: unknown directive '.wrod'`, with file, line and column.
 
 An undefined label stops with `file:line:col: error: undefined symbol 'X'`.

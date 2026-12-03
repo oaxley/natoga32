@@ -20,8 +20,10 @@ var (
 	outputFormat string
 	symFile      string // --sym: dSYM chunk output file (rscv only)
 	debugLevel   int
-	baseDir      string // Base directory for resolving relative paths
-	optimizeFlag bool   // -O/--optimize: Enable peephole optimizations
+	baseDir      string   // Base directory for resolving relative paths
+	includeDirs  []string // -I: directories searched by .include, in order
+	binaryDirs   []string // -B: directories searched by .incbin, in order
+	optimizeFlag bool     // -O/--optimize: Enable peephole optimizations
 
 	// Disassembler flags
 	disasmMode     bool   // -disasm: Enable disassembly mode
@@ -59,6 +61,8 @@ func init() {
 	rootCmd.Flags().StringVarP(&outputFile, "output", "o", "a.out", "Output file path")
 	rootCmd.Flags().StringVarP(&outputFormat, "format", "f", "rscv", "Output format: rscv, rom")
 	rootCmd.Flags().StringVar(&symFile, "sym", "", "Write the labels as a cartridge dSYM chunk (needs -f rscv)")
+	rootCmd.Flags().StringArrayVarP(&includeDirs, "include-dir", "I", nil, "Directory searched by .include after the including file's directory (repeatable, searched in order)")
+	rootCmd.Flags().StringArrayVarP(&binaryDirs, "incbin-dir", "B", nil, "Directory searched by .incbin after the including file's directory (repeatable, searched in order)")
 	rootCmd.Flags().IntVarP(&debugLevel, "debug", "d", 0, "Debug level: 1-6 print a phase and stop, 7 prints the output written")
 	rootCmd.Flags().BoolVarP(&optimizeFlag, "optimize", "O", false, "Enable peephole optimizations")
 

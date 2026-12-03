@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/natoga32/n32asm/internal/ast"
 	"github.com/natoga32/n32asm/internal/section"
@@ -74,7 +75,10 @@ func handleDirective(dir *ast.Directive, symbols *symbol.Table, sections *sectio
 	case ".incbin":
 		if len(dir.Args) > 0 {
 			if str, ok := dir.Args[0].(*ast.StringLiteral); ok {
-				filename := filepath.Join(baseDir, str.Text)
+				filename, err := findIncbin(dir.Location, str.Text)
+				if err != nil {
+					return err
+				}
 				info, err := os.Stat(filename)
 				if err != nil {
 					return fmt.Errorf("%s: error: cannot stat incbin file '%s': %v", dir.Location, str.Text, err)
@@ -177,7 +181,10 @@ func emitDirective(dir *ast.Directive, symbols *symbol.Table, sections *section.
 	case ".incbin":
 		if len(dir.Args) > 0 {
 			if str, ok := dir.Args[0].(*ast.StringLiteral); ok {
-				filename := filepath.Join(baseDir, str.Text)
+				filename, err := findIncbin(dir.Location, str.Text)
+				if err != nil {
+					return err
+				}
 				data, err := os.ReadFile(filename)
 				if err != nil {
 					return fmt.Errorf("%s: error: cannot read incbin file '%s': %v", dir.Location, str.Text, err)
@@ -298,4 +305,30 @@ func dataValue(dir *ast.Directive, arg ast.Expression, size int, symbols *symbol
 		return 0, fmt.Errorf("%s: error: %s value %d out of range (%d..%d)", dir.Location, dir.Name, val, low, high)
 	}
 	return val, nil
+}
+
+// findIncbin looks a file up for .incbin: an absolute path as is; otherwise
+// relative to the file that holds the directive (the input file's directory
+// when the location has no file name), then in each -B directory, in order
+func findIncbin(loc ast.SourceLocation, name string) (string, error) {
+	if filepath.IsAbs(name) {
+		return name, nil
+	}
+	dir := baseDir
+	if loc.Filename != "" {
+		dir = filepath.Dir(loc.Filename)
+	}
+	candidates := []string{filepath.Join(dir, name)}
+	for _, b := range binaryDirs {
+		candidates = append(candidates, filepath.Join(b, name))
+	}
+	for _, c := range candidates {
+		if info, err := os.Stat(c); err == nil {
+			if info.IsDir() {
+				return "", fmt.Errorf("%s: error: .incbin \"%s\": '%s' is a directory", loc, name, c)
+			}
+			return c, nil
+		}
+	}
+	return "", fmt.Errorf("%s: error: .incbin \"%s\": file not found (searched: %s)", loc, name, strings.Join(candidates, ", "))
 }

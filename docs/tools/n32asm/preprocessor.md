@@ -59,17 +59,30 @@ words:
 .include "defs.inc"
 ```
 
-The path is relative to the directory of the **input file**, also inside a nested include.
+The file is looked up in this order:
+
+1. relative to the directory of the file that holds the `.include` (for a nested include, the included file, not the input file);
+2. in each `-I DIR` given on the command line, in the order given.
+
+An absolute path is used as is.
 The included text replaces the line.
 Its `.define` names and macros stay visible after it.
+A file may be included more than once; a loop (a file that includes itself, directly or not) is an error.
+
+```sh
+n32asm boot.s -f rom -o rombios.sys -I sdk/include
+```
 
 Each error gives the file and line of the `.include`:
 
 | Error | Cause |
 |-------|-------|
-| `in.s:3: error: cannot open include file 'X': no such file or directory` | The file does not exist. |
+| `in.s:3: error: .include "X": file not found (searched: ...)` | The file is in none of the searched places; they are listed. |
 | `in.s:3: error: .include "X": the file includes itself` | A file includes itself, directly or not. |
 | `in.s:3: error: .include: expected a file name in quotes` | The name is not a string. |
+| `in.s:3: error: cannot open include file 'X': ...` | The file exists but cannot be read. |
+
+An error inside an included file gives that file and its line.
 
 To insert raw bytes, use [`.incbin`](syntax.md#data-directives).
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/natoga32/n32asm/internal/lexer"
 	"github.com/natoga32/n32asm/internal/token"
@@ -29,8 +30,11 @@ func (p *Preprocessor) handleInclude(ts *tokenStream) ([]token.Token, error) {
 		ts.advance()
 	}
 
-	// Resolve path
-	fullPath := filepath.Join(p.baseDir, filename)
+	// Resolve path: relative to the including file, then each -I directory
+	fullPath, err := p.findInclude(incTok, filename)
+	if err != nil {
+		return nil, err
+	}
 
 	// Check for recursive include
 	if p.includes[fullPath] {
@@ -81,6 +85,40 @@ func (p *Preprocessor) handleInclude(ts *tokenStream) ([]token.Token, error) {
 	}
 
 	return processed, nil
+}
+
+// findInclude looks a file up for .include: an absolute path as is; otherwise
+// relative to the including file first (the main file's directory for a token
+// with no file name), then in each -I directory, in order. The result is an
+// absolute, clean path, so the loop check sees the same file under one name.
+func (p *Preprocessor) findInclude(incTok token.Token, filename string) (string, error) {
+	var candidates []string
+	if filepath.IsAbs(filename) {
+		candidates = []string{filename}
+	} else {
+		dir := p.baseDir
+		if incTok.Filename != "" {
+			dir = filepath.Dir(incTok.Filename)
+		}
+		candidates = append(candidates, filepath.Join(dir, filename))
+		for _, inc := range p.includeDirs {
+			candidates = append(candidates, filepath.Join(inc, filename))
+		}
+	}
+	for _, c := range candidates {
+		info, err := os.Stat(c)
+		if err != nil {
+			continue
+		}
+		if info.IsDir() {
+			return "", locationError(incTok, ".include \"%s\": '%s' is a directory", filename, c)
+		}
+		if abs, err := filepath.Abs(c); err == nil {
+			return abs, nil
+		}
+		return filepath.Clean(c), nil
+	}
+	return "", locationError(incTok, ".include \"%s\": file not found (searched: %s)", filename, strings.Join(candidates, ", "))
 }
 
 // unwrapPathError drops the "open FILE:" prefix of an os error: the
