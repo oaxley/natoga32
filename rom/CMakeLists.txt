@@ -33,14 +33,14 @@ set(VC_ROM_SOURCE ${CMAKE_CURRENT_BINARY_DIR}/boot.s)
 set(VC_ROM_LOGO ${CMAKE_CURRENT_BINARY_DIR}/logo.raw)
 set(VC_ROM_FONT ${CMAKE_CURRENT_BINARY_DIR}/font.raw)
 
-# the source is copied next to the assets and to the hardware constants:
-# .incbin and .include paths are relative to it
-set(VC_ROM_HW_INC ${CMAKE_CURRENT_BINARY_DIR}/n32hw.inc)
+# the source is copied next to the assets: .incbin paths are relative to it;
+# the hardware constants are found through -I sdk/include (14 3.15)
+set(VC_ROM_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/sdk/include)
+set(VC_ROM_HW_INC ${VC_ROM_INCLUDE_DIR}/n32hw.inc)
 add_custom_command(
-    OUTPUT ${VC_ROM_SOURCE} ${VC_ROM_HW_INC}
+    OUTPUT ${VC_ROM_SOURCE}
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/boot.s ${VC_ROM_SOURCE}
-    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/sdk/include/n32hw.inc ${VC_ROM_HW_INC}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/boot.s ${PROJECT_SOURCE_DIR}/sdk/include/n32hw.inc
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/boot.s
     VERBATIM
 )
 
@@ -59,7 +59,7 @@ add_custom_command(
 add_custom_command(
     OUTPUT ${VC_ROMBIOS_FILE}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/core/host
-    COMMAND ${VC_N32ASM_EXECUTABLE} ${VC_ROM_SOURCE} -f rom -o ${VC_ROMBIOS_FILE}
+    COMMAND ${VC_N32ASM_EXECUTABLE} ${VC_ROM_SOURCE} -f rom -o ${VC_ROMBIOS_FILE} -I ${VC_ROM_INCLUDE_DIR}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     DEPENDS vc_n32asm ${VC_N32ASM_EXECUTABLE} ${VC_ROM_SOURCE} ${VC_ROM_HW_INC} ${VC_ROM_LOGO} ${VC_ROM_FONT}
     COMMENT "Assembling the boot ROM"

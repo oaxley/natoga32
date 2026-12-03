@@ -471,7 +471,7 @@ func TestPreprocessParserErrorLocation(t *testing.T) {
 		{".macro\n.endm", ".macro: expected a name", "2"},
 		{"nop\n.macro M\nnop", "unterminated .macro M (missing .endm)", "3"},
 		{".include 5", ".include: expected a file name in quotes", "2"},
-		{"nop\n.include \"nope.s\"", "nope.s': no such file or directory", "3"},
+		{"nop\n.include \"nope.s\"", ".include \"nope.s\": file not found", "3"},
 		{".define X, 1\n.byte X ##", "## needs a token on its right", "3"},
 		{"nop\n) nop", "unexpected ')' at the start of a line", "3"},
 		{", nop", "unexpected ',' at the start of a line", "2"},

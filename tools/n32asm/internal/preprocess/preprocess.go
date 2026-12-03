@@ -25,6 +25,8 @@ type Preprocessor struct {
 	macros   map[string]*Macro // Defined macros
 	includes map[string]bool   // Track included files to prevent recursion
 	baseDir  string            // Base directory for resolving includes
+	// -I directories, searched in order after the including file's directory
+	includeDirs []string
 
 	macroExpansions int // macro calls expanded so far, see maxMacroExpansions
 }
@@ -37,6 +39,11 @@ func New(baseDir string) *Preprocessor {
 		includes: make(map[string]bool),
 		baseDir:  baseDir,
 	}
+}
+
+// SetIncludeDirs sets the -I directories searched by .include, in order
+func (p *Preprocessor) SetIncludeDirs(dirs []string) {
+	p.includeDirs = append([]string(nil), dirs...)
 }
 
 // Process preprocesses a list of tokens

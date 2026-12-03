@@ -61,6 +61,7 @@ func assemble(inputFile string) error {
 	fmt.Println("Phase 2: Preprocessor")
 	baseDir = filepath.Dir(inputFile)
 	pp := preprocess.New(baseDir)
+	pp.SetIncludeDirs(includeDirs)
 	tokens, err = pp.Process(tokens)
 	if err != nil {
 		return fmt.Errorf("preprocessor error: %v", err)

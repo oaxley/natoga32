@@ -40,6 +40,7 @@ Options can come before or after it.
 |--------|---------|---------|
 | `-o`, `--output FILE` | `a.out` | Output file. |
 | `-f`, `--format FMT` | `rscv` | `rscv` or `rom`. See [Output formats](output-formats.md). |
+| `-I`, `--include-dir DIR` | none | Directory searched by `.include` after the including file's directory. Repeat it for more; searched in order. See [Include](preprocessor.md#include). |
 | `--sym FILE` | none | Also write the labels as a `dSYM` chunk. Needs `-f rscv`. |
 | `-O`, `--optimize` | off | Peephole optimizer. See [Output formats](output-formats.md#optimizer). |
 | `-d`, `--debug N` | `0` | Print the result of a phase. See below. |
