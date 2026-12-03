@@ -94,6 +94,17 @@ A refused access raises an instruction (1), load (5) or store (7) access fault, 
 - The guard below each stack is unmapped in both modes.
 - U never writes what it can run, and never runs what it can write.
 
+The [DMA](dma.md) uses the same rights, with the mode that started the copy, and adds one rule: it only reads and writes RAM zones.
+
+| Zone | DMA source | DMA destination |
+|------|------------|-----------------|
+| ROM | M | never |
+| ROM RAM, Card RAM | M | M |
+| CH, CW, I/O region, stack guards, anything else | never | never |
+| Audio RAM, Video RAM, heap, `.bss`, `.data` | U and M | U and M |
+| Stacks | U (own stack only) and M | U (own stack only) and M |
+| `.rodata`, `.text` | U and M | M |
+
 The reset clears all the memory except the ROM.
 
 ## ROM

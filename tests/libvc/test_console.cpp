@@ -19,6 +19,7 @@
 
 #include "cartridge_builder.h"
 #include "console.h"
+#include "core/dma.h"
 #include "core/cartridge.h"
 #include "core/cpu.h"
 #include "core/memory.h"
@@ -420,6 +421,43 @@ TEST_CASE("Console reset drops a DMA transfer in progress (08 3.9)", "[console][
     c.run(static_cast<u32>(old_end) + 2000);                // past the old end and a new end
     for (u32 i = 0; i < 0x1000; i += 0x100) {
         REQUIRE(c.getMemory().read8(0x0081'0000 + i) == 0); // the dropped copy never landed
+    }
+}
+
+TEST_CASE("A DMA copy that ends in the frame is composed at its vblank (09 5, 08 3.6)", "[console][video][dma]") {
+    Console c;
+    auto rom = makeSleepLoopRom();
+    startConsole(c, rom);
+    c.getVideo().writeRegister(VIDEO_CTRL, 4, VIDEO_CTRL_GP_EN);
+
+    // GP pixel (0, 0) receives 0x1234 from the heap by a 4-byte copy on channel 3 (ends 5 cycles after its start)
+    c.getMemory().write16(MMAP_HEAP, 0x1234);
+    c.getMemory().write16(MMAP_HEAP + 2, 0x1234);
+    const u64 end = GENERATE(as<u64>{}, 1000u, CYCLES_PER_FRAME - 1, CYCLES_PER_FRAME);
+    CAPTURE(end);
+    Cartridge no_cart;
+    const DmaStart start{ Mode::M, Mode::M, 0, end - DMA_SETUP_CYCLES - 1, c.getMemory(), no_cart };
+    u32 event = 0;
+    Dma& dma = c.getDma();
+    const u32 ch3 = DMA_CH_BASE + 3 * DMA_CH_SIZE;
+    REQUIRE(dma.writeRegister(ch3 + DMA_SRC, 4, MMAP_HEAP, start, event));
+    REQUIRE(dma.writeRegister(ch3 + DMA_DST, 4, VRAM_GP, start, event));
+    REQUIRE(dma.writeRegister(ch3 + DMA_LEN, 4, 4, start, event));
+    REQUIRE(dma.writeRegister(ch3 + DMA_CTL, 4, DMA_CTL_START, start, event));
+    REQUIRE(dma.endCycle(3) == end);
+
+    c.runFrame();
+    const u16 shown = c.getFramebuffer()[0];
+    if (end < CYCLES_PER_FRAME) {
+        // the last cycle of the frame is CYCLES_PER_FRAME - 1: the copy is in VRAM before the composition
+        REQUIRE_FALSE(dma.isBusy(3));
+        REQUIRE(shown == 0x1234);
+    } else {
+        // the first cycle of the next frame: not composed now, at the next vblank
+        REQUIRE(dma.isBusy(3));
+        REQUIRE(shown != 0x1234);
+        c.runFrame();
+        REQUIRE(c.getFramebuffer()[0] == 0x1234);
     }
 }
 
