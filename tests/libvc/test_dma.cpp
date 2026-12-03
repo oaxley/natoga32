@@ -227,13 +227,13 @@ TEST_CASE("DMA channel 3 copy and timing", "[dma]") {
         REQUIRE(t.equals(dst, 12, 0x44));
     }
 
-    SECTION("a start while busy is refused and leaves the transfer alone") {
+    SECTION("a start while busy is refused, raises no event and leaves the transfer alone") {
         t.fill(src, 8, 0x10);
         t.start(DMA_CH_MEM, src, 0, dst, 8);
         const u64 end = t.dma.endCycle(DMA_CH_MEM);
 
         t.cycle += 1;
-        REQUIRE(t.start(DMA_CH_MEM, src, 0, dst + 0x100, 0x1000) == HW_DMA3);
+        REQUIRE(t.start(DMA_CH_MEM, src, 0, dst + 0x100, 0x1000) == 0);         // no event: the copy has not ended
         REQUIRE(t.read(reg(DMA_CH_MEM, DMA_STATUS)) == (DMA_STATUS_BUSY | DMA_ERR_BUSY << DMA_STATUS_ERROR_SHIFT));
         REQUIRE(t.dma.endCycle(DMA_CH_MEM) == end);
 

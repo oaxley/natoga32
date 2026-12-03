@@ -129,8 +129,10 @@ bool Dma::writeRegister(u32 offset, u32 size, u32 value, const DmaStart& start_i
             ch.ctl = value & ~DMA_CTL_START;
             if (value & DMA_CTL_START) {
                 const u32 code = start(n, start_info);
-                if (code != 0) {
-                    event = HW_DMA0 + n;    // a refused start ends at once (08 3.3 step 3)
+                // a refused start ends at once (08 3.3 step 3), except code 1: the running copy
+                // has not ended, and the event would wake its waiters too early (user ruling 2026-12-03)
+                if (code != 0 && code != DMA_ERR_BUSY) {
+                    event = HW_DMA0 + n;
                 }
             }
             return true;

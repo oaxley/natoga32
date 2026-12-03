@@ -218,16 +218,15 @@ TEST_CASE("DMA end: written before the instruction of its cycle, waiters woken (
     }
 }
 
-TEST_CASE("A refused start raises HW_DMAn at once (08 3.3)", "[dma][cpu]") {
-    DmaCpuTest test;
-
-    // channel 3 busy with a long copy, so thread 1 can sleep on HW_DMA3
+// thread 1 sleeps on `waitkey` while channel 3 runs a long copy; thread 0 then stores `x2` to `addr`
+// (sleep.t needs a busy channel to sleep, so the waitkey is set on the thread directly)
+static void storeWithWaiter(DmaCpuTest& test, u32 waitkey, u32 addr, u32 x2)
+{
     test.fill(DST, 0x1000);
     const DmaStart start{ Mode::M, Mode::M, 0, 0, test.mem, test.no_cart };
     u32 event = 0;
     REQUIRE(test.dma.writeRegister(DMA_CH_BASE + 3 * DMA_CH_SIZE + DMA_CTL, 4, DMA_CTL_START, start, event));
 
-    // thread 1 sleeps on HW_DMA3, thread 0 starts channel 3 again: refused (busy), the event is raised
     test.setReg(3, ENTRY_1);
     test.loadInstruction(NEW_T_X2_X3);
     test.loadInstruction(YIELD_T);
@@ -238,13 +237,28 @@ TEST_CASE("A refused start raises HW_DMAn at once (08 3.3)", "[dma][cpu]") {
     test.setReg(10, HW_DMA3, 1);
     test.execute();
     REQUIRE(test.getCtx(1).getState() == ThreadState::Sleeping);
+    test.getCtx(1).sleep(test.cpu.getTotalCycles(), waitkey, 0);
 
-    test.setReg(1, reg(3, DMA_CTL));
-    test.setReg(2, DMA_CTL_START);
+    test.setReg(1, addr);
+    test.setReg(2, x2);
     test.execute();
-    REQUIRE(test.dma.errorCode(3) == DMA_ERR_BUSY);
-    REQUIRE(test.dma.isBusy(3));
-    REQUIRE(test.getCtx(1).getState() == ThreadState::Ready);
+}
+
+TEST_CASE("A refused start raises HW_DMAn at once, except code 1 (08 3.3)", "[dma][cpu]") {
+    DmaCpuTest test;
+
+    SECTION("code 1 (busy): no event, the waiter of the running copy sleeps on") {
+        storeWithWaiter(test, HW_DMA3, reg(3, DMA_CTL), DMA_CTL_START);
+        REQUIRE(test.dma.errorCode(3) == DMA_ERR_BUSY);
+        REQUIRE(test.dma.isBusy(3));
+        REQUIRE(test.getCtx(1).getState() == ThreadState::Sleeping);
+    }
+
+    SECTION("another code (2, zero length): the store raises the event") {
+        storeWithWaiter(test, HW_DMA0, reg(0, DMA_CTL), DMA_CTL_START);
+        REQUIRE(test.dma.errorCode(0) == DMA_ERR_ZERO_LEN);
+        REQUIRE(test.getCtx(1).getState() == ThreadState::Ready);
+    }
 }
 
 TEST_CASE("The idle skip stops at a DMA end (08 3.5)", "[dma][cpu][idle]") {

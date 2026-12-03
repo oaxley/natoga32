@@ -71,7 +71,7 @@ A `sw` of a value with bit 0 set to `DMA_CTL` starts the channel. In the same st
 
 1. records the mode used for the rights: the thread's mode, or MPP when the thread is in M with `MPRV` = 1;
 2. takes a copy of its registers;
-3. runs the checks below. On the first failure, nothing is copied: the status holds the error code and `HW_DMAn` is raised at once. The store itself does not trap. Busy stays 0, except for code 1: the copy already running goes on, so the status reads busy 1 with code 1 until it ends;
+3. runs the checks below. On the first failure, nothing is copied and the status holds the error code. The store itself does not trap. Busy stays 0 and `HW_DMAn` is raised at once, except for code 1: the copy already running goes on, the status reads busy 1 with code 1 until it ends, and no event is raised (the event comes at the end of the running copy);
 4. on success: busy = 1, error code = 0, the whole source is read now, and the end cycle is set.
 
 ## Checks and error codes
@@ -80,7 +80,7 @@ In this order, the first failure wins:
 
 | # | Check | Code |
 |---|-------|------|
-| 1 | The channel is not busy. A refused start leaves the running copy alone | 1 |
+| 1 | The channel is not busy. A refused start leaves the running copy alone and raises no event | 1 |
 | 1b | Channel 1: the thread is in M | 10 |
 | 2 | Reserved `CTL` bits 0, direction 0 on channels 0 and 3, `SRC_OFFSET` 0 on channel 3, the unused memory register 0 on channels 1 and 2 | 7 |
 | 3 | Channels 1 and 2: the device is present | 8 |
@@ -129,8 +129,9 @@ At the end cycle, before the instruction of that cycle:
 ## Waiting for a copy
 
 Threads are cooperative: no other thread runs between a `lw` of the status and the start, so no lock is needed.
-A wake-up on `HW_DMAn` does not always mean that your copy ended: a start refused on the same channel raises the event too.
+A wake-up on `HW_DMAn` does not always mean that your copy ended: `wake.t` or `vc_triggerEvent` can use the same waitkey.
 So wait in a loop on the busy bit, as below, and read the error code once busy is 0.
+A start refused with code 1 is only visible right after its store: read the status before the running copy ends.
 
 ```asm
 .include "n32hw.inc"
