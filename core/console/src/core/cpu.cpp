@@ -299,6 +299,17 @@ void CPU::yieldT()
     }
 }
 
+// true when `waitkey` is a one-time hardware event whose condition is already met (03 3.6).
+// HW_DMAn: channel n not busy. Recurring events (HW_VBLANK) and every other key: false.
+// HW_AUDIOn, HW_MPU and HW_MEMCARD join this list with their devices (10, 11, 13)
+bool CPU::eventAlreadyDone(u32 waitkey) const
+{
+    if (dma_ != nullptr && waitkey >= HW_DMA0 && waitkey < HW_DMA0 + DMA_CHANNELS) {
+        return !dma_->isBusy(waitkey - HW_DMA0);
+    }
+    return false;
+}
+
 // move the current thread to Sleeping status
 void CPU::sleepT(u8 rs1, u8 rs2)
 {
@@ -324,6 +335,11 @@ void CPU::sleepT(u8 rs1, u8 rs2)
     // switch to next thread
     if (yield) {
         if (stackOverflowed()) {
+            return;
+        }
+        // a one-time hardware event already done: no sleep, the thread yields and stays Ready (03 3.6, 08 3.10)
+        if (eventAlreadyDone(waitkey_value)) {
+            yieldT();
             return;
         }
         t.sleep(total_cycles_, waitkey_value, sleep_cycles);

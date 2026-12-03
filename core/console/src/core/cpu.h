@@ -106,6 +106,7 @@ private:
     void newT(u8 rd, u8 rs1, u8 rs2);
     bool stackOverflowed();
     void applyDmaEnds();
+    bool eventAlreadyDone(u32 waitkey) const;
 
     // interruption / exception trigger
     void triggerTrap(bool is_interrupt, u32 cause, u32 trap_value = 0);

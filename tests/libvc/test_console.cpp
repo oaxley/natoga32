@@ -110,6 +110,34 @@ std::vector<u8> makeMultiSleeperRom()
 }
 
 // the two CPUs are in exactly the same state
+// ROM: thread 0 loops on 4 KiB DMA copies (channel 3, heap to heap), sleeping on HW_DMA3; s1 counts the ends
+std::vector<u8> makeDmaLoopRom()
+{
+    const u32 code[] = {
+        0x08002437,     // 0x100 lui   s0, 0x08002          IO_DMA
+        0x008002B7,     //       lui   t0, 0x00800          MMAP_HEAP
+        0x08542023,     //       sw    t0, DMA3_SRC(s0)
+        0x00810337,     //       lui   t1, 0x00810
+        0x08642423,     //       sw    t1, DMA3_DST(s0)
+        0x000013B7,     //       lui   t2, 0x1              4 KiB
+        0x08742623,     //       sw    t2, DMA3_LEN(s0)
+        0x80000537,     //       lui   a0, 0x80000
+        0x01350513,     //       addi  a0, a0, 0x13         HW_DMA3
+        0x00100E13,     //       addi  t3, zero, 1
+        0x09C42823,     // 0x128 sw    t3, DMA3_CTL(s0)     start
+        0x0005400B,     //       sleep.t a0, zero
+        0x00148493,     //       addi  s1, s1, 1
+        0xFF5FF06F,     //       jal   zero, 0x128
+    };
+    std::vector<u8> rom(0x100 + sizeof(code), 0);
+    for (size_t i = 0; i < std::size(code); ++i) {
+        for (size_t b = 0; b < 4; ++b) {
+            rom[0x100 + i * 4 + b] = static_cast<u8>(code[i] >> (8 * b));
+        }
+    }
+    return rom;
+}
+
 void requireSameCPU(CPU& f, CPU& s)
 {
     REQUIRE(f.getTotalCycles() == s.getTotalCycles());
@@ -315,6 +343,50 @@ TEST_CASE("Console idle fast-forward matches cycle-by-cycle execution with sever
         CAPTURE(tid);
         REQUIRE(fast.getCPU().getThread(tid).getRegisters()[8] > 0);
     }
+}
+
+TEST_CASE("Console idle fast-forward stops at every DMA end (08 3.5)", "[console][idle][dma]") {
+    auto rom = makeDmaLoopRom();
+    auto budget = GENERATE(as<u32>{}, 1u, 15u, 1040u, 1041u, 1042u, 1043u, 5000u, CYCLES_PER_FRAME);
+
+    Console fast;
+    Console slow;
+    startConsole(fast, rom);
+    startConsole(slow, rom);
+    for (u32 i = 0; i < 0x1000; ++i) {
+        fast.getMemory().write8(MMAP_HEAP + i, static_cast<u8>(i * 7));
+        slow.getMemory().write8(MMAP_HEAP + i, static_cast<u8>(i * 7));
+    }
+
+    fast.run(budget);
+    for (u32 i = 0; i < budget; ++i) {
+        slow.tick();
+    }
+
+    requireSameCPU(fast.getCPU(), slow.getCPU());
+    REQUIRE(fast.getCPU().getThread(0).getRegisters()[9] == slow.getCPU().getThread(0).getRegisters()[9]);
+    REQUIRE(fast.getDma().isBusy(3) == slow.getDma().isBusy(3));
+    REQUIRE(fast.getMemory().read8(0x0081'0FFF) == slow.getMemory().read8(0x0081'0FFF));
+    if (budget == CYCLES_PER_FRAME) {
+        // one copy = 11 instructions the first time, then 4 per loop + 4 + 1024 cycles of DMA
+        REQUIRE(fast.getCPU().getThread(0).getRegisters()[9] > 250);
+        REQUIRE(fast.getMemory().read8(0x0081'0FFF) == static_cast<u8>(0xFFF * 7));
+    }
+}
+
+TEST_CASE("Console reset drops a DMA transfer in progress (08 3.9)", "[console][dma]") {
+    auto rom = makeDmaLoopRom();
+    Console c;
+    startConsole(c, rom);
+    c.run(12);                                              // the first start is done, the copy is running
+    REQUIRE(c.getDma().isBusy(3));
+
+    c.reset();
+    REQUIRE_FALSE(c.getDma().isBusy(3));
+    REQUIRE(c.getDma().nextEndCycle() == DMA_NO_END);
+    c.resume();
+    c.run(5);                                               // not up to the end of a new copy
+    REQUIRE(c.getMemory().read8(0x0081'0000) == 0);
 }
 
 TEST_CASE("Console stops in error when the CPU traps without a handler", "[console]") {
