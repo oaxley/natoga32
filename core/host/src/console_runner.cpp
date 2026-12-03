@@ -14,6 +14,7 @@
 
 // standard library headers
 #include <iostream>
+#include <memory>
 
 // SDL
 #include <SDL3/SDL.h>
@@ -21,6 +22,7 @@
 // program-specific includes
 #include "console_runner.h"
 #include "frame_pacer.h"
+#include "input_router.h"
 
 
 //----- constants
@@ -97,7 +99,7 @@ int ConsoleRunner::runHeadless()
 
 int ConsoleRunner::runWindowed()
 {
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
         return EXIT_FAILURE;
     }
@@ -127,6 +129,9 @@ int ConsoleRunner::runWindowed()
                       << HOST_FRAMES_PER_SECOND << " fps\n";
         }
         FramePacer pacer(HOST_FRAMES_PER_SECOND);
+
+        // SDL devices to the console inputs, default assignment (12 3.9)
+        auto input = std::make_unique<InputRouter>(console_, window);
         pacer.start(SDL_GetTicksNS());
 
         // the texture follows the screen mode: recreated when the size changes (09 decision 40)
@@ -137,6 +142,7 @@ int ConsoleRunner::runWindowed()
         while (running) {
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
+                input->handleEvent(event);
                 if (event.type == SDL_EVENT_QUIT) {
                     running = false;
                 } else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
@@ -150,6 +156,7 @@ int ConsoleRunner::runWindowed()
             }
 
             vc_runFrame(console_);
+            input->afterFrame();
 
             uint32_t w = 0, h = 0;
             vc_getVideoSize(console_, &w, &h);
@@ -189,6 +196,7 @@ int ConsoleRunner::runWindowed()
                 }
             }
         }
+        input.reset();
         if (texture_failed) {
             break;
         }

@@ -47,6 +47,7 @@ add_executable(vctests
     libvc/test_cpu/interrupts.cpp
 
     host/test_frame_pacer.cpp
+    host/test_input_codes.cpp
 )
 
 # link targets
