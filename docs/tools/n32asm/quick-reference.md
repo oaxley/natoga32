@@ -36,7 +36,7 @@ See [the overview](README.md).
 | `.space N` / `.align N` / `.org ADDR` | Zeros; to a multiple of `2^N`; up to an absolute address. |
 | `.equ NAME, VALUE` | Constant (any expression, also of names defined below). |
 | `.global NAME` | Before or after the label. |
-| `.incbin "f"` | Bytes, relative to the input file. |
+| `.incbin "f"` | Bytes, relative to the including file, then each `-B DIR`. |
 | `.include "f"` | Source, relative to the including file, then each `-I DIR`. |
 | `.define NAME V` | Constant (`.define NAME, V` also works). C precedence, `( ) ! ~ && \|\|`. |
 | `.if` `.ifdef` `.ifndef` `.else` `.endif` | Conditions. |

@@ -166,3 +166,85 @@ func TestIncludeSearchPath(t *testing.T) {
 		}
 	})
 }
+
+// .incbin: relative to the file that holds it, then each -B directory in order;
+// a missing file names the searched places
+func TestIncbinSearchPath(t *testing.T) {
+	n32asm := buildN32asm(t)
+	defer os.Remove(n32asm)
+
+	t.Run("relative to the including file", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{
+			"main.s":       ".rom\n.include \"lib/a.inc\"\n",
+			"lib/a.inc":    ".incbin \"data.bin\"\n",
+			"lib/data.bin": "\x01\x02\x03\x04",
+			"data.bin":     "\x09\x09\x09\x09", // next to main.s: must not be picked
+		})
+		data, out, err := assembleRom(t, n32asm, dir)
+		if err != nil {
+			t.Fatalf("assembly failed: %v\n%s", err, out)
+		}
+		if want := []byte{1, 2, 3, 4}; !bytes.Equal(data, want) {
+			t.Errorf("image = % x, want % x", data, want)
+		}
+	})
+
+	t.Run("-B directories are searched in order, after the including file", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{
+			"main.s":    ".rom\n.incbin \"a.bin\"\n.incbin \"b.bin\"\n",
+			"one/a.bin": "\x01\x00\x00\x00",
+			"two/a.bin": "\x02\x00\x00\x00",
+			"b.bin":     "\x03\x00\x00\x00",
+			"one/b.bin": "\x04\x00\x00\x00",
+		})
+		data, out, err := assembleRom(t, n32asm, dir, "-B", filepath.Join(dir, "one"), "-B", filepath.Join(dir, "two"))
+		if err != nil {
+			t.Fatalf("assembly failed: %v\n%s", err, out)
+		}
+		if want := []byte{1, 0, 0, 0, 3, 0, 0, 0}; !bytes.Equal(data, want) {
+			t.Errorf("image = % x, want % x", data, want)
+		}
+		data, out, err = assembleRom(t, n32asm, dir, "-B", filepath.Join(dir, "two"), "-B", filepath.Join(dir, "one"))
+		if err != nil {
+			t.Fatalf("assembly failed: %v\n%s", err, out)
+		}
+		if data[0] != 2 {
+			t.Errorf("a.bin = %d with -B two -B one, want 2", data[0])
+		}
+	})
+
+	t.Run("-I does not apply to .incbin, -B does not apply to .include", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{
+			"main.s":    ".rom\n.incbin \"x.bin\"\n",
+			"inc/x.bin": "\x01\x00\x00\x00",
+		})
+		if _, out, err := assembleRom(t, n32asm, dir, "-I", filepath.Join(dir, "inc")); err == nil {
+			t.Errorf("-I found an .incbin file:\n%s", out)
+		}
+		writeFiles(t, dir, map[string]string{
+			"main.s":    ".rom\n.include \"x.inc\"\n",
+			"bin/x.inc": ".word 1\n",
+		})
+		if _, out, err := assembleRom(t, n32asm, dir, "-B", filepath.Join(dir, "bin")); err == nil {
+			t.Errorf("-B found an .include file:\n%s", out)
+		}
+	})
+
+	t.Run("a missing file is an error naming the file, line and searched places", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{
+			"main.s": ".rom\n.include \"a.inc\"\n",
+			"a.inc":  "nop\n.incbin \"nowhere.bin\"\n",
+		})
+		_, out, err := assembleRom(t, n32asm, dir, "-B", filepath.Join(dir, "assets"))
+		if err == nil {
+			t.Fatal("assembly succeeded, want a missing file error")
+		}
+		if !strings.Contains(out, "a.inc:2") || !strings.Contains(out, "file not found") || !strings.Contains(out, "assets") {
+			t.Errorf("error does not name a.inc:2 and the searched places:\n%s", out)
+		}
+	})
+}
