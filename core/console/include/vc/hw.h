@@ -276,4 +276,36 @@ constexpr u32    CART_ASSET_ID_MASK      = 0x0FFF;       // bits 0-11
 constexpr u32    CART_WINDOW_POS_MASK    = 0xFFFF;       // bits 0-15
 constexpr u32    CART_WINDOW_STEP        = 0x1000;       // the window moves in 4 KiB steps
 
+// DMA: registers (offsets in page 0 of IO_SLOT_DMA) (08 3.1, 3.2)
+constexpr u32    DMA_ID                 = 0x000;         // load: DMA_ID_VALUE
+constexpr u32    DMA_CH_BASE            = 0x020;         // channel n group at DMA_CH_BASE + n * DMA_CH_SIZE
+constexpr u32    DMA_CH_SIZE            = 0x20;          // 8 words
+constexpr u32    DMA_SRC                = 0x00;          // offset in a channel group: memory address or asset id
+constexpr u32    DMA_SRC_OFFSET         = 0x04;          // offset in the asset or the device memory
+constexpr u32    DMA_DST                = 0x08;          // memory address
+constexpr u32    DMA_LEN                = 0x0C;          // length in bytes, not 0
+constexpr u32    DMA_CTL                = 0x10;          // store: bit 0 start, bit 1 direction
+constexpr u32    DMA_STATUS             = 0x14;          // load: bit 0 busy, error code in bits 8-15
+constexpr u32    DMA_CTL_START          = 0x1;           // bit 0, always reads 0
+constexpr u32    DMA_CTL_DIR            = 0x2;           // bit 1, channels 1-2: 1 = memory to device
+constexpr u32    DMA_STATUS_BUSY        = 0x1;           // bit 0
+constexpr u32    DMA_STATUS_ERROR_SHIFT = 8;             // error code in bits 8-15
+constexpr u32    DMA_CH_CART            = 0;             // cartridge asset to memory
+constexpr u32    DMA_CH_CARD            = 1;             // memory card, M only
+constexpr u32    DMA_CH_MPU             = 2;             // MPU memory
+constexpr u32    DMA_CH_MEM             = 3;             // memory to memory
+constexpr u32    DMA_CHANNELS           = 4;
+constexpr u32    DMA_SETUP_CYCLES       = 4;             // cycles before the first byte
+constexpr u32    DMA_BYTES_PER_CYCLE    = 4;             // per channel
+constexpr u32    DMA_ERR_BUSY           = 1;             // channel busy
+constexpr u32    DMA_ERR_ZERO_LEN       = 2;             // DMA_LEN = 0
+constexpr u32    DMA_ERR_SRC            = 3;             // source range refused
+constexpr u32    DMA_ERR_DST            = 4;             // destination range refused
+constexpr u32    DMA_ERR_ASSET          = 5;             // invalid cartridge or asset id
+constexpr u32    DMA_ERR_ASSET_END      = 6;             // past the end of the asset
+constexpr u32    DMA_ERR_CTL            = 7;             // reserved bit or unused register not 0
+constexpr u32    DMA_ERR_NO_DEVICE      = 8;             // device of channel 1 or 2 missing
+constexpr u32    DMA_ERR_DEVICE_RANGE   = 9;             // device side out of the device memory
+constexpr u32    DMA_ERR_MODE           = 10;            // channel refused in this mode
+
 } // namespace vc

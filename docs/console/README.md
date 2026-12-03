@@ -10,6 +10,7 @@ This page describes the NATOGA32 console as a program sees it, and links to the 
 | Memory | 64 MiB of RAM in one flat address space, with fixed zones for the ROM, the devices, the program sections and the stacks. |
 | Cartridge device | Shows the inserted `.n32` file to the program through a header zone, registers and a 256 KiB window inside one asset. |
 | Video chip | Composes a picture at each vblank from backgrounds, sprites, a GP buffer and a text layer, into framebuffer A or B. The host shows it on the screen. |
+| DMA | Copies cartridge assets and memory blocks alongside the CPU, 4 bytes per cycle per channel, with an end event. |
 
 There is no operating system. The boot ROM runs first, and a program talks to the hardware by reading and writing memory and CSR registers.
 
@@ -48,11 +49,17 @@ The video chip has 4 screen modes, two framebuffers, 4 tile backgrounds, 2,048 s
 It composes the picture at vblank, at no CPU cost. See [Video chip](video.md).
 See the [libvc C API](libvc-api.md) for the functions, and [vchost](../host/vchost.md) for the host program.
 
+## The DMA
+
+The DMA has 4 channels. Channel 0 copies a part of a cartridge asset into memory, channel 3 copies memory to memory.
+A copy runs alongside the CPU and ends with the event `HW_DMAn`. See [DMA](dma.md).
+
 ## See also
 
 - [Memory map](memory-map.md)
 - [libvc C API](libvc-api.md)
 - [Video chip](video.md)
+- [DMA](dma.md)
 - [CPU](cpu/README.md)
 - [Cartridge](cartridge/README.md)
 - [Boot ROM](../rom/README.md)

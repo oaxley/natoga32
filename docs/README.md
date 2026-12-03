@@ -21,12 +21,13 @@ The project has four parts:
 - A 64 MiB memory map with per-zone access rights, and an I/O region for the device registers.
 - A cartridge device: the console checks a `.n32` file at reset, reads its chunk index and exposes it through a header zone, registers and a window inside one asset per thread.
 - A video chip: 4 screen modes, framebuffers A and B with double buffering, 4 tile backgrounds (plain or affine), 2,048 sprites with a pixel budget, a GP buffer, a text layer, blending, a viewport and a raster table.
+- A DMA: 4 channels running alongside the CPU, cartridge assets and memory to memory, with the rights of the starting mode and an end event per channel.
 - A boot ROM that draws a logo with a fade-in and an "insert a cartridge" message in Framebuffer A (640x384, RGB565), and a trap screen.
 - `vchost`: window or headless run at 18 MHz and 60 fps, with the boot ROM and a cartridge given on the command line.
 - `n32asm`: assembler and disassembler with a preprocessor, and the `rscv` and `rom` outputs.
 - `n32pack`: builds a `.n32` cartridge from a JSON manifest, the chunks of `n32asm` and asset files.
 
-Everything else (inputs, audio, DMA, DSP, memory card) is not built and is not documented here.
+Everything else (inputs, audio, MPU, memory card) is not built and is not documented here.
 
 ## Pages
 
@@ -46,6 +47,7 @@ Everything else (inputs, audio, DMA, DSP, memory card) is not built and is not d
 | [Memory map](console/memory-map.md) | Zones, addresses and sizes of the address space |
 | [libvc C API](console/libvc-api.md) | The functions a host calls |
 | [Video chip](console/video.md) | Registers, frame sequence, layers, sprites, text, raster table and the video RAM formats |
+| [DMA](console/dma.md) | Channels, registers, checks and error codes, timing, end event, waiting for a copy |
 
 ### CPU
 

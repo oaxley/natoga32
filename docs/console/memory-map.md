@@ -160,6 +160,7 @@ The I/O region holds the registers of the devices. It is not memory: each access
 | Slot | Device | Page 0 |
 |------|--------|--------|
 | 0 | Video | `0x0800_0000`, see [Video chip: registers](video.md#registers) |
+| 1 | DMA | `0x0800_2000`, see [DMA: registers](dma.md#registers) |
 | 5 | Cartridge | `0x0800_A000`, see [Registers](cartridge/console-view.md#registers) |
 | Others | Not built | Every access faults |
 

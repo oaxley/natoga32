@@ -162,7 +162,7 @@ A sleeping thread has a waitkey (an event code), a wake-up cycle, or both.
 It wakes at the first of these:
 
 - `wake.t` with the same waitkey, from another thread;
-- the host triggers the same event with `vc_triggerEvent`;
+- the host triggers the same event with `vc_triggerEvent`, or a device raises it (`HW_VBLANK`, `HW_DMAn`);
 - the global cycle counter reaches `sleep_until`.
 
 A woken thread becomes Ready, and its `waitkey` and `sleep_until` return to 0.

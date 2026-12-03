@@ -1,0 +1,432 @@
+/* -*- coding: utf-8 -*-
+ * vim: filetype=cpp
+ *
+ * This source file is subject to the MIT License
+ * that is bundled with this package in the file LICENSE.txt.
+ * It is also available through the Internet at this address:
+ * https://opensource.org/license/mit
+ *
+ * @author	Sebastien LEGRAND
+ * @license	MIT License
+ *
+ * @brief	Tests - DMA device: registers, checks, timing, end (08)
+ */
+
+#include <catch2/catch_all.hpp>
+
+#include "core/dma.h"
+#include "core/memory.h"
+#include "core/cartridge.h"
+#include "cartridge_builder.h"
+
+using namespace vc;
+
+namespace
+{
+
+constexpr u32 ASSET_SIZE = 0x100;               // asset id 1: counting pattern
+
+u32 reg(u32 channel, u32 r)
+{
+    return DMA_CH_BASE + channel * DMA_CH_SIZE + r;
+}
+
+std::vector<u8> cartridgeFile()
+{
+    std::vector<u8> pattern(ASSET_SIZE);
+    for (size_t i = 0; i < pattern.size(); ++i) {
+        pattern[i] = static_cast<u8>(i + 1);
+    }
+    test::CartBuilder builder;
+    builder.chunks.push_back({ "TILS", pattern, 0 });
+    return builder.build();
+}
+
+struct DmaTest
+{
+    Memory mem;
+    Cartridge cart;
+    Dma dma;
+
+    // rights and time of the next start
+    Mode mode = Mode::M;
+    Mode thread_mode = Mode::M;
+    int tid = 0;
+    u64 cycle = 100;
+
+    DmaTest()
+    {
+        cart.insert(cartridgeFile());
+        cart.check();
+    }
+
+    DmaStart info()
+    {
+        return DmaStart{ mode, thread_mode, tid, cycle, mem, cart };
+    }
+
+    bool write(u32 offset, u32 value, u32 size = 4)
+    {
+        u32 event = 0;
+        return dma.writeRegister(offset, size, value, info(), event);
+    }
+
+    u32 read(u32 offset)
+    {
+        u32 value = 0xDEAD;
+        REQUIRE(dma.readRegister(offset, 4, value));
+        return value;
+    }
+
+    /// fill the group of a channel and store `ctl`; returns the event raised by the store (0 = none)
+    u32 start(u32 n, u32 src, u32 src_offset, u32 dst, u32 len, u32 ctl = DMA_CTL_START)
+    {
+        REQUIRE(write(reg(n, DMA_SRC), src));
+        REQUIRE(write(reg(n, DMA_SRC_OFFSET), src_offset));
+        REQUIRE(write(reg(n, DMA_DST), dst));
+        REQUIRE(write(reg(n, DMA_LEN), len));
+        u32 event = 0;
+        REQUIRE(dma.writeRegister(reg(n, DMA_CTL), 4, ctl, info(), event));
+        return event;
+    }
+
+    u32 error(u32 n)
+    {
+        return read(reg(n, DMA_STATUS)) >> DMA_STATUS_ERROR_SHIFT;
+    }
+
+    void fill(u32 addr, u32 len, u8 first)
+    {
+        for (u32 i = 0; i < len; ++i) {
+            mem.write8(addr + i, static_cast<u8>(first + i));
+        }
+    }
+
+    bool equals(u32 addr, u32 len, u8 first)
+    {
+        for (u32 i = 0; i < len; ++i) {
+            if (mem.read8(addr + i) != static_cast<u8>(first + i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// start a refused transfer and check the common rules: code, nothing written, idle, event at once
+    void refused(u32 n, u32 src, u32 src_offset, u32 dst, u32 len, u32 code, u32 ctl = DMA_CTL_START)
+    {
+        // the first destination bytes that are plain RAM get a marker, checked again at the end
+        const bool ram = dmaRangeAllowed(dst, 4, zones::Access::Store, Mode::M, tid);
+        if (ram) {
+            mem.write32(dst, 0x5A5A'5A5A);
+        }
+        const u32 event = start(n, src, src_offset, dst, len, ctl);
+        CHECK(event == HW_DMA0 + n);
+        CHECK(error(n) == code);
+        CHECK_FALSE(dma.isBusy(n));
+        CHECK(dma.nextEndCycle() == DMA_NO_END);
+        dma.process(DMA_NO_END - 1, mem);
+        if (ram) {
+            CHECK(mem.read32(dst) == 0x5A5A'5A5A);
+        }
+    }
+};
+
+} // namespace
+
+
+TEST_CASE("DMA register page", "[dma]") {
+    DmaTest t;
+
+    SECTION("reset values") {
+        REQUIRE(t.read(DMA_ID) == DMA_ID_VALUE);
+        for (u32 n = 0; n < DMA_CHANNELS; ++n) {
+            for (u32 r = 0; r <= DMA_STATUS; r += 4) {
+                REQUIRE(t.read(reg(n, r)) == 0);
+            }
+        }
+    }
+
+    SECTION("byte and half accesses fault") {
+        u32 value = 0;
+        REQUIRE_FALSE(t.dma.readRegister(DMA_ID, 1, value));
+        REQUIRE_FALSE(t.dma.readRegister(reg(0, DMA_LEN), 2, value));
+        REQUIRE_FALSE(t.write(reg(0, DMA_LEN), 1, 1));
+        REQUIRE_FALSE(t.write(reg(0, DMA_LEN), 1, 2));
+    }
+
+    SECTION("reserved offsets fault") {
+        u32 value = 0;
+        for (u32 off : { 0x004u, 0x01Cu, reg(0, 0x18), reg(3, 0x1C), reg(4, 0), 0xFFCu }) {
+            REQUIRE_FALSE(t.dma.readRegister(off, 4, value));
+            REQUIRE_FALSE(t.write(off, 0));
+        }
+    }
+
+    SECTION("DMA_ID and STATUS are read-only") {
+        REQUIRE_FALSE(t.write(DMA_ID, 0));
+        REQUIRE_FALSE(t.write(reg(2, DMA_STATUS), 0));
+    }
+
+    SECTION("registers keep their value; the start bit reads 0") {
+        REQUIRE(t.write(reg(1, DMA_SRC), 0x1234));
+        REQUIRE(t.write(reg(1, DMA_CTL), DMA_CTL_DIR));
+        REQUIRE(t.read(reg(1, DMA_SRC)) == 0x1234);
+        REQUIRE(t.read(reg(1, DMA_CTL)) == DMA_CTL_DIR);
+
+        t.start(3, MMAP_HEAP, 0, MMAP_HEAP + 0x100, 8);
+        REQUIRE(t.read(reg(3, DMA_CTL)) == 0);
+        t.dma.process(t.dma.endCycle(3), t.mem);
+        REQUIRE(t.read(reg(3, DMA_SRC)) == MMAP_HEAP);
+        REQUIRE(t.read(reg(3, DMA_DST)) == MMAP_HEAP + 0x100);
+        REQUIRE(t.read(reg(3, DMA_LEN)) == 8);
+    }
+
+    SECTION("CTL with bit 0 = 0 starts nothing and checks nothing") {
+        REQUIRE(t.start(3, 0, 0, 0, 0, 0) == 0);
+        REQUIRE(t.read(reg(3, DMA_STATUS)) == 0);
+    }
+}
+
+
+TEST_CASE("DMA channel 3 copy and timing", "[dma]") {
+    DmaTest t;
+    const u32 src = MMAP_HEAP;
+    const u32 dst = MMAP_HEAP + 0x2'0000;
+
+    for (u32 len : { 1u, 3u, 4u, 5u, 0x1'0000u }) {
+        DYNAMIC_SECTION("LEN = " << len) {
+            t.fill(src, len, 0x10);
+            REQUIRE(t.start(DMA_CH_MEM, src, 0, dst, len) == 0);
+
+            const u64 end = t.cycle + DMA_SETUP_CYCLES + (len + 3) / 4;
+            REQUIRE(t.dma.endCycle(DMA_CH_MEM) == end);
+            REQUIRE(t.dma.nextEndCycle() == end);
+            REQUIRE(t.read(reg(DMA_CH_MEM, DMA_STATUS)) == DMA_STATUS_BUSY);
+
+            REQUIRE(t.dma.process(end - 1, t.mem) == 0);
+            REQUIRE(t.mem.read8(dst) == 0);
+            REQUIRE(t.dma.isBusy(DMA_CH_MEM));
+
+            REQUIRE(t.dma.process(end, t.mem) == (1u << DMA_CH_MEM));
+            REQUIRE(t.equals(dst, len, 0x10));
+            REQUIRE(t.mem.read8(dst + len) == 0);
+            REQUIRE(t.read(reg(DMA_CH_MEM, DMA_STATUS)) == 0);
+            REQUIRE(t.dma.nextEndCycle() == DMA_NO_END);
+        }
+    }
+
+    SECTION("the source is read at the start") {
+        t.fill(src, 16, 0x10);
+        t.start(DMA_CH_MEM, src, 0, dst, 16);
+        t.fill(src, 16, 0x80);
+        t.dma.process(t.dma.endCycle(DMA_CH_MEM), t.mem);
+        REQUIRE(t.equals(dst, 16, 0x10));
+    }
+
+    SECTION("overlap forward and backward give the memmove result") {
+        t.fill(src, 16, 0x10);
+        t.start(DMA_CH_MEM, src, 0, src + 4, 16);
+        t.dma.process(t.dma.endCycle(DMA_CH_MEM), t.mem);
+        REQUIRE(t.equals(src + 4, 16, 0x10));
+
+        t.fill(dst, 16, 0x40);
+        t.start(DMA_CH_MEM, dst + 4, 0, dst, 12);
+        t.dma.process(t.dma.endCycle(DMA_CH_MEM), t.mem);
+        REQUIRE(t.equals(dst, 12, 0x44));
+    }
+
+    SECTION("a start while busy is refused, raises no event and leaves the transfer alone") {
+        t.fill(src, 8, 0x10);
+        t.start(DMA_CH_MEM, src, 0, dst, 8);
+        const u64 end = t.dma.endCycle(DMA_CH_MEM);
+
+        t.cycle += 1;
+        REQUIRE(t.start(DMA_CH_MEM, src, 0, dst + 0x100, 0x1000) == 0);         // no event: the copy has not ended
+        REQUIRE(t.read(reg(DMA_CH_MEM, DMA_STATUS)) == (DMA_STATUS_BUSY | DMA_ERR_BUSY << DMA_STATUS_ERROR_SHIFT));
+        REQUIRE(t.dma.endCycle(DMA_CH_MEM) == end);
+
+        t.dma.process(end, t.mem);
+        REQUIRE(t.equals(dst, 8, 0x10));
+        REQUIRE(t.mem.read8(dst + 0x100) == 0);
+        REQUIRE(t.read(reg(DMA_CH_MEM, DMA_STATUS)) == 0);
+    }
+
+    SECTION("two channels ending at the same cycle are applied in channel order") {
+        t.fill(src, 8, 0x10);
+        t.fill(src + 0x100, 8, 0x50);
+        t.start(DMA_CH_MEM, src + 0x100, 0, dst, 8);
+        t.start(DMA_CH_CART, 1, 0, dst, 8);
+        REQUIRE(t.dma.endCycle(0) == t.dma.endCycle(3));
+        REQUIRE(t.dma.process(t.dma.endCycle(3), t.mem) == 0b1001);
+        REQUIRE(t.equals(dst, 8, 0x50));                        // channel 3 wrote last
+    }
+
+    SECTION("reset drops a transfer in progress") {
+        t.fill(src, 8, 0x10);
+        t.start(DMA_CH_MEM, src, 0, dst, 8);
+        t.dma.reset();
+        REQUIRE_FALSE(t.dma.isBusy(DMA_CH_MEM));
+        REQUIRE(t.dma.nextEndCycle() == DMA_NO_END);
+        REQUIRE(t.dma.process(t.cycle + 100, t.mem) == 0);
+        REQUIRE(t.mem.read8(dst) == 0);
+        REQUIRE(t.read(reg(DMA_CH_MEM, DMA_SRC)) == 0);
+    }
+}
+
+
+TEST_CASE("DMA channel 0 copies a cartridge asset", "[dma]") {
+    DmaTest t;
+
+    SECTION("part of an asset into RAM and into VRAM") {
+        REQUIRE(t.start(DMA_CH_CART, 1, 0x10, MMAP_HEAP, 0x20) == 0);
+        t.dma.process(t.dma.endCycle(0), t.mem);
+        REQUIRE(t.equals(MMAP_HEAP, 0x20, 0x11));
+
+        REQUIRE(t.start(DMA_CH_CART, 1, 0, MMAP_VIDEO_RAM + 0x100, ASSET_SIZE) == 0);
+        t.dma.process(t.dma.endCycle(0), t.mem);
+        REQUIRE(t.equals(MMAP_VIDEO_RAM + 0x100, ASSET_SIZE, 0x01));
+    }
+
+    SECTION("code 5: bad id, invalid cartridge") {
+        t.refused(DMA_CH_CART, 2, 0, MMAP_HEAP, 4, DMA_ERR_ASSET);
+        t.cart.eject();
+        t.cart.check();
+        t.refused(DMA_CH_CART, 0, 0, MMAP_HEAP, 4, DMA_ERR_ASSET);
+    }
+
+    SECTION("code 6: one byte past the asset") {
+        REQUIRE(t.start(DMA_CH_CART, 1, 1, MMAP_HEAP, ASSET_SIZE - 1) == 0);
+        t.dma.process(t.dma.endCycle(0), t.mem);
+        t.refused(DMA_CH_CART, 1, 1, MMAP_HEAP, ASSET_SIZE, DMA_ERR_ASSET_END);
+        t.refused(DMA_CH_CART, 1, 0xFFFF'FFFF, MMAP_HEAP, 2, DMA_ERR_ASSET_END);
+    }
+}
+
+
+TEST_CASE("DMA errors", "[dma]") {
+    DmaTest t;
+    t.mem.write8(MMAP_HEAP + 0x1000, 0x77);
+
+    SECTION("code 2: zero length") {
+        t.refused(DMA_CH_MEM, MMAP_HEAP, 0, MMAP_HEAP + 0x1000, 0, DMA_ERR_ZERO_LEN);
+    }
+
+    SECTION("code 7: bad control") {
+        t.refused(DMA_CH_MEM, MMAP_HEAP, 0, MMAP_HEAP + 0x1000, 4, DMA_ERR_CTL, DMA_CTL_START | 0x4);
+        t.refused(DMA_CH_MEM, MMAP_HEAP, 0, MMAP_HEAP + 0x1000, 4, DMA_ERR_CTL, DMA_CTL_START | DMA_CTL_DIR);
+        t.refused(DMA_CH_CART, 1, 0, MMAP_HEAP + 0x1000, 4, DMA_ERR_CTL, DMA_CTL_START | DMA_CTL_DIR);
+        t.refused(DMA_CH_MEM, MMAP_HEAP, 4, MMAP_HEAP + 0x1000, 4, DMA_ERR_CTL);
+        t.refused(DMA_CH_MPU, MMAP_HEAP, 0, MMAP_HEAP + 0x1000, 4, DMA_ERR_CTL);                 // SRC on device -> memory
+        t.refused(DMA_CH_MPU, MMAP_HEAP, 0, MMAP_HEAP + 0x1000, 4, DMA_ERR_CTL, DMA_CTL_START | DMA_CTL_DIR); // DST on memory -> device
+    }
+
+    SECTION("code 8: the memory card and the MPU are not built") {
+        t.refused(DMA_CH_CARD, 0, 0, MMAP_HEAP, 4, DMA_ERR_NO_DEVICE);
+        t.refused(DMA_CH_MPU, MMAP_HEAP, 0, 0, 4, DMA_ERR_NO_DEVICE, DMA_CTL_START | DMA_CTL_DIR);
+    }
+
+    SECTION("code 10: channel 1 by a thread in U, even before the device checks") {
+        t.thread_mode = Mode::U;
+        t.mode = Mode::U;
+        t.refused(DMA_CH_CARD, 0, 0, MMAP_HEAP, 0, DMA_ERR_MODE);
+    }
+
+    SECTION("check order: busy before everything else") {
+        t.start(DMA_CH_MEM, MMAP_HEAP, 0, MMAP_HEAP + 0x100, 4);
+        t.start(DMA_CH_MEM, 0, 4, 0, 0, DMA_CTL_START | 0x4);
+        REQUIRE(t.error(DMA_CH_MEM) == DMA_ERR_BUSY);
+    }
+
+    SECTION("a refused start writes nothing; a new good start clears the code") {
+        t.refused(DMA_CH_MEM, MMAP_HEAP, 0, MMAP_ROM_BOOT_LOADER, 4, DMA_ERR_DST);
+        REQUIRE(t.mem.read8(MMAP_HEAP + 0x1000) == 0x77);
+        REQUIRE(t.start(DMA_CH_MEM, MMAP_HEAP, 0, MMAP_HEAP + 0x100, 4) == 0);
+        REQUIRE(t.read(reg(DMA_CH_MEM, DMA_STATUS)) == DMA_STATUS_BUSY);
+    }
+}
+
+
+TEST_CASE("DMA rights in U", "[dma][privilege]") {
+    DmaTest t;
+    t.mode = Mode::U;
+    t.thread_mode = Mode::U;
+    t.tid = 2;
+    const u32 heap = MMAP_HEAP;
+
+    SECTION("allowed: heap, VRAM, Audio RAM, own stack, .text and .rodata as sources") {
+        REQUIRE(t.start(DMA_CH_MEM, MMAP_CODE, 0, heap, 16) == 0);
+        t.dma.process(DMA_NO_END - 1, t.mem);
+        REQUIRE(t.start(DMA_CH_MEM, MMAP_RODATA, 0, MMAP_VIDEO_RAM, 16) == 0);
+        t.dma.process(DMA_NO_END - 1, t.mem);
+        REQUIRE(t.start(DMA_CH_MEM, MMAP_AUDIO_RAM, 0, STACK_BOTTOM(2), MMAP_THREAD_STACK_SIZE) == 0);
+        t.dma.process(DMA_NO_END - 1, t.mem);
+        REQUIRE(t.start(DMA_CH_MEM, MMAP_VIDEO_RAM + MMAP_VRAM_SIZE - 8, 0, heap, 16) == 0);    // VRAM into the heap
+    }
+
+    SECTION("destinations refused") {
+        for (u32 dst : std::initializer_list<u32>{ MMAP_ROM_RAM, MMAP_ROM_BOOT_LOADER, MMAP_CART_HEADER, MMAP_CART_WINDOW, MMAP_CARD_RAM,
+                         IO_BASE, IO_DMA, static_cast<u32>(MMAP_CARD_RAM + MMAP_CARD_RAM_SIZE), MMAP_CODE, MMAP_RODATA,
+                         STACK_BOTTOM(1), STACK_BOTTOM(2) - 4 }) {
+            CAPTURE(dst);
+            t.refused(DMA_CH_MEM, heap, 0, dst, 4, DMA_ERR_DST);
+        }
+    }
+
+    SECTION("a range that runs into a refused zone") {
+        t.refused(DMA_CH_MEM, heap, 0, MMAP_CODE - 4, 8, DMA_ERR_DST);              // .data into .text
+        t.refused(DMA_CH_MEM, heap, 0, STACK_TOP(2) - 4, 8, DMA_ERR_DST);           // own stack into the next guard
+        t.refused(DMA_CH_MEM, MMAP_CARD_RAM + MMAP_CARD_RAM_SIZE - 4, 0, heap, 8, DMA_ERR_SRC);
+    }
+
+    SECTION("a range that wraps past 0xFFFF_FFFF") {
+        t.refused(DMA_CH_MEM, heap, 0, 0xFFFF'FFF0, 0x20, DMA_ERR_DST);
+        t.refused(DMA_CH_MEM, 0xFFFF'FFFC, 0, heap, 8, DMA_ERR_SRC);
+    }
+
+    SECTION("sources refused") {
+        for (u32 src : { MMAP_ROM_RAM, MMAP_ROM_BOOT_LOADER, MMAP_CART_HEADER, MMAP_CART_WINDOW, IO_DMA, STACK_BOTTOM(0) }) {
+            CAPTURE(src);
+            t.refused(DMA_CH_MEM, src, 0, heap, 4, DMA_ERR_SRC);
+        }
+    }
+}
+
+
+TEST_CASE("DMA with a huge LEN is refused before any copy (08 3.4)", "[dma]") {
+    DmaTest t;
+    const Mode mode = GENERATE(Mode::M, Mode::U);
+    t.mode = mode;
+    t.thread_mode = mode;
+    CAPTURE(mode == Mode::U);
+
+    t.refused(DMA_CH_MEM, MMAP_HEAP, 0, MMAP_VIDEO_RAM, 0xFFFF'FFFF, DMA_ERR_SRC);
+    t.refused(DMA_CH_MEM, MMAP_VIDEO_RAM, 0, MMAP_HEAP, 0xFFFF'FFFF, DMA_ERR_SRC);  // the source is checked first
+    t.refused(DMA_CH_MEM, MMAP_HEAP, 0, MMAP_HEAP + 0x1000, 0x8000'0000, DMA_ERR_SRC);
+    t.refused(DMA_CH_CART, 1, 0, MMAP_HEAP, 0xFFFF'FFFF, DMA_ERR_ASSET_END);
+    t.refused(DMA_CH_CART, 1, 0x80, MMAP_HEAP, 0xFFFF'FF80, DMA_ERR_ASSET_END);        // offset + len wraps to 0
+}
+
+
+TEST_CASE("DMA rights in M", "[dma][privilege]") {
+    DmaTest t;
+    const u32 heap = MMAP_HEAP;
+
+    SECTION("ROM RAM, Card RAM, every stack and the ROM as a source are allowed") {
+        REQUIRE(t.start(DMA_CH_MEM, MMAP_ROM_BOOT_LOADER, 0, MMAP_ROM_RAM, 16) == 0);
+        t.dma.process(DMA_NO_END - 1, t.mem);
+        REQUIRE(t.start(DMA_CH_MEM, MMAP_CARD_RAM, 0, STACK_BOTTOM(5), 16) == 0);
+        t.dma.process(DMA_NO_END - 1, t.mem);
+        REQUIRE(t.start(DMA_CH_MEM, heap, 0, MMAP_CODE, 16) == 0);
+    }
+
+    SECTION("ROM as a destination, device zones and guards are still refused") {
+        for (u32 dst : { MMAP_ROM_BOOT_LOADER, MMAP_CART_HEADER, MMAP_CART_WINDOW, IO_BASE, IO_DMA, IO_CARTRIDGE,
+                         MMAP_STACK_BASE }) {
+            CAPTURE(dst);
+            t.refused(DMA_CH_MEM, heap, 0, dst, 4, DMA_ERR_DST);
+        }
+        t.refused(DMA_CH_MEM, MMAP_CART_HEADER, 0, heap, 4, DMA_ERR_SRC);
+        t.refused(DMA_CH_MEM, MMAP_CART_WINDOW, 0, heap, 4, DMA_ERR_SRC);
+    }
+}
