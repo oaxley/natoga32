@@ -77,8 +77,8 @@ The windowed mode starts when `--frames` is 0 (the default).
 
 One loop turn does these steps:
 
-1. It reads the pending events (keys, close button).
-2. It runs one console frame with `vc_runFrame`.
+1. It reads the pending events (keys, close button, gamepads, mouse) and passes the inputs to the console, see [Inputs](#inputs).
+2. It runs one console frame with `vc_runFrame`, then sends the rumble and the mouse capture the program asked for.
 3. It copies the framebuffer into an SDL texture and shows it. The texture is created again when the [video mode](../console/video.md#modes) changes the picture size.
 4. It waits for the next frame, see [Frame pacing](#frame-pacing).
 
@@ -95,6 +95,29 @@ The console does not know about the scale.
 The close button of the window quits too.
 The reset applies the pending cartridge change as any `vc_reset` does, see [libvc C API](../console/libvc-api.md#lifecycle).
 `vchost` never changes the cartridge after start-up, so a reset checks the same file again.
+
+`R` and `Esc` also reach the console as keys: a program that reads the keyboard sees them.
+
+## Inputs
+
+`vchost` gives the console its devices with a fixed assignment:
+
+| Console device | Host device |
+|----------------|-------------|
+| Controllers 0–3 | Gamepads, in the order they are plugged in. An unplugged gamepad frees its controller; a fifth is ignored |
+| Keyboard | The system keyboard: held keys, modifiers, typed text and editing keys |
+| Mouse | The system mouse, over the picture |
+| Light guns | None |
+
+- Gamepads use SDL's standard layout. Face buttons go by position: the bottom one is A.
+- Sticks are passed raw; triggers are scaled from 0–32,767 to 0–255.
+- Typed text follows the system keyboard layout and auto-repeat. Characters outside the [code table](../console/inputs.md#text-buffer) are dropped.
+- The mouse position is the pointer position scaled from the window to the picture of the current video mode. The host pointer is hidden over the window.
+- Rumble is sent after each frame for 100 ms and renewed while the program keeps it on, so the motors stop if the host stalls.
+- When the program sets the capture request, the mouse is captured (relative mode) while the window has the focus. Losing the focus releases it.
+
+A mapping file (choosing which device is which controller, arcade encoders, light guns) is not built yet.
+See [Inputs](../console/inputs.md) for what the program reads.
 
 ## Headless mode
 

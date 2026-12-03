@@ -11,6 +11,7 @@ This page describes the NATOGA32 console as a program sees it, and links to the 
 | Cartridge device | Shows the inserted `.n32` file to the program through a header zone, registers and a 256 KiB window inside one asset. |
 | Video chip | Composes a picture at each vblank from backgrounds, sprites, a GP buffer and a text layer, into framebuffer A or B. The host shows it on the screen. |
 | DMA | Copies cartridge assets and memory blocks alongside the CPU, 4 bytes per cycle per channel, with an end event. |
+| Inputs | 4 controllers, a keyboard, a mouse and 2 light guns, latched once per frame at vblank. |
 
 There is no operating system. The boot ROM runs first, and a program talks to the hardware by reading and writing memory and CSR registers.
 
@@ -54,12 +55,18 @@ See the [libvc C API](libvc-api.md) for the functions, and [vchost](../host/vcho
 The DMA has 4 channels. Channel 0 copies a part of a cartridge asset into memory, channel 3 copies memory to memory.
 A copy runs alongside the CPU and ends with the event `HW_DMAn`. See [DMA](dma.md).
 
+## The inputs
+
+The input device shows 4 controllers, a keyboard with a 64-character text buffer, a mouse and 2 light guns.
+The host passes their state at any time; the device latches it at each vblank, before `HW_VBLANK`. See [Inputs](inputs.md).
+
 ## See also
 
 - [Memory map](memory-map.md)
 - [libvc C API](libvc-api.md)
 - [Video chip](video.md)
 - [DMA](dma.md)
+- [Inputs](inputs.md)
 - [CPU](cpu/README.md)
 - [Cartridge](cartridge/README.md)
 - [Boot ROM](../rom/README.md)

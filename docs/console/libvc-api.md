@@ -115,6 +115,30 @@ The shown buffer and the size can change at each vblank (double buffering, a mod
 `VC_VIDEO_WIDTH` x `VC_VIDEO_HEIGHT` (640 x 384) is the size after a reset.
 See [Video chip](video.md) and [Framebuffer A](memory-map.md#framebuffer-a).
 
+## Inputs
+
+These functions write a **pending state**. The host calls them at any time; the console copies the pending state into its input registers at the end of each frame that runs.
+The value formats are those of the registers, see [Inputs](inputs.md). An out-of-range controller or gun index is ignored, and so is a console that is not initialized.
+
+| Function | What it does |
+|----------|--------------|
+| `void vc_setPadConnected(console, n, connected, can_rumble)` | Controller n (0–3) plugged in or not; `can_rumble` if it has motors. |
+| `void vc_setPadState(console, n, buttons, stick_l, stick_r, triggers)` | Whole state of controller n: `PAD_*` bits, sticks (X bits 0–15, Y bits 16–31), triggers (L2 bits 0–7, R2 bits 8–15). The L2 / R2 bits are computed from the triggers. |
+| `uint32_t vc_getPadRumble(console, n)` | `PAD_RUMBLE` of controller n, as the program wrote it. Read it after each frame. |
+| `void vc_setKeyboardConnected(console, connected)` | Keyboard plugged in or not. |
+| `void vc_setKeyHeld(console, usage_id, held)` | Key position 0–127 (USB HID usage id, the SDL scancode) held or released. |
+| `void vc_setKeyMods(console, mods)` | Modifiers held: `KEY_MOD_*` bits. |
+| `void vc_queueKeyChar(console, entry)` | Appends one text entry. At most 256 wait between two frames; more are dropped and set the overflow. |
+| `void vc_setMouseConnected(console, connected)` | Mouse plugged in or not. |
+| `void vc_setMouse(console, x, y, inside, captured, buttons)` | Position in pixels of the picture (`vc_getVideoSize`), pointer inside the picture, capture granted, `MOUSE_BTN_*` bits. |
+| `void vc_addMouseMotion(console, dx, dy, wheel)` | Movement and wheel steps since the last call, summed until the frame ends. |
+| `bool vc_getMouseCapture(console)` | `MOUSE_CTRL` bit 0: the program asks for the mouse capture. |
+| `void vc_setGunConnected(console, g, connected)` | Light gun g (0–1) plugged in or not. |
+| `void vc_setGun(console, g, x, y, buttons)` | Gun position in picture pixels and `GUN_*` bits. |
+
+A button pressed and released between two frames is seen pressed for one frame.
+A host that records these calls per frame and makes them again before the same frames gets the same run.
+
 ## Memory, CPU and thread inspection
 
 These functions are for debugging. They do not run any cycle.
@@ -193,6 +217,7 @@ cc -I ../core/console/include vc_example.c core/console/libvc.a -lstdc++ -o vc_e
 - [Console](README.md)
 - [Memory map](memory-map.md)
 - [Cartridge insertion](cartridge/insertion.md)
+- [Inputs](inputs.md)
 - [vchost](../host/vchost.md)
 - [Architecture](../overview/architecture.md)
 - [Building](../overview/building.md)
