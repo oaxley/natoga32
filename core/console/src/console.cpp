@@ -61,6 +61,7 @@ bool Console::initialize()
         cpu_ = std::make_unique<CPU>(*memory_);
         cpu_->setCartridge(&cartridge_);
         cpu_->setVideo(&video_);
+        cpu_->setDma(&dma_);
 
         // Set state to ready
         state_ = ConsoleState::Ready;
@@ -95,9 +96,10 @@ void Console::reset()
     }
     cartridge_.check();
 
-    // Reset CPU and video chip
+    // Reset CPU, video chip and DMA (a transfer in progress is dropped, 08 3.9)
     cpu_->reset();
     video_.reset();
+    dma_.reset();
 
     // Clear error state
     clearError();

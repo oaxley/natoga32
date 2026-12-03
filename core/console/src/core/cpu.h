@@ -28,6 +28,7 @@ namespace vc
 {
 
 class Video;
+class Dma;
 // forward declarations
 class Memory;
 class Cartridge;
@@ -65,6 +66,9 @@ public:
     // video chip of I/O slot 0 (nullptr = none, its page faults)
     void setVideo(Video* video);
 
+    // DMA of I/O slot 1 (nullptr = none, its page faults); its ends are applied by tick() (08)
+    void setDma(Dma* dma);
+
     // debug access
     CPUThread& getThread(int id);
     // CSR of a thread (shared CSRs give the same value for every thread), no trap
@@ -88,6 +92,7 @@ private:
     Memory& mem_;
     const Cartridge* cartridge_ = nullptr;
     Video* video_ = nullptr;
+    Dma* dma_ = nullptr;
     CPUState cpu_state_;
 
     //----- private methods
@@ -100,6 +105,7 @@ private:
     void endT();
     void newT(u8 rd, u8 rs1, u8 rs2);
     bool stackOverflowed();
+    void applyDmaEnds();
 
     // interruption / exception trigger
     void triggerTrap(bool is_interrupt, u32 cause, u32 trap_value = 0);

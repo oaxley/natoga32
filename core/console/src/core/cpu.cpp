@@ -29,6 +29,7 @@
 #include "helpers.h"
 #include "cpu.h"
 #include "video.h"
+#include "dma.h"
 #include "cpu_thread.h"
 #include "csr.h"
 #include "zones.h"
@@ -75,6 +76,9 @@ void CPU::reset()
 
 void CPU::tick()
 {
+    // DMA ends of this cycle come before its instruction (08 3.6)
+    applyDmaEnds();
+
     if (cpu_state_ == CPUState::Idle) {
         // time keeps going while every thread sleeps
         total_cycles_++;
@@ -97,12 +101,21 @@ void CPU::tick()
 // same result as calling tick() repeatedly while idle, in a single jump
 u64 CPU::skipIdle(u64 max_cycles)
 {
+    applyDmaEnds();
     if (cpu_state_ != CPUState::Idle || max_cycles == 0) {
         return 0;
     }
 
     // an idle tick always consumes one cycle before checking the sleepers
     u64 cycles = max_cycles;
+
+    // never jump over a DMA end (08 3.5): stop on its cycle, the next tick applies it
+    if (dma_ != nullptr) {
+        const u64 end = dma_->nextEndCycle();
+        if (end != DMA_NO_END) {
+            cycles = std::min(cycles, (end > total_cycles_) ? end - total_cycles_ : 1);
+        }
+    }
     for (const auto& t : threads_) {
         if (t.getState() == ThreadState::Sleeping && t.getSleepUntil() > 0) {
             u64 until = t.getSleepUntil();
@@ -160,6 +173,25 @@ void CPU::pokeCSR(u16 csr, u32 value, int tid)
 void CPU::setVideo(Video* video)
 {
     video_ = video;
+}
+
+void CPU::setDma(Dma* dma)
+{
+    dma_ = dma;
+}
+
+// apply the DMA transfers whose end cycle is reached and wake their waiters (08 3.6)
+void CPU::applyDmaEnds()
+{
+    if (dma_ == nullptr || total_cycles_ < dma_->nextEndCycle()) {
+        return;
+    }
+    const u32 ended = dma_->process(total_cycles_, mem_);
+    for (u32 n = 0; n < DMA_CHANNELS; n++) {
+        if (ended & (1u << n)) {
+            wakeThreadOnEvent(HW_DMA0 + n);
+        }
+    }
 }
 
 void CPU::setCartridge(const Cartridge* cart)
@@ -477,6 +509,9 @@ bool CPU::busRead(u32 addr, u32 size, u32& value)
             if (video_ != nullptr && addr >= IO_VIDEO && addr < IO_VIDEO + IO_PAGE_SIZE) {
                 return video_->readRegister(addr - IO_VIDEO, size, value);
             }
+            if (dma_ != nullptr && addr >= IO_DMA && addr < IO_DMA + IO_PAGE_SIZE) {
+                return dma_->readRegister(addr - IO_DMA, size, value);
+            }
             return false;
     }
     return false;
@@ -505,6 +540,19 @@ bool CPU::busWrite(u32 addr, u32 size, u32 value)
             }
             if (video_ != nullptr && addr >= IO_VIDEO && addr < IO_VIDEO + IO_PAGE_SIZE) {
                 return video_->writeRegister(addr - IO_VIDEO, size, value);
+            }
+            if (dma_ != nullptr && addr >= IO_DMA && addr < IO_DMA + IO_PAGE_SIZE) {
+                // the start cycle is the counter value after this store (08 3.5)
+                const CPUThread& thread = threads_[current_thread_];
+                const DmaStart start{ effectiveMode(thread), thread.getMode(), current_thread_, total_cycles_ + 1, mem_, cartridge() };
+                u32 event = 0;
+                if (!dma_->writeRegister(addr - IO_DMA, size, value, start, event)) {
+                    return false;
+                }
+                if (event != 0) {
+                    wakeThreadOnEvent(event);
+                }
+                return true;
             }
             return false;
 

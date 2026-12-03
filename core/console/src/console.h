@@ -23,6 +23,7 @@
 #include "vc/types.h"
 #include "core/cartridge.h"
 #include "core/video.h"
+#include "core/dma.h"
 
 namespace vc
 {
@@ -157,6 +158,10 @@ public:
     Video& getVideo() { return video_; }
     const Video& getVideo() const { return video_; }
 
+    // DMA (08)
+    Dma& getDma() { return dma_; }
+    const Dma& getDma() const { return dma_; }
+
     //----- Error handling
 
     // Get last error message
@@ -171,6 +176,7 @@ private:
     std::unique_ptr<Memory> memory_;
     Cartridge cartridge_;                   // outlives cpu_, which reads its window
     Video video_;                           // outlives cpu_, which reaches its registers
+    Dma dma_;                               // outlives cpu_, which reaches its registers and applies its ends
     std::unique_ptr<CPU> cpu_;
 
     // insertion or removal requested since the last reset(), applied to cartridge_ by reset()
