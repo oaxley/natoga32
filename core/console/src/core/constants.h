@@ -35,6 +35,9 @@ constexpr u32 STACK_TOP(int slot) { return MMAP_STACK_BASE + (static_cast<u32>(s
 // page 0 of the video slot
 constexpr u32 IO_VIDEO               = IO_BASE + IO_SLOT_VIDEO * IO_SLOT_SIZE;
 
+// page 0 of the DMA slot
+constexpr u32 IO_DMA                 = IO_BASE + IO_SLOT_DMA * IO_SLOT_SIZE;
+
 // page 0 of the cartridge slot
 constexpr u32 IO_CARTRIDGE           = IO_BASE + IO_SLOT_CARTRIDGE * IO_SLOT_SIZE;
 
