@@ -117,6 +117,19 @@ The reset applies the pending cartridge change as any `vc_reset` does, see [libv
 - When the program sets the capture request, the mouse is captured (relative mode) while the window has the focus. Losing the focus releases it.
 
 A mapping file (choosing which device is which controller, arcade encoders, light guns) is not built yet.
+
+### Testing the inputs
+
+The build makes a test ROM next to `vchost`, `inputs.sys` (source `rom/tests/inputs.s`). Run it in place of the boot ROM:
+
+```bash
+build/core/host/vchost --rombios build/core/host/inputs.sys
+```
+
+It shows the input registers in hex each frame: controller 0 in full, controller 1 buttons, the keyboard, the mouse and the last text entry.
+The typed text appears on the bottom line (letters in capitals, `?` for a character the font cannot draw; Backspace erases, Enter clears).
+A yellow square follows the mouse. On controller 0, holding A runs the heavy motor and B the light one.
+The middle mouse button turns the capture request on and off. `Esc` still quits and `R` still resets.
 See [Inputs](../console/inputs.md) for what the program reads.
 
 ## Headless mode
