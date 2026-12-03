@@ -130,6 +130,12 @@ It shows the input registers in hex each frame: controller 0 in full, controller
 The typed text appears on the bottom line (letters in capitals, `?` for a character the font cannot draw; Backspace erases, Enter clears).
 A yellow square follows the mouse. On controller 0, holding A runs the heavy motor and B the light one.
 The middle mouse button turns the capture request on and off. `Esc` still quits and `R` still resets.
+
+Set `VC_INPUT_LOG` to print the gamepad events to the terminal: each gamepad and the controller it takes, each button press and release with the button value sent to the console, and each rumble change.
+
+```bash
+VC_INPUT_LOG=1 build/core/host/vchost --rombios build/core/host/inputs.sys
+```
 See [Inputs](../console/inputs.md) for what the program reads.
 
 ## Headless mode

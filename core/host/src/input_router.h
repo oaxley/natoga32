@@ -71,6 +71,9 @@ private:
     uint32_t last_usage_ = 0;
     bool last_repeat_ = false;
 
+    // VC_INPUT_LOG set: gamepad events and outputs printed to stderr
+    bool log_ = false;
+
     // mouse
     float mouse_wx_ = 0;
     float mouse_wy_ = 0;

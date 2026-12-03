@@ -12,6 +12,10 @@
  * @brief	SDL devices to the console input device (12 3.9)
  */
 
+// standard library headers
+#include <cstdio>
+#include <cstdlib>
+
 // program-specific headers
 #include "input_router.h"
 #include "input_codes.h"
@@ -78,6 +82,7 @@ hostinput::Mods modsOf(SDL_Keymod mod)
 InputRouter::InputRouter(VC_Console_t* console, SDL_Window* window)
     : console_(console), window_(window)
 {
+    log_ = std::getenv("VC_INPUT_LOG") != nullptr;
     vc_setKeyboardConnected(console_, true);
     vc_setMouseConnected(console_, true);
     SDL_StartTextInput(window_);
@@ -115,7 +120,16 @@ void InputRouter::handleEvent(const SDL_Event& event)
                 } else {
                     pads_[n].buttons &= ~bit;
                 }
+                if (log_) {
+                    std::fprintf(stderr, "[input] pad %d (id %u) button %d (%s) %s -> buttons %08X\n", n,
+                                 static_cast<unsigned>(event.gbutton.which), event.gbutton.button,
+                                 SDL_GetGamepadStringForButton(static_cast<SDL_GamepadButton>(event.gbutton.button)),
+                                 event.gbutton.down ? "down" : "up", pads_[n].buttons);
+                }
                 sendPad(n);
+            } else if (log_) {
+                std::fprintf(stderr, "[input] button %d from unassigned id %u\n", event.gbutton.button,
+                             static_cast<unsigned>(event.gbutton.which));
             }
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
@@ -198,6 +212,9 @@ void InputRouter::afterFrame()
             continue;
         }
         const uint32_t value = vc_getPadRumble(console_, n);
+        if (log_ && value != pad.rumble) {
+            std::fprintf(stderr, "[input] pad %u rumble %04X\n", n, value);
+        }
         if (value != 0 || pad.rumble != 0) {
             const auto heavy = static_cast<Uint16>((value & 0xFF) * 257);
             const auto light = static_cast<Uint16>(((value >> 8) & 0xFF) * 257);
@@ -239,6 +256,10 @@ void InputRouter::addGamepad(SDL_JoystickID id)
         const bool rumble = SDL_GetBooleanProperty(SDL_GetGamepadProperties(gp),
                                                    SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
         vc_setPadConnected(console_, n, true, rumble);
+        if (log_) {
+            std::fprintf(stderr, "[input] gamepad '%s' (id %u) -> controller %u, rumble %d\n",
+                         SDL_GetGamepadName(gp), static_cast<unsigned>(id), n, rumble ? 1 : 0);
+        }
         sendPad(static_cast<int>(n));
         return;
     }
