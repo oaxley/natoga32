@@ -31,6 +31,7 @@ type Preprocessor struct {
 	macroExpansions int // macro calls expanded so far, see maxMacroExpansions
 
 	modifiers []string // given to the lexer of each included file
+	floats    bool     // float literals in included files, see SetFloats
 }
 
 // New creates a new preprocessor
@@ -52,6 +53,12 @@ func (p *Preprocessor) SetIncludeDirs(dirs []string) {
 // (the same as the assembler's main lexer, see lexer.SetModifiers)
 func (p *Preprocessor) SetModifiers(names []string) {
 	p.modifiers = append([]string(nil), names...)
+}
+
+// SetFloats gives float literals to the lexer used for .include (the same as
+// the assembler's main lexer, see lexer.SetFloats)
+func (p *Preprocessor) SetFloats(on bool) {
+	p.floats = on
 }
 
 // Process preprocesses a list of tokens

@@ -61,6 +61,9 @@ const (
 	// Modifier: '%' and a name, written just before '(' (%hi(x) in n32asm).
 	// The lexer does not know the names; each assembler's parser does.
 	MODIFIER
+
+	// Float literal (1.5, 3e-4): only when the lexer has SetFloats(true) (n32mpu)
+	FLOAT
 )
 
 // String returns the string representation of a token type
@@ -105,6 +108,7 @@ func (t Type) String() string {
 		SKIP:        "SKIP",
 		COMMENT:     "COMMENT",
 		MODIFIER:    "MODIFIER",
+		FLOAT:       "FLOAT",
 	}
 	if int(t) < len(names) {
 		return names[t]

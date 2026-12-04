@@ -25,6 +25,14 @@ type Lexer struct {
 	err      error // first error found by Tokenize
 	// names read as a MODIFIER token after '%' (lower case), see SetModifiers
 	modifiers map[string]bool
+	// decimal float literals give FLOAT tokens, see SetFloats
+	floats bool
+}
+
+// SetFloats turns decimal float literals (1.5, 0.25, 3e-4, 2.5E+3) into FLOAT
+// tokens. Off by default: n32asm has no float literal (n32mpu turns it on)
+func (l *Lexer) SetFloats(on bool) {
+	l.floats = on
 }
 
 // SetModifiers sets the names that '%name' turns into a MODIFIER token
@@ -142,6 +150,14 @@ func (l *Lexer) peekNext() byte {
 		return 0
 	}
 	return l.input[l.pos+1]
+}
+
+// peekAt returns the character n places ahead (0 = current), 0 past the end
+func (l *Lexer) peekAt(n int) byte {
+	if l.pos+n >= len(l.input) {
+		return 0
+	}
+	return l.input[l.pos+n]
 }
 
 // advance consumes and returns the current character

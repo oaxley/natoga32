@@ -43,6 +43,10 @@ func (l *Lexer) scanNumber(first byte, row, col int) {
 		sb.WriteByte(l.advance())
 	}
 
+	if l.floats && l.scanFloatTail(&sb) {
+		l.addToken(token.FLOAT, sb.String(), row, col)
+		return
+	}
 	l.addToken(token.NUMBER, sb.String(), row, col)
 }
 
@@ -170,4 +174,33 @@ func (l *Lexer) scanModifier(row, col int) {
 	if len(value) > 1 {
 		l.addToken(token.IDENT, value[1:], row, col+1)
 	}
+}
+
+// scanFloatTail reads ".digits" and/or an exponent "e[+-]digits" after the
+// digits of a decimal number; false when there is neither (a plain NUMBER)
+func (l *Lexer) scanFloatTail(sb *strings.Builder) bool {
+	found := false
+	if l.peek() == '.' && isDigit(l.peekNext()) {
+		sb.WriteByte(l.advance())
+		for !l.atEnd() && isDigit(l.peek()) {
+			sb.WriteByte(l.advance())
+		}
+		found = true
+	}
+	if c := l.peek(); c == 'e' || c == 'E' {
+		n := 1
+		if s := l.peekAt(1); s == '+' || s == '-' {
+			n = 2
+		}
+		if isDigit(l.peekAt(n)) {
+			for i := 0; i < n; i++ {
+				sb.WriteByte(l.advance())
+			}
+			for !l.atEnd() && isDigit(l.peek()) {
+				sb.WriteByte(l.advance())
+			}
+			found = true
+		}
+	}
+	return found
 }

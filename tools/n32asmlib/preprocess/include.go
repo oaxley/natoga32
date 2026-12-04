@@ -59,6 +59,7 @@ func (p *Preprocessor) handleInclude(ts *tokenStream) ([]token.Token, error) {
 	}
 
 	lex.SetModifiers(p.modifiers)
+	lex.SetFloats(p.floats)
 	tokens := lex.Tokenize()
 	if err := lex.Err(); err != nil {
 		delete(p.includes, fullPath)
