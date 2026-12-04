@@ -137,6 +137,32 @@ TEST_CASE("MPU register page through the CPU, in M and in U (11 3.6, 3.10)", "[m
     REQUIRE(test.cause() == CPU_LOAD_ACCESS_FAULT);
 }
 
+TEST_CASE("MPU slot 3 routing: page 0 only, the slots around it fault (11 step 10, 05 3.6)", "[mpu][cpu]") {
+    MpuCpuTest test;
+    const bool user = GENERATE(false, true);
+    CAPTURE(user);
+
+    test.run(LW_X3_X1, IO_MPU + MPU_REGS_END, 0, user);        // first reserved word after the registers
+    REQUIRE(test.cause() == CPU_LOAD_ACCESS_FAULT);
+    test.run(LW_X3_X1, IO_MPU + IO_PAGE_SIZE - 4, 0, user);    // last word of page 0
+    REQUIRE(test.cause() == CPU_LOAD_ACCESS_FAULT);
+    test.run(SW_X2_X1, IO_MPU + IO_PAGE_SIZE + MPU_PC, 5, user);   // page 1: no MPU_PC there
+    REQUIRE(test.cause() == CPU_STORE_ACCESS_FAULT);
+    REQUIRE(test.mpu.pc() == 0);
+    test.run(LW_X3_X1, IO_MPU + IO_SLOT_SIZE - 4, 0, user);    // end of page 1
+    REQUIRE(test.cause() == CPU_LOAD_ACCESS_FAULT);
+
+    // slots 2 (audio) and 4 (memory card) are not built: the MPU does not answer there
+    for (u32 slot : { IO_SLOT_AUDIO, IO_SLOT_MEMCARD }) {
+        CAPTURE(slot);
+        test.run(LW_X3_X1, IO_BASE + slot * IO_SLOT_SIZE, 0, user);
+        REQUIRE(test.cause() == CPU_LOAD_ACCESS_FAULT);
+        test.run(SW_X2_X1, IO_BASE + slot * IO_SLOT_SIZE + MPU_PC, 5, user);
+        REQUIRE(test.cause() == CPU_STORE_ACCESS_FAULT);
+    }
+    REQUIRE(test.mpu.pc() == 0);
+}
+
 TEST_CASE("No MPU attached: its page faults", "[mpu][cpu]") {
     MpuCpuTest test;
     test.cpu.setMpu(nullptr);
