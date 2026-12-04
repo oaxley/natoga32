@@ -12,6 +12,9 @@ set(VC_SOURCES
     src/core/dma.cpp
     src/core/input.cpp
     src/core/memory.cpp
+    src/core/mpu/mpu.cpp
+    src/core/mpu/mpu_decode.cpp
+    src/core/mpu/mpu_float.cpp
     src/core/video.cpp
     src/core/video_compose.cpp
     src/console.cpp
@@ -28,6 +31,9 @@ set(VC_HEADERS
     src/core/cartridge.h
     src/core/csr.h
     src/core/cpu.h
+    src/core/mpu/mpu.h
+    src/core/mpu/mpu_decode.h
+    src/core/mpu/mpu_float.h
     src/core/cpu_thread.h
     src/core/crc32.h
     src/core/decoders.h
@@ -70,3 +76,7 @@ install(TARGETS ${VC_NAME}
 install(DIRECTORY include/${VC_NAME}
     DESTINATION include
 )
+
+# MPU: bit-exact float results on every host (11 3.4); no fma contraction chosen by the compiler
+set_source_files_properties(src/core/mpu/mpu.cpp src/core/mpu/mpu_float.cpp
+    PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
