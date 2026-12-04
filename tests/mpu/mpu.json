@@ -1,0 +1,10 @@
+{
+    "name": "MPU Test",
+    "version": "1.00",
+    "min_rom": "0.1",
+    "regions": ["europe"],
+    "rscv": "../cartridge/hello.rscv",
+    "assets": [
+        {"name": "MPU_DOT", "type": "MPUC", "file": "dot.mpuc", "boot": true}
+    ]
+}

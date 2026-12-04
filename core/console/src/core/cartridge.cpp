@@ -81,7 +81,7 @@ constexpr u32 TYPE_INDX = fourcc("INDX");
 constexpr u32 TYPE_IEND = fourcc("IEND");
 
 constexpr u32 KNOWN_CRITICAL[] = {
-    TYPE_IHDR, TYPE_INDX, TYPE_IEND, fourcc("RSCV"), fourcc("DSPC"), fourcc("TILS"), fourcc("TMAP"),
+    TYPE_IHDR, TYPE_INDX, TYPE_IEND, fourcc("RSCV"), fourcc("MPUC"), fourcc("TILS"), fourcc("TMAP"),
     fourcc("TPAL"), fourcc("TMAT"), fourcc("SPRS"), fourcc("SOAM"), fourcc("SPAL"), fourcc("SMAT"),
     fourcc("FNTS"), fourcc("FPAL"), fourcc("ASMD"), fourcc("ATMD"), fourcc("ATFM"), fourcc("AIFM")
 };

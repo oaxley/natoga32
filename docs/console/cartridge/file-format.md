@@ -85,10 +85,8 @@ The chunk still has to be listed in `INDX`.
 | `SPRS` `SOAM` `SPAL` `SMAT` | critical | 0 or more | Asset chunks |
 | `FNTS` `FPAL` | critical | 0 or more | Asset chunks |
 | `ASMD` `ATMD` `ATFM` `AIFM` | critical | 0 or more | Asset chunks |
+| `MPUC` | critical | 0 or more | Asset chunks: MPU programs |
 | `dSYM` | ancillary | 0 or 1 | Debug symbols |
-
-The device also accepts the critical type `DSPC`.
-Reserved, not implemented: `n32pack` does not write it.
 
 The device does not count the chunks or require one of them, except `IHDR`, `INDX` and `IEND`.
 `n32pack` writes `RSCV`, the assets in the order of the manifest, then `dSYM` when given.

@@ -89,6 +89,11 @@ func pack(m *Manifest, now time.Time) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("asset %q: %w", a.Name, err)
 		}
+		if a.Type == "MPUC" {
+			if err := checkMpuc(payload); err != nil {
+				return nil, fmt.Errorf("asset %q: %s: %w", a.Name, a.File, err)
+			}
+		}
 		data := make([]byte, assetHeadSize, assetHeadSize+len(payload))
 		binary.LittleEndian.PutUint16(data[0:], a.Slot)
 		data[2] = a.Format

@@ -224,6 +224,18 @@ if(TARGET vc_n32mpu AND TARGET vc_n32asm)
         COMMAND ${VC_N32ASM_EXECUTABLE} use_labels.s -o use_labels.rscv
         WORKING_DIRECTORY ${VC_MPU_SAMPLE_DIR})
     set_tests_properties(n32mpu_sample_disasm n32mpu_inc_read_by_n32asm PROPERTIES DEPENDS n32mpu_sample)
+    # the MPUC payload packed as an asset (11 step 9), and the cartridge checked by the emulator
+    if(TARGET vc_n32pack AND TARGET sample_cartridge)
+        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/mpu/mpu.json ${VC_MPU_SAMPLE_DIR}/mpu.json COPYONLY)
+        add_test(NAME n32mpu_pack
+            COMMAND ${VC_N32PACK_EXECUTABLE} -o mpu.n32 mpu.json
+            WORKING_DIRECTORY ${VC_MPU_SAMPLE_DIR})
+        add_test(NAME n32mpu_pack_valid
+            COMMAND vc_cartcheck ${VC_MPU_SAMPLE_DIR}/mpu.n32)
+        set_tests_properties(n32mpu_pack PROPERTIES DEPENDS n32mpu_sample)
+        set_tests_properties(n32mpu_pack_valid PROPERTIES DEPENDS n32mpu_pack
+            PASS_REGULAR_EXPRESSION "cartridge valid, 2 chunks indexed")
+    endif()
     set_tests_properties(n32mpu_sample_disasm PROPERTIES PASS_REGULAR_EXPRESSION "fmac f0, f1, f2  x:\\(r0\\)\\+, f1  y:\\(r4\\)\\+, f2")
 endif()
 
