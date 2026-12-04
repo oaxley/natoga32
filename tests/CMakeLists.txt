@@ -23,6 +23,7 @@ add_executable(vctests
     libvc/test_dma.cpp
     libvc/test_mpu.cpp
     libvc/test_mpu_float.cpp
+    libvc/test_mpu_vectors.cpp
     libvc/test_input.cpp
     libvc/test_inputs_rom.cpp
     libvc/test_cpu/video_io.cpp
@@ -65,6 +66,10 @@ target_include_directories(vctests
         ${CMAKE_CURRENT_SOURCE_DIR}/../core/host/src
         ${CMAKE_CURRENT_SOURCE_DIR}/libvc
 )
+
+# MPU encoding vectors shared with tools/n32mpu (11 step 8)
+target_compile_definitions(vctests PRIVATE
+    VC_MPU_VECTORS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/mpu_encoding_vectors.txt")
 
 # boot ROM image (built by the rombios target when Go and Python+Pillow are available)
 if(TARGET rombios)
