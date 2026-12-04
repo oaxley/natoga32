@@ -63,6 +63,8 @@ bool Console::initialize()
         cpu_->setVideo(&video_);
         cpu_->setDma(&dma_);
         cpu_->setInput(&input_);
+        cpu_->setMpu(&mpu_);
+        dma_.setMpu(&mpu_);
 
         // Set state to ready
         state_ = ConsoleState::Ready;
@@ -98,11 +100,13 @@ void Console::reset()
     cartridge_.check();
 
     // Reset CPU, video chip, DMA (a transfer in progress is dropped, 08 3.9) and the input
-    // registers (the devices plugged in show again at the first latch, 12 3.7)
+    // registers (the devices plugged in show again at the first latch, 12 3.7), and the MPU
+    // (stopped, registers and memories cleared, 11 3.11)
     cpu_->reset();
     video_.reset();
     dma_.reset();
     input_.reset();
+    mpu_.reset();
 
     // Clear error state
     clearError();

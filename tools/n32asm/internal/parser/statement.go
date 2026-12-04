@@ -2,7 +2,7 @@ package parser
 
 import (
 	"github.com/natoga32/n32asm/internal/ast"
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 // parseStatement parses a single statement

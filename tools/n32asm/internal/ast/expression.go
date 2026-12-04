@@ -1,73 +1,30 @@
-// AST expression types for the NATOGA32 assembler
+// AST expression types for the NATOGA32 RISC-V assembler. The generic nodes
+// live in n32asmlib/ast and are re-exported here; this file adds the RISC-V
+// ones (relocations, offset(base)).
 //
 // This source file is subject to the MIT License
 // that is bundled with this package in the file LICENSE.txt.
 package ast
 
-// Number represents a numeric literal
-type Number struct {
-	Value    int64
-	Location SourceLocation
-}
+import libast "github.com/natoga32/n32asmlib/ast"
 
-func (n *Number) node()       {}
-func (n *Number) expression() {}
-
-// Identifier represents a symbol reference
-type Identifier struct {
-	Name     string
-	Location SourceLocation
-}
-
-func (i *Identifier) node()       {}
-func (i *Identifier) expression() {}
-
-// StringLiteral represents a string literal
-type StringLiteral struct {
-	Text     string
-	Location SourceLocation
-}
-
-func (s *StringLiteral) node()       {}
-func (s *StringLiteral) expression() {}
-
-// CharLiteral represents a character literal
-type CharLiteral struct {
-	Char     rune
-	Location SourceLocation
-}
-
-func (c *CharLiteral) node()       {}
-func (c *CharLiteral) expression() {}
-
-// CurrentPC represents the current program counter ($)
-type CurrentPC struct {
-	Location SourceLocation
-}
-
-func (c *CurrentPC) node()       {}
-func (c *CurrentPC) expression() {}
-
-// BinaryOp represents a binary operation (e.g., a + b)
-type BinaryOp struct {
-	Op       string // "+", "-", "*", "/", etc.
-	Left     Expression
-	Right    Expression
-	Location SourceLocation
-}
-
-func (b *BinaryOp) node()       {}
-func (b *BinaryOp) expression() {}
-
-// UnaryOp represents a unary operation (e.g., -x)
-type UnaryOp struct {
-	Op       string // "+" or "-"
-	Operand  Expression
-	Location SourceLocation
-}
-
-func (u *UnaryOp) node()       {}
-func (u *UnaryOp) expression() {}
+// Generic nodes, shared with the other assemblers
+type (
+	Node           = libast.Node
+	Statement      = libast.Statement
+	Expression     = libast.Expression
+	Program        = libast.Program
+	SourceLocation = libast.SourceLocation
+	Number         = libast.Number
+	Identifier     = libast.Identifier
+	StringLiteral  = libast.StringLiteral
+	CharLiteral    = libast.CharLiteral
+	CurrentPC      = libast.CurrentPC
+	BinaryOp       = libast.BinaryOp
+	UnaryOp        = libast.UnaryOp
+	Label          = libast.Label
+	Directive      = libast.Directive
+)
 
 // Relocation types for address calculations
 
@@ -83,9 +40,10 @@ type HiRel struct {
 	Location SourceLocation
 }
 
-func (h *HiRel) node()       {}
-func (h *HiRel) expression() {}
-func (h *HiRel) reloc()      {}
+func (h *HiRel) AstNode()            {}
+func (h *HiRel) AstExpression()      {}
+func (h *HiRel) Pos() SourceLocation { return h.Location }
+func (h *HiRel) reloc()              {}
 
 // LoRel represents %lo(expr) - absolute low 12 bits
 type LoRel struct {
@@ -93,9 +51,10 @@ type LoRel struct {
 	Location SourceLocation
 }
 
-func (l *LoRel) node()       {}
-func (l *LoRel) expression() {}
-func (l *LoRel) reloc()      {}
+func (l *LoRel) AstNode()            {}
+func (l *LoRel) AstExpression()      {}
+func (l *LoRel) Pos() SourceLocation { return l.Location }
+func (l *LoRel) reloc()              {}
 
 // PCRelHi represents %pcrel_hi(expr) - PC-relative high 20 bits
 type PCRelHi struct {
@@ -103,9 +62,10 @@ type PCRelHi struct {
 	Location SourceLocation
 }
 
-func (p *PCRelHi) node()       {}
-func (p *PCRelHi) expression() {}
-func (p *PCRelHi) reloc()      {}
+func (p *PCRelHi) AstNode()            {}
+func (p *PCRelHi) AstExpression()      {}
+func (p *PCRelHi) Pos() SourceLocation { return p.Location }
+func (p *PCRelHi) reloc()              {}
 
 // PCRelLo represents %pcrel_lo(expr) - PC-relative low 12 bits
 type PCRelLo struct {
@@ -113,9 +73,10 @@ type PCRelLo struct {
 	Location SourceLocation
 }
 
-func (p *PCRelLo) node()       {}
-func (p *PCRelLo) expression() {}
-func (p *PCRelLo) reloc()      {}
+func (p *PCRelLo) AstNode()            {}
+func (p *PCRelLo) AstExpression()      {}
+func (p *PCRelLo) Pos() SourceLocation { return p.Location }
+func (p *PCRelLo) reloc()              {}
 
 // OffsetBase represents an offset(base) expression for load/store instructions
 // Example: 4(sp) where offset=4, base=sp
@@ -126,5 +87,6 @@ type OffsetBase struct {
 	Location SourceLocation
 }
 
-func (o *OffsetBase) node()       {}
-func (o *OffsetBase) expression() {}
+func (o *OffsetBase) AstNode()            {}
+func (o *OffsetBase) AstExpression()      {}
+func (o *OffsetBase) Pos() SourceLocation { return o.Location }

@@ -496,6 +496,65 @@
         ["GUN_OFFSCREEN",          "0x100",       "bit 8: aimed outside the picture"],
         ["GUN_STATUS_CONNECTED",   "0x1",         "bit 0"]
       ]
+    },
+    {
+      "title": "MPU: registers (offsets in page 0 of IO_SLOT_MPU)",
+      "ref": "11 3.6",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["MPU_ID",                 "0x000",       "load: MPU_ID_VALUE"],
+        ["MPU_CTRL",               "0x004",       "store: MPU_CTRL_* bits, reads 0"],
+        ["MPU_STATUS",             "0x008",       "load: MPU_STATUS_* bits, error code, sticky flags"],
+        ["MPU_PC",                 "0x00C",       "load / store: start address 0-4095"],
+        ["MPU_ERROR_PC",           "0x010",       "load: address of the instruction that stopped the run"],
+        ["MPU_CYCLES",             "0x014",       "load: cycles of the current or last run"],
+        ["MPU_IN0",                "0x020",       "load / store: mailbox to the MPU, MPU_INn = MPU_IN0 + 4 * n"],
+        ["MPU_OUT0",               "0x040",       "load: mailbox from the MPU, MPU_OUTn = MPU_OUT0 + 4 * n"],
+        ["MPU_MAILBOX",            "8",           "words in each mailbox"],
+        ["MPU_REGS_END",           "0x060",       "0x060-0xFFF reserved"]
+      ]
+    },
+    {
+      "title": "MPU: register bits, memories and error codes",
+      "ref": "11 3.2, 3.6-3.9",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["MPU_CTRL_START",         "0x1",         "bit 0"],
+        ["MPU_CTRL_STOP",          "0x2",         "bit 1"],
+        ["MPU_CTRL_CLEAR_SIGNAL",  "0x4",         "bit 2"],
+        ["MPU_CTRL_DOORBELL",      "0x8",         "bit 3: ring the doorbell"],
+        ["MPU_CTRL_MASK",          "0xF",         "bits 4-31 reserved, must be 0"],
+        ["MPU_STATUS_RUNNING",     "0x1",         "bit 0"],
+        ["MPU_STATUS_WAITING",     "0x2",         "bit 1: in wait"],
+        ["MPU_STATUS_SIGNAL",      "0x4",         "bit 2: signal pending"],
+        ["MPU_STATUS_DOORBELL",    "0x8",         "bit 3: doorbell rung"],
+        ["MPU_STATUS_ERROR_SHIFT", "8",           "error code of the last run in bits 8-15"],
+        ["MPU_STATUS_NV",          "0x1_0000",    "bit 16: sticky invalid"],
+        ["MPU_STATUS_DZ",          "0x2_0000",    "bit 17: sticky divide by zero"],
+        ["MPU_STATUS_OF",          "0x4_0000",    "bit 18: sticky overflow"],
+        ["MPU_P_WORDS",            "4096",        "program memory, 64-bit words"],
+        ["MPU_X_WORDS",            "16384",       "X data memory, 32-bit words"],
+        ["MPU_Y_WORDS",            "16384",       "Y data memory, 32-bit words"],
+        ["MPU_STACK_DEPTH",        "16",          "system stack entries"],
+        ["MPU_SIN_ENTRIES",        "1025",        "sin table: a quarter wave and its end point"],
+        ["MPU_DEV_P",              "0x0_0000",    "DMA channel 2 device offset of P (destination only)"],
+        ["MPU_DEV_X",              "0x1_0000",    "DMA channel 2 device offset of X"],
+        ["MPU_DEV_Y",              "0x2_0000",    "DMA channel 2 device offset of Y"],
+        ["MPU_DEV_P_SIZE",         "0x8000",      "32 KiB"],
+        ["MPU_DEV_X_SIZE",         "0x1_0000",    "64 KiB"],
+        ["MPU_DEV_Y_SIZE",         "0x1_0000",    "64 KiB"],
+        ["MPU_ERR_OK",             "0",           "halt"],
+        ["MPU_ERR_BUSY",           "1",           "start while running, refused"],
+        ["MPU_ERR_CTRL",           "2",           "reserved MPU_CTRL bit set, start refused"],
+        ["MPU_ERR_ILLEGAL",        "3",           "illegal instruction"],
+        ["MPU_ERR_PC",             "4",           "bad PC"],
+        ["MPU_ERR_ADDRESS",        "5",           "X or Y address out of range"],
+        ["MPU_ERR_OVERFLOW",       "6",           "system stack overflow"],
+        ["MPU_ERR_UNDERFLOW",      "7",           "system stack underflow"],
+        ["MPU_ERR_STOPPED",        "8",           "stopped by the CPU"]
+      ]
     }
   ]
 }

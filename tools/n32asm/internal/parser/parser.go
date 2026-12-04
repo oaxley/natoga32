@@ -8,7 +8,7 @@ import (
 	"fmt"
 
 	"github.com/natoga32/n32asm/internal/ast"
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 // Operator precedence (higher = binds tighter)
@@ -26,6 +26,10 @@ var opPrecedence = map[string]int{
 }
 
 // Parser parses tokens into an AST
+// Modifiers are the '%name' relocation modifiers of the RISC-V syntax, given
+// to the lexer (lexer.SetModifiers) and the preprocessor for .include
+var Modifiers = []string{"lo", "hi", "pcrel_lo", "pcrel_hi"}
+
 type Parser struct {
 	tokens []token.Token
 	pos    int

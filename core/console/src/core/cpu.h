@@ -30,6 +30,7 @@ namespace vc
 class Video;
 class Dma;
 class Input;
+class Mpu;
 // forward declarations
 class Memory;
 class Cartridge;
@@ -73,6 +74,9 @@ public:
     // input device of I/O slot 6 (nullptr = none, its page faults) (12)
     void setInput(Input* input);
 
+    // MPU of I/O slot 3 (nullptr = none, its page faults); stepped in lockstep by tick() and skipIdle() (11 3.1)
+    void setMpu(Mpu* mpu);
+
     // debug access
     CPUThread& getThread(int id);
     // CSR of a thread (shared CSRs give the same value for every thread), no trap
@@ -97,6 +101,7 @@ private:
     const Cartridge* cartridge_ = nullptr;
     Video* video_ = nullptr;
     Dma* dma_ = nullptr;
+    Mpu* mpu_ = nullptr;
     Input* input_ = nullptr;
     CPUState cpu_state_;
 
@@ -111,6 +116,7 @@ private:
     void newT(u8 rd, u8 rs1, u8 rs2);
     bool stackOverflowed();
     void applyDmaEnds();
+    void stepMpu();
     bool eventAlreadyDone(u32 waitkey) const;
 
     // interruption / exception trigger

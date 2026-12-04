@@ -17,6 +17,7 @@
 #include "core/dma.h"
 #include "core/memory.h"
 #include "core/cartridge.h"
+#include "core/mpu/mpu.h"
 #include "cartridge_builder.h"
 
 using namespace vc;
@@ -321,7 +322,7 @@ TEST_CASE("DMA errors", "[dma]") {
         t.refused(DMA_CH_MPU, MMAP_HEAP, 0, MMAP_HEAP + 0x1000, 4, DMA_ERR_CTL, DMA_CTL_START | DMA_CTL_DIR); // DST on memory -> device
     }
 
-    SECTION("code 8: the memory card and the MPU are not built") {
+    SECTION("code 8: no memory card device yet, no MPU attached") {
         t.refused(DMA_CH_CARD, 0, 0, MMAP_HEAP, 4, DMA_ERR_NO_DEVICE);
         t.refused(DMA_CH_MPU, MMAP_HEAP, 0, 0, 4, DMA_ERR_NO_DEVICE, DMA_CTL_START | DMA_CTL_DIR);
     }
@@ -429,4 +430,143 @@ TEST_CASE("DMA rights in M", "[dma][privilege]") {
         t.refused(DMA_CH_MEM, MMAP_CART_HEADER, 0, heap, 4, DMA_ERR_SRC);
         t.refused(DMA_CH_MEM, MMAP_CART_WINDOW, 0, heap, 4, DMA_ERR_SRC);
     }
+}
+
+
+namespace
+{
+
+// a DMA with the MPU attached as the device of channel 2 (11 3.9)
+struct DmaMpuTest : DmaTest
+{
+    Mpu mpu;
+
+    DmaMpuTest()
+    {
+        dma.setMpu(&mpu);
+    }
+
+    // byte i of the device offset space, little-endian in the words (11 3.2)
+    u8 deviceByte(u32 off)
+    {
+        if (off >= MPU_DEV_Y) {
+            off -= MPU_DEV_Y;
+            return static_cast<u8>(mpu.y()[off / 4] >> (8 * (off % 4)));
+        }
+        if (off >= MPU_DEV_X) {
+            off -= MPU_DEV_X;
+            return static_cast<u8>(mpu.x()[off / 4] >> (8 * (off % 4)));
+        }
+        return static_cast<u8>(mpu.p()[off / 8] >> (8 * (off % 8)));
+    }
+
+    // fill the X and Y words with a pattern
+    void fillXY()
+    {
+        for (u32 i = 0; i < MPU_X_WORDS; ++i) {
+            mpu.x()[i] = 0x1000'0000u + i * 0x0403'0201u;
+            mpu.y()[i] = 0x2000'0000u + i * 0x0807'0605u;
+        }
+    }
+};
+
+constexpr u32 TO_MPU = DMA_CTL_START | DMA_CTL_DIR;
+
+} // namespace
+
+
+TEST_CASE("DMA channel 2: memory to the MPU memories, any alignment (11 3.9)", "[dma][mpu]") {
+    DmaMpuTest t;
+    const u32 base = GENERATE(MPU_DEV_P, MPU_DEV_X, MPU_DEV_Y);
+    const u32 skew = GENERATE(0u, 1u, 3u, 5u);
+    const u32 len = GENERATE(1u, 7u, 16u, 33u);
+    CAPTURE(base, skew, len);
+
+    t.fill(MMAP_HEAP + 1, len, 0x40);
+    REQUIRE(t.start(DMA_CH_MPU, MMAP_HEAP + 1, base + 8 + skew, 0, len, TO_MPU) == 0);
+    REQUIRE(t.dma.isBusy(DMA_CH_MPU));
+    REQUIRE(t.dma.endCycle(DMA_CH_MPU) == t.cycle + DMA_SETUP_CYCLES + (len + 3) / 4);
+
+    // a write to the source after the start does not change the copy (08 3.6)
+    t.fill(MMAP_HEAP + 1, len, 0x90);
+    REQUIRE(t.dma.process(t.dma.endCycle(DMA_CH_MPU) - 1, t.mem) == 0);
+    REQUIRE(t.deviceByte(base + 8 + skew) == 0);                     // old content before the end
+    REQUIRE(t.dma.process(t.dma.endCycle(DMA_CH_MPU), t.mem) == (1u << DMA_CH_MPU));
+    for (u32 i = 0; i < len; ++i) {
+        CAPTURE(i);
+        REQUIRE(t.deviceByte(base + 8 + skew + i) == static_cast<u8>(0x40 + i));
+    }
+    REQUIRE(t.deviceByte(base + 8 + skew - 1) == 0);                 // nothing around
+    REQUIRE(t.deviceByte(base + 8 + skew + len) == 0);
+    REQUIRE(t.error(DMA_CH_MPU) == 0);
+}
+
+TEST_CASE("DMA channel 2: X and Y to memory, source read at the start (11 3.9)", "[dma][mpu]") {
+    DmaMpuTest t;
+    t.fillXY();
+    const u32 base = GENERATE(MPU_DEV_X, MPU_DEV_Y);
+    const u32 off = base + GENERATE(0u, 2u, 0x1'0000u - 7u);
+    const u32 len = 7;
+    CAPTURE(off);
+
+    std::vector<u8> expected(len);
+    for (u32 i = 0; i < len; ++i) {
+        expected[i] = t.deviceByte(off + i);
+    }
+    REQUIRE(t.start(DMA_CH_MPU, 0, off, MMAP_HEAP + 3, len) == 0);
+    t.mpu.x().fill(0);                                               // the MPU changes its memories after the start
+    t.mpu.y().fill(0);
+    t.dma.process(t.dma.endCycle(DMA_CH_MPU) - 1, t.mem);
+    REQUIRE(t.mem.read8(MMAP_HEAP + 3) == 0);
+    t.dma.process(t.dma.endCycle(DMA_CH_MPU), t.mem);
+    for (u32 i = 0; i < len; ++i) {
+        CAPTURE(i);
+        REQUIRE(t.mem.read8(MMAP_HEAP + 3 + i) == expected[i]);
+    }
+}
+
+TEST_CASE("DMA channel 2: device range, code 9 (11 3.9)", "[dma][mpu]") {
+    DmaMpuTest t;
+    // memory -> device
+    t.refused(DMA_CH_MPU, MMAP_HEAP, MPU_DEV_P + MPU_DEV_P_SIZE - 1, 0, 2, DMA_ERR_DEVICE_RANGE, TO_MPU);  // past P
+    t.refused(DMA_CH_MPU, MMAP_HEAP, MPU_DEV_P + MPU_DEV_P_SIZE, 0, 1, DMA_ERR_DEVICE_RANGE, TO_MPU);      // gap after P
+    t.refused(DMA_CH_MPU, MMAP_HEAP, MPU_DEV_X + MPU_DEV_X_SIZE - 2, 0, 4, DMA_ERR_DEVICE_RANGE, TO_MPU);  // X into Y
+    t.refused(DMA_CH_MPU, MMAP_HEAP, MPU_DEV_Y + MPU_DEV_Y_SIZE - 3, 0, 4, DMA_ERR_DEVICE_RANGE, TO_MPU);  // past Y
+    t.refused(DMA_CH_MPU, MMAP_HEAP, MPU_DEV_Y + MPU_DEV_Y_SIZE, 0, 1, DMA_ERR_DEVICE_RANGE, TO_MPU);
+    t.refused(DMA_CH_MPU, MMAP_HEAP, 0xFFFF'FFFF, 0, 2, DMA_ERR_DEVICE_RANGE, TO_MPU);                     // no wrap
+    // device -> memory: P is a destination only
+    t.refused(DMA_CH_MPU, 0, MPU_DEV_P, MMAP_HEAP, 4, DMA_ERR_DEVICE_RANGE);
+    t.refused(DMA_CH_MPU, 0, MPU_DEV_X - 4, MMAP_HEAP, 8, DMA_ERR_DEVICE_RANGE);
+    t.refused(DMA_CH_MPU, 0, MPU_DEV_Y + MPU_DEV_Y_SIZE - 1, MMAP_HEAP, 2, DMA_ERR_DEVICE_RANGE);
+    // the whole last bytes of each memory are inside
+    REQUIRE(t.start(DMA_CH_MPU, MMAP_HEAP, MPU_DEV_P + MPU_DEV_P_SIZE - 1, 0, 1, TO_MPU) == 0);
+    t.dma.process(t.dma.endCycle(DMA_CH_MPU), t.mem);
+    REQUIRE(t.start(DMA_CH_MPU, 0, MPU_DEV_Y + MPU_DEV_Y_SIZE - 4, MMAP_HEAP, 4) == 0);
+    t.dma.process(t.dma.endCycle(DMA_CH_MPU), t.mem);
+    REQUIRE(t.start(DMA_CH_MPU, MMAP_HEAP, MPU_DEV_X, 0, MPU_DEV_X_SIZE, TO_MPU) == 0);
+    REQUIRE(t.dma.endCycle(DMA_CH_MPU) == t.cycle + DMA_SETUP_CYCLES + MPU_DEV_X_SIZE / 4);
+}
+
+TEST_CASE("DMA channel 2: check order (08 3.4)", "[dma][mpu]") {
+    DmaMpuTest t;
+    // 7 bad control before 9
+    t.refused(DMA_CH_MPU, MMAP_HEAP, 0xFFFF'FFFF, 4, 4, DMA_ERR_CTL, TO_MPU);
+    // 2 zero length before 9
+    t.refused(DMA_CH_MPU, MMAP_HEAP, 0xFFFF'FFFF, 0, 0, DMA_ERR_ZERO_LEN, TO_MPU);
+    // 3 memory source before 9 (memory -> device); 4 memory destination before 9 (device -> memory)
+    t.refused(DMA_CH_MPU, IO_BASE, 0xFFFF'FFFF, 0, 4, DMA_ERR_SRC, TO_MPU);
+    t.refused(DMA_CH_MPU, 0, 0xFFFF'FFFF, IO_BASE, 4, DMA_ERR_DST);
+    // a device -> memory transfer never checks SRC as memory, a memory -> device one never checks DST
+    REQUIRE(t.start(DMA_CH_MPU, 0, MPU_DEV_X, MMAP_HEAP, 4) == 0);
+    t.dma.process(t.dma.endCycle(DMA_CH_MPU), t.mem);
+    REQUIRE(t.start(DMA_CH_MPU, MMAP_HEAP, MPU_DEV_X, 0, 4, TO_MPU) == 0);
+}
+
+TEST_CASE("DMA reset drops a transfer to the MPU", "[dma][mpu]") {
+    DmaMpuTest t;
+    t.fill(MMAP_HEAP, 4, 1);
+    REQUIRE(t.start(DMA_CH_MPU, MMAP_HEAP, MPU_DEV_X, 0, 4, TO_MPU) == 0);
+    t.dma.reset();
+    REQUIRE(t.dma.process(DMA_NO_END - 1, t.mem) == 0);
+    REQUIRE(t.mpu.x()[0] == 0);
 }

@@ -21,10 +21,14 @@ add_executable(vctests
     libvc/test_cartridge.cpp
     libvc/test_video.cpp
     libvc/test_dma.cpp
+    libvc/test_mpu.cpp
+    libvc/test_mpu_float.cpp
+    libvc/test_mpu_vectors.cpp
     libvc/test_input.cpp
     libvc/test_inputs_rom.cpp
     libvc/test_cpu/video_io.cpp
     libvc/test_cpu/dma.cpp
+    libvc/test_cpu/mpu.cpp
     libvc/test_cpu/input_io.cpp
 
     libvc/test_cpu/basic.cpp
@@ -62,6 +66,10 @@ target_include_directories(vctests
         ${CMAKE_CURRENT_SOURCE_DIR}/../core/host/src
         ${CMAKE_CURRENT_SOURCE_DIR}/libvc
 )
+
+# MPU encoding vectors shared with tools/n32mpu (11 step 8)
+target_compile_definitions(vctests PRIVATE
+    VC_MPU_VECTORS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/mpu_encoding_vectors.txt")
 
 # boot ROM image (built by the rombios target when Go and Python+Pillow are available)
 if(TARGET rombios)
@@ -198,6 +206,43 @@ endif()
 if(TARGET vc_n32hwgen)
     add_test(NAME hw_constants_up_to_date
         COMMAND ${CMAKE_BINARY_DIR}/n32hwgen -check -root ${PROJECT_SOURCE_DIR})
+endif()
+
+# n32mpu assembles its sample; n32asm reads the include file it writes (11 3.13)
+if(TARGET vc_n32mpu AND TARGET vc_n32asm)
+    set(VC_MPU_SAMPLE_DIR ${CMAKE_CURRENT_BINARY_DIR}/mpu)
+    file(MAKE_DIRECTORY ${VC_MPU_SAMPLE_DIR})
+    file(WRITE ${VC_MPU_SAMPLE_DIR}/use_labels.s
+        ".include \"dot.inc\"\n.text\n    li a0, start\n    li a1, vec_a_DMA\n    li a2, vec_b_DMA\n")
+    add_test(NAME n32mpu_sample
+        COMMAND ${VC_N32MPU_EXECUTABLE} -o dot.mpuc -inc dot.inc ${PROJECT_SOURCE_DIR}/tools/n32mpu/testdata/dot.s
+        WORKING_DIRECTORY ${VC_MPU_SAMPLE_DIR})
+    add_test(NAME n32mpu_sample_disasm
+        COMMAND ${VC_N32MPU_EXECUTABLE} -d dot.mpuc
+        WORKING_DIRECTORY ${VC_MPU_SAMPLE_DIR})
+    add_test(NAME n32mpu_inc_read_by_n32asm
+        COMMAND ${VC_N32ASM_EXECUTABLE} use_labels.s -o use_labels.rscv
+        WORKING_DIRECTORY ${VC_MPU_SAMPLE_DIR})
+    set_tests_properties(n32mpu_sample_disasm n32mpu_inc_read_by_n32asm PROPERTIES DEPENDS n32mpu_sample)
+    # the MPUC payload packed as an asset (11 step 9), and the cartridge checked by the emulator
+    if(TARGET vc_n32pack AND TARGET sample_cartridge)
+        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/mpu/mpu.json ${VC_MPU_SAMPLE_DIR}/mpu.json COPYONLY)
+        add_test(NAME n32mpu_pack
+            COMMAND ${VC_N32PACK_EXECUTABLE} -o mpu.n32 mpu.json
+            WORKING_DIRECTORY ${VC_MPU_SAMPLE_DIR})
+        add_test(NAME n32mpu_pack_valid
+            COMMAND vc_cartcheck ${VC_MPU_SAMPLE_DIR}/mpu.n32)
+        set_tests_properties(n32mpu_pack PROPERTIES DEPENDS n32mpu_sample)
+        set_tests_properties(n32mpu_pack_valid PROPERTIES DEPENDS n32mpu_pack
+            PASS_REGULAR_EXPRESSION "cartridge valid, 2 chunks indexed")
+    endif()
+    set_tests_properties(n32mpu_sample_disasm PROPERTIES PASS_REGULAR_EXPRESSION "fmac f0, f1, f2  x:\\(r0\\)\\+, f1  y:\\(r4\\)\\+, f2")
+endif()
+
+# the MPU sin table and its vectors must match tools/n32sintab (11 3.5.1)
+if(TARGET vc_n32sintab)
+    add_test(NAME mpu_sin_table_up_to_date
+        COMMAND ${CMAKE_BINARY_DIR}/n32sintab -check -root ${PROJECT_SOURCE_DIR})
 endif()
 if(TARGET vc_n32asm)
     configure_file(${PROJECT_SOURCE_DIR}/sdk/include/n32hw.inc ${CMAKE_CURRENT_BINARY_DIR}/sdk/n32hw.inc COPYONLY)

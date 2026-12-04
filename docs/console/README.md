@@ -12,6 +12,7 @@ This page describes the NATOGA32 console as a program sees it, and links to the 
 | Video chip | Composes a picture at each vblank from backgrounds, sprites, a GP buffer and a text layer, into framebuffer A or B. The host shows it on the screen. |
 | DMA | Copies cartridge assets and memory blocks alongside the CPU, 4 bytes per cycle per channel, with an end event. |
 | Inputs | 4 controllers, a keyboard, a mouse and 2 light guns, latched once per frame at vblank. |
+| MPU | A maths coprocessor with 32-bit floats and its own program, running alongside the CPU. |
 
 There is no operating system. The boot ROM runs first, and a program talks to the hardware by reading and writing memory and CSR registers.
 
@@ -60,6 +61,11 @@ A copy runs alongside the CPU and ends with the event `HW_DMAn`. See [DMA](dma.m
 The input device shows 4 controllers, a keyboard with a 64-character text buffer, a mouse and 2 light guns.
 The host passes their state at any time; the device latches it at each vblank, before `HW_VBLANK`. See [Inputs](inputs.md).
 
+## The MPU
+
+The MPU is a second processor for floating-point maths: the CPU has no floats.
+The game loads a routine into it with DMA channel 2, passes parameters in a mailbox, starts it, and sleeps on `HW_MPU` until it halts. See [MPU](mpu/README.md).
+
 ## See also
 
 - [Memory map](memory-map.md)
@@ -67,6 +73,7 @@ The host passes their state at any time; the device latches it at each vblank, b
 - [Video chip](video.md)
 - [DMA](dma.md)
 - [Inputs](inputs.md)
+- [MPU](mpu/README.md)
 - [CPU](cpu/README.md)
 - [Cartridge](cartridge/README.md)
 - [Boot ROM](../rom/README.md)

@@ -803,3 +803,82 @@ TEST_CASE("Console cartridge", "[console][cartridge]") {
         vc_destroy(vc);
     }
 }
+
+TEST_CASE("Console run steps the MPU in lockstep, idle skip included (11 3.1)", "[console][idle][mpu]") {
+    using namespace vc::mpu;
+    auto rom = makeTimedSleepRom();
+    auto budget = GENERATE(as<u32>{}, 1u, 2u, 999u, 1000u, 1003u, 5000u, 50'003u, CYCLES_PER_FRAME);
+    CAPTURE(budget);
+
+    // do 50,000 { nop }; signal; halt: HW_MPU at MPU cycle 50,002
+    const std::vector<u64> prog = { encodeL(OP_DO, 0, 0, 2, 50'000), encodeL(OP_NOP), encodeL(OP_SIGNAL), encodeL(OP_HALT) };
+    Console fast;
+    Console slow;
+    for (Console* c : { &fast, &slow }) {
+        startConsole(*c, rom);
+        std::copy(prog.begin(), prog.end(), c->getMpu().p().begin());
+        bool event = false;
+        REQUIRE(c->getMpu().writeRegister(MPU_CTRL, 4, MPU_CTRL_START, event));
+    }
+
+    fast.run(budget);
+    for (u32 i = 0; i < budget; ++i) {
+        slow.tick();
+    }
+    REQUIRE(fast.getTotalCycles() == budget);
+    REQUIRE(fast.getMpu().cycles() == slow.getMpu().cycles());
+    REQUIRE(fast.getMpu().cycles() == std::min<u32>(budget - 1, 50'003));  // the start cycle runs nothing (11 3.1)
+    REQUIRE(fast.getMpu().running() == slow.getMpu().running());
+    REQUIRE(fast.getMpu().signalPending() == slow.getMpu().signalPending());
+    REQUIRE(fast.getCPU().getThread(0).getRegisters()[12] == slow.getCPU().getThread(0).getRegisters()[12]);
+}
+
+TEST_CASE("Console reset stops the MPU and clears it (11 3.11)", "[console][mpu]") {
+    auto rom = makeSleepLoopRom();
+    Console c;
+    startConsole(c, rom);
+    Mpu& mpu = c.getMpu();
+    mpu.p()[0] = mpu::encodeL(mpu::OP_JMP, 0, 0, 0, 0);
+    mpu.x()[5] = 7;
+    bool event = false;
+    REQUIRE(mpu.writeRegister(MPU_PC, 4, 0, event));
+    REQUIRE(mpu.writeRegister(MPU_IN0, 4, 9, event));
+    REQUIRE(mpu.writeRegister(MPU_CTRL, 4, MPU_CTRL_START, event));
+    c.run(100);
+    REQUIRE(mpu.running());
+    REQUIRE(mpu.cycles() == 99);                          // the start cycle runs nothing
+
+    c.reset();
+    REQUIRE_FALSE(mpu.running());
+    REQUIRE(mpu.cycles() == 0);
+    REQUIRE(mpu.p()[0] == 0);
+    REQUIRE(mpu.x()[5] == 0);
+    u32 v = 1;
+    REQUIRE(mpu.readRegister(MPU_IN0, 4, v));
+    REQUIRE(v == 0);
+    REQUIRE(mpu.readRegister(MPU_STATUS, 4, v));
+    REQUIRE(v == 0);
+}
+
+TEST_CASE("Console: DMA channel 2 reaches the MPU, also after a reset (11 3.9)", "[console][dma][mpu]") {
+    auto rom = makeSleepLoopRom();
+    Console c;
+    startConsole(c, rom);
+    c.reset();
+    c.resume();
+    c.getMemory().write32(MMAP_HEAP, 0x1234'5678);
+
+    Dma& dma = c.getDma();
+    const u32 group = DMA_CH_BASE + DMA_CH_MPU * DMA_CH_SIZE;
+    Cartridge no_cart;
+    const DmaStart start{ Mode::M, Mode::M, 0, c.getTotalCycles(), c.getMemory(), no_cart };
+    u32 event = 0;
+    REQUIRE(dma.writeRegister(group + DMA_SRC, 4, MMAP_HEAP, start, event));
+    REQUIRE(dma.writeRegister(group + DMA_SRC_OFFSET, 4, MPU_DEV_Y + 8, start, event));
+    REQUIRE(dma.writeRegister(group + DMA_LEN, 4, 4, start, event));
+    REQUIRE(dma.writeRegister(group + DMA_CTL, 4, DMA_CTL_START | DMA_CTL_DIR, start, event));
+    REQUIRE(event == 0);
+    REQUIRE(dma.errorCode(DMA_CH_MPU) == 0);
+    c.run(CYCLES_PER_FRAME);
+    REQUIRE(c.getMpu().y()[2] == 0x1234'5678);
+}

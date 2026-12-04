@@ -70,7 +70,7 @@ This is what n32pack chooses:
 - `INDX` lists every chunk between `INDX` and `IEND`. The ids are the positions: `RSCV` is 0, the assets are 1 to n, `dSYM` is n + 1.
 - The boot flag is set on `RSCV`, and on the assets with `"boot": true`.
 - Each asset chunk is an 8-byte header made from `slot`, `format` and `count`, then the content of the asset file. See [Chunks](../../console/cartridge/chunks.md#asset-chunks).
-- The `IHDR` fields come from the manifest. The DSP entry point and the save RAM size are 0 (reserved, not implemented). See [IHDR](../../console/cartridge/file-format.md#ihdr).
+- The `IHDR` fields come from the manifest. The reserved field at `+0x10` (the former DSP entry point) and the save RAM size are 0. See [IHDR](../../console/cartridge/file-format.md#ihdr).
 - With `graphics_mode`, the header flags are the mode and bit 3 (required). Without it, the flags are 0.
 - The output is deterministic: the same manifest with an explicit `date` and the same input files give the same bytes.
 

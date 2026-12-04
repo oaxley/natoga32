@@ -56,7 +56,7 @@ Each element of `assets` is an object:
 | Field | Type | Required | Default | Rule |
 |-------|------|----------|---------|------|
 | `name` | string | yes | | `[A-Z][A-Z0-9_]*`, unique in the manifest. It becomes `ASSET_<name>` in `assets.inc`. |
-| `type` | string | yes | | One of the 14 asset chunk types: `TILS` `TMAP` `TPAL` `TMAT` `SPRS` `SOAM` `SPAL` `SMAT` `FNTS` `FPAL` `ASMD` `ATMD` `ATFM` `AIFM`. |
+| `type` | string | yes | | One of the 15 asset chunk types: `TILS` `TMAP` `TPAL` `TMAT` `SPRS` `SOAM` `SPAL` `SMAT` `FNTS` `FPAL` `ASMD` `ATMD` `ATFM` `AIFM` `MPUC`. |
 | `slot` | integer | no | `0` | 0 to 65535 (u16). |
 | `format` | integer | no | `0` | 0 to 255 (u8). |
 | `count` | integer | no | `0` | 0 to 65535 (u16). |
@@ -66,10 +66,25 @@ Each element of `assets` is an object:
 - The file holds only the payload.
   n32pack writes the 8-byte header (slot, format, count) before it, see [Asset chunks](../../console/cartridge/chunks.md#asset-chunks).
 - The meaning of `slot`, `format`, `count` and of the payload is reserved: nothing in the console uses it.
+  `MPUC` is the exception, see below.
 - The asset files are read only when the cartridge is written (`-o`), not for `-inc`.
 - The order of the array is the order of the chunks, and it gives the asset ids.
 
 There can be at most 4,090 assets without `dsym`, and 4,089 with it: `INDX` holds 4,091 entries, and `RSCV` and `dSYM` use some of them.
+
+### MPUC assets
+
+An `MPUC` asset is an MPU program: its file is the output of `n32mpu -f mpuc`.
+A cartridge can hold any number of them; the game tells them apart by their `ASSET_<name>` id.
+n32pack checks:
+
+- `slot`, `format` and `count` are 0.
+- The file is a list of sections in the `RSCV` format: a 12-byte header (kind, 3 reserved bytes at 0, load address, size), then the data padded to 4 bytes.
+- The kind is `0x01` (P), `0x02` (X) or `0x03` (Y).
+- Each section is whole words (8 bytes in P, 4 in X and Y) inside its memory, at its DMA device offset: P `0x0_0000`-`0x0_7FFF`, X `0x1_0000`-`0x1_FFFF`, Y `0x2_0000`-`0x2_FFFF`.
+- No two sections of the same memory overlap.
+
+`boot: true` marks the program for the boot loader, which loads it into the MPU before the game starts.
 
 ## assets.inc
 

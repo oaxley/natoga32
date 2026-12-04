@@ -85,14 +85,12 @@ The chunk still has to be listed in `INDX`.
 | `SPRS` `SOAM` `SPAL` `SMAT` | critical | 0 or more | Asset chunks |
 | `FNTS` `FPAL` | critical | 0 or more | Asset chunks |
 | `ASMD` `ATMD` `ATFM` `AIFM` | critical | 0 or more | Asset chunks |
+| `MPUC` | critical | 0 or more | Asset chunks: MPU programs |
 | `dSYM` | ancillary | 0 or 1 | Debug symbols |
-
-The device also accepts the critical type `DSPC`.
-Reserved, not implemented: `n32pack` does not write it.
 
 The device does not count the chunks or require one of them, except `IHDR`, `INDX` and `IEND`.
 `n32pack` writes `RSCV`, the assets in the order of the manifest, then `dSYM` when given.
-The meaning of the asset types is not defined yet, see [Chunks](chunks.md#asset-chunks).
+The meaning of the asset types is not defined yet, except `MPUC`, see [Chunks](chunks.md#asset-chunks).
 
 ## IHDR
 
@@ -109,7 +107,7 @@ The chunk is at the file offset 16, so its data starts at the file offset `0x18`
 | `+0x06` | 2 | Languages: bit 0 English | None |
 | `+0x08` | 4 | Creation date, in seconds since 2026-01-01 00:00 UTC | None |
 | `+0x0C` | 4 | RISC-V entry point | In `.text`, `0x01A0_0000` to `0x01FF_FFFF` |
-| `+0x10` | 4 | DSP entry point | Any value. `n32pack` writes 0. Reserved, not implemented |
+| `+0x10` | 4 | Reserved (was the DSP entry point) | Any value. `n32pack` writes 0. The MPU never starts by itself: the game starts it |
 | `+0x14` | 2 | Save RAM size | Must be 0. Reserved, must be 0 |
 | `+0x16` | 2 | Reserved | Must be 0 |
 | `+0x18` | 32 | Game name, UTF-8, padded with zeros | None |

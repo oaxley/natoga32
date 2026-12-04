@@ -2,10 +2,11 @@ package parser
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/natoga32/n32asm/internal/ast"
-	"github.com/natoga32/n32asm/internal/helpers"
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/helpers"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 // parsePrimary parses a primary expression
@@ -52,7 +53,7 @@ func (p *Parser) parsePrimary() (ast.Expression, error) {
 	case token.NOT, token.LAND, token.LOR:
 		return nil, fmt.Errorf("%s: error: '%s' can be used only in .if and .define", loc, tok.Value)
 
-	case token.ABS_LO, token.ABS_HI, token.PCREL_LO, token.PCREL_HI:
+	case token.MODIFIER:
 		// Relocation modifier: %lo(expr), %hi(expr), etc.
 		if !p.check(token.LPAREN) {
 			return nil, tokenError(tok, "expected '(' after %s", tok.Value)
@@ -68,16 +69,17 @@ func (p *Parser) parsePrimary() (ast.Expression, error) {
 			return nil, fmt.Errorf("%s: error: missing ')' after %s(", loc, tok.Value)
 		}
 
-		switch tok.Type {
-		case token.ABS_LO:
+		switch strings.ToLower(tok.Value) {
+		case "%lo":
 			return &ast.LoRel{Expr: expr, Location: loc}, nil
-		case token.ABS_HI:
+		case "%hi":
 			return &ast.HiRel{Expr: expr, Location: loc}, nil
-		case token.PCREL_LO:
+		case "%pcrel_lo":
 			return &ast.PCRelLo{Expr: expr, Location: loc}, nil
-		case token.PCREL_HI:
+		case "%pcrel_hi":
 			return &ast.PCRelHi{Expr: expr, Location: loc}, nil
 		}
+		return nil, tokenError(tok, "unknown modifier %s", tok.Value)
 
 	case token.LPAREN:
 		// Could be either:

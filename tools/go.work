@@ -1,0 +1,10 @@
+go 1.21
+
+use (
+	./n32asm
+	./n32asmlib
+	./n32hwgen
+	./n32mpu
+	./n32pack
+	./n32sintab
+)

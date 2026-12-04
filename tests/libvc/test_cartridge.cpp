@@ -270,10 +270,13 @@ TEST_CASE("Cartridge chunk checks", "[cartridge]")
         CHECK(checkWithChunkType("INDX") == CartError::BadIndx);
 
         // every known critical name is accepted
-        for (const char* type : { "RSCV", "DSPC", "TILS", "TMAP", "TPAL", "TMAT", "SPRS", "SOAM", "SPAL", "SMAT",
+        for (const char* type : { "RSCV", "MPUC", "TILS", "TMAP", "TPAL", "TMAT", "SPRS", "SOAM", "SPAL", "SMAT",
                                   "FNTS", "FPAL", "ASMD", "ATMD", "ATFM", "AIFM" }) {
             CHECK(checkWithChunkType(type) == CartError::None);
         }
+
+        // DSPC was renamed MPUC (11 decision 21): now an unknown critical chunk
+        CHECK(checkWithChunkType("DSPC") == CartError::BadChunk);
     }
 
     SECTION("INDX consistency") {

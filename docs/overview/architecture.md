@@ -6,11 +6,13 @@ This page shows the parts of NATOGA32, what each one does, and how a frame and a
 
 | Part | Directory | Language | Role |
 |------|-----------|----------|------|
-| `libvc` | `core/console` | C++20 | The emulated console: CPU, memory, cartridge device. Static library, shared with `VC_BUILD_SHARED`. |
+| `libvc` | `core/console` | C++20 | The emulated console: CPU, memory, devices (cartridge, video, DMA, inputs, MPU). Static library, shared with `VC_BUILD_SHARED`. |
 | `vchost` | `core/host` | C++20, SDL3 | The host: window or headless run, loads the ROM and the cartridge, runs the frames. |
 | boot ROM | `rom/` | assembly | `boot.s` is assembled by `n32asm` into `rombios.sys`. It shows the boot screen. |
 | `n32asm` | `tools/n32asm` | Go | Assembler and disassembler for the NATOGA32 RISC-V. |
-| `n32pack` | `tools/n32pack` | Go | Packs the chunks of `n32asm` and the assets into a `.n32` cartridge. |
+| `n32mpu` | `tools/n32mpu` | Go | Assembler of the MPU; writes `MPUC` programs and an include file of their labels. |
+| `n32asmlib` | `tools/n32asmlib` | Go | The front end that `n32asm` and `n32mpu` share: lexer, preprocessor, expressions. |
+| `n32pack` | `tools/n32pack` | Go | Packs the chunks of `n32asm`, the programs of `n32mpu` and the assets into a `.n32` cartridge. |
 | tests | `tests/` | C++ (Catch2) | `vctests`, the cartridge checker `vc_cartcheck` and the `ctest` cases of `vchost`. |
 
 The Go tools have their own tests next to their sources. The ROM asset script has its tests in `rom/tools`.
@@ -98,5 +100,6 @@ The boot ROM does not read the cartridge yet: it always shows its "insert a cart
 - [Boot ROM](../rom/README.md)
 - [vchost](../host/vchost.md)
 - [n32asm](../tools/n32asm/README.md)
+- [n32mpu](../tools/n32mpu/README.md)
 - [n32pack](../tools/n32pack/README.md)
 - [Documentation index](../README.md)

@@ -13,7 +13,7 @@ The project has four parts:
 - `libvc`: the emulated console, a C++20 library with a C API (`core/console`).
 - `vchost`: an SDL3 program that runs the console in a window (`core/host`).
 - a boot ROM, written in assembly (`rom/`).
-- two Go tools, `n32asm` (assembler) and `n32pack` (cartridge packer) (`tools/`).
+- three Go tools, `n32asm` (assembler), `n32mpu` (MPU assembler) and `n32pack` (cartridge packer), with their shared front end `n32asmlib` (`tools/`).
 
 ## What works today
 
@@ -21,13 +21,15 @@ The project has four parts:
 - A 64 MiB memory map with per-zone access rights, and an I/O region for the device registers.
 - A cartridge device: the console checks a `.n32` file at reset, reads its chunk index and exposes it through a header zone, registers and a window inside one asset per thread.
 - A video chip: 4 screen modes, framebuffers A and B with double buffering, 4 tile backgrounds (plain or affine), 2,048 sprites with a pixel budget, a GP buffer, a text layer, blending, a viewport and a raster table.
-- A DMA: 4 channels running alongside the CPU, cartridge assets and memory to memory, with the rights of the starting mode and an end event per channel.
+- A DMA: 4 channels running alongside the CPU, cartridge assets, MPU memory and memory to memory, with the rights of the starting mode and an end event per channel.
+- An MPU: a maths coprocessor with 32-bit floats, its own program and X / Y memories, running alongside the CPU and called through a mailbox.
 - A boot ROM that draws a logo with a fade-in and an "insert a cartridge" message in Framebuffer A (640x384, RGB565), and a trap screen.
 - `vchost`: window or headless run at 18 MHz and 60 fps, with the boot ROM and a cartridge given on the command line.
 - `n32asm`: assembler and disassembler with a preprocessor, and the `rscv` and `rom` outputs.
-- `n32pack`: builds a `.n32` cartridge from a JSON manifest, the chunks of `n32asm` and asset files.
+- `n32mpu`: assembler of the MPU, with an include file of its labels for the RISC-V code and a listing.
+- `n32pack`: builds a `.n32` cartridge from a JSON manifest, the chunks of `n32asm`, the MPU programs of `n32mpu` and asset files.
 
-Everything else (inputs, audio, MPU, memory card) is not built and is not documented here.
+Everything else (audio, memory card) is not built and is not documented here.
 
 ## Pages
 
@@ -49,6 +51,15 @@ Everything else (inputs, audio, MPU, memory card) is not built and is not docume
 | [Video chip](console/video.md) | Registers, frame sequence, layers, sprites, text, raster table and the video RAM formats |
 | [DMA](console/dma.md) | Channels, registers, checks and error codes, timing, end event, waiting for a copy |
 | [Inputs](console/inputs.md) | Controllers, keyboard and text codes, mouse, light guns, the latch at vblank |
+
+### MPU
+
+| Page | Content |
+|------|---------|
+| [MPU](console/mpu/README.md) | The maths coprocessor: memories, registers, timing, number rules, sin and cos |
+| [MPU instruction set](console/mpu/isa.md) | Registers, 64-bit encoding, instructions, cycle table, assembly syntax |
+| [MPU CPU interface](console/mpu/cpu-interface.md) | Registers seen by the CPU, start, stop, signal, wait, errors, `HW_MPU`, DMA channel 2 |
+| [MPU examples](console/mpu/examples.md) | Dot product, 3D point transform, affine matrix, resident routine, and the CPU side |
 
 ### CPU
 
@@ -93,8 +104,10 @@ Everything else (inputs, audio, MPU, memory card) is not built and is not docume
 | [n32asm instructions](tools/n32asm/instructions.md) | Supported instructions and pseudo-instructions |
 | [n32asm output formats](tools/n32asm/output-formats.md) | The `rscv` and `rom` outputs, the symbol file and the optimizer |
 | [n32asm quick reference](tools/n32asm/quick-reference.md) | One-screen summary |
+| [n32mpu](tools/n32mpu/README.md) | The MPU assembler: options, checks, the `MPUC` payload, the include file, float constants |
 | [n32pack](tools/n32pack/README.md) | The cartridge packer: build, options, place in the cartridge build, checks |
 | [n32pack manifest](tools/n32pack/manifest.md) | The JSON manifest and the `assets.inc` file |
+| [n32asmlib](tools/n32asmlib.md) | The assembler front end shared by n32asm and n32mpu |
 | [n32hwgen](tools/n32hwgen.md) | The hardware constants: `sdk/n32hw.json` and the files generated from it |
 
 ## Conventions

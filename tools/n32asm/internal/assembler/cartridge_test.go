@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/natoga32/n32asm/internal/symbol"
+	"github.com/natoga32/n32asmlib/symbol"
 )
 
 // rscvSection is one decoded section of an RSCV chunk

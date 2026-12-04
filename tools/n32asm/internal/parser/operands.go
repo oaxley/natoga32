@@ -2,7 +2,7 @@ package parser
 
 import (
 	"github.com/natoga32/n32asm/internal/ast"
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 // parseOperands parses a list of operands separated by commas. Exactly one

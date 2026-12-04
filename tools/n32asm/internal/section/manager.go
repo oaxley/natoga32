@@ -1,150 +1,86 @@
+// Sections of the NATOGA32 RISC-V assembler: the generic section manager of
+// n32asmlib/section with the five RISC-V sections (.text, .data, .bss, .rom,
+// .rodata).
+//
+// This source file is subject to the MIT License
+// that is bundled with this package in the file LICENSE.txt.
 package section
 
-import "fmt"
+import libsection "github.com/natoga32/n32asmlib/section"
 
-// Manager manages multiple sections
+// Generic types, shared with the other assemblers
+type Section = libsection.Section
+
+// Manager is the generic section manager, with the RISC-V base addresses
 type Manager struct {
-	sections map[string]*Section
-	current  *Section
-	order    []string // Maintains section order
+	*libsection.Manager
 }
 
-// NewManager creates a new section manager with default sections
-func NewManager() *Manager {
-	m := &Manager{
-		sections: make(map[string]*Section),
-		order:    make([]string, 0),
-	}
+// NewSection creates a new section with the given name and type
+func NewSection(name string, typ SectionType) *Section {
+	return libsection.NewSection(name, typ)
+}
 
-	// Create default sections
+// SectionType represents the type of section
+type SectionType int
+
+const (
+	SectionText   SectionType = iota // Executable code
+	SectionData                      // Initialized data
+	SectionBss                       // Uninitialized data
+	SectionRom                       // ROM section code+data
+	SectionRodata                    // Read-only data
+)
+
+// String returns the string representation of a section type
+func (t SectionType) String() string {
+	names := [...]string{
+		SectionText:   ".text",
+		SectionData:   ".data",
+		SectionBss:    ".bss",
+		SectionRom:    ".rom",
+		SectionRodata: ".rodata",
+	}
+	if int(t) < len(names) {
+		return names[t]
+	}
+	return ".unknown"
+}
+
+// NoBits is true for .bss: it reserves space without data
+func (t SectionType) NoBits() bool {
+	return t == SectionBss
+}
+
+// NewManager creates a new section manager with the RISC-V sections,
+// starting in .text
+func NewManager() *Manager {
+	m := &Manager{libsection.NewManager()}
 	m.AddSection(SectionText.String(), SectionText)
 	m.AddSection(SectionData.String(), SectionData)
 	m.AddSection(SectionBss.String(), SectionBss)
 	m.AddSection(SectionRom.String(), SectionRom)
 	m.AddSection(SectionRodata.String(), SectionRodata)
-
-	// Start in .text section
-	m.current = m.sections[".text"]
-
+	_ = m.SetSection(SectionText.String())
 	return m
 }
 
-// AddSection adds a new section
-func (m *Manager) AddSection(name string, typ SectionType) *Section {
-	if _, exists := m.sections[name]; exists {
-		return m.sections[name]
-	}
-	sec := NewSection(name, typ)
-	m.sections[name] = sec
-	m.order = append(m.order, name)
-	return sec
-}
-
-// SetSection switches to the specified section
-func (m *Manager) SetSection(name string) error {
-	sec, ok := m.sections[name]
-	if !ok {
-		return fmt.Errorf("undefined section: %s", name)
-	}
-	m.current = sec
-	return nil
-}
-
-// Current returns the current section
-func (m *Manager) Current() *Section {
-	return m.current
-}
-
-// CurrentName returns the name of the current section
-func (m *Manager) CurrentName() string {
-	if m.current == nil {
-		return ""
-	}
-	return m.current.Name
-}
-
-// Get returns the section with the given name
-func (m *Manager) Get(name string) *Section {
-	return m.sections[name]
-}
-
-// All returns all sections in order
-func (m *Manager) All() []*Section {
-	result := make([]*Section, 0, len(m.order))
-	for _, name := range m.order {
-		result = append(result, m.sections[name])
-	}
-	return result
-}
-
-// Emit emits data to the current section
-func (m *Manager) Emit(data []byte) {
-	if m.current != nil {
-		m.current.Emit(data)
-	}
-}
-
-// EmitByte emits a byte to the current section
-func (m *Manager) EmitByte(b byte) {
-	if m.current != nil {
-		m.current.EmitByte(b)
-	}
-}
-
-// EmitWord emits a 32-bit word to the current section
-func (m *Manager) EmitWord(w uint32) {
-	if m.current != nil {
-		m.current.EmitWord(w)
-	}
-}
-
-// EmitHalf emits a 16-bit halfword to the current section
-func (m *Manager) EmitHalf(h uint16) {
-	if m.current != nil {
-		m.current.EmitHalf(h)
-	}
-}
-
-// Align aligns the current section
-func (m *Manager) Align(alignment int) {
-	if m.current != nil {
-		m.current.Align(alignment)
-	}
-}
-
-// CurrentAddress returns the current address in the current section
-func (m *Manager) CurrentAddress() int64 {
-	if m.current == nil {
-		return 0
-	}
-	return m.current.CurrentAddress()
-}
-
-// SetBaseAddresses sets base addresses for all sections
+// SetBaseAddresses sets base addresses for all sections of m
 // This should be called after all code/data has been emitted
 func (m *Manager) SetBaseAddresses(textBase, dataBase, bssBase, rombase, rodataBase int64) {
-	if sec := m.sections[SectionText.String()]; sec != nil {
-		sec.BaseAddr = textBase
+	bases := []struct {
+		typ  SectionType
+		base int64
+	}{
+		{SectionText, textBase},
+		{SectionData, dataBase},
+		{SectionBss, bssBase},
+		{SectionRom, rombase},
+		{SectionRodata, rodataBase},
 	}
-	if sec := m.sections[SectionData.String()]; sec != nil {
-		sec.BaseAddr = dataBase
+	for _, b := range bases {
+		if sec := m.Get(b.typ.String()); sec != nil {
+			sec.BaseAddr = b.base
+		}
 	}
-	if sec := m.sections[SectionBss.String()]; sec != nil {
-		sec.BaseAddr = bssBase
-	}
-	if sec := m.sections[SectionRom.String()]; sec != nil {
-		sec.BaseAddr = rombase
-	}
-	if sec := m.sections[SectionRodata.String()]; sec != nil {
-		sec.BaseAddr = rodataBase
-	}
-}
-
-// TotalSize returns the total size of all sections
-func (m *Manager) TotalSize() int64 {
-	var total int64
-	for _, sec := range m.sections {
-		total += sec.Size
-	}
-	return total
 }

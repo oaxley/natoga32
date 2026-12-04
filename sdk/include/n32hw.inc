@@ -400,4 +400,51 @@
 .equ GUN_OFFSCREEN,          0x100                       ; bit 8: aimed outside the picture
 .equ GUN_STATUS_CONNECTED,   0x1                         ; bit 0
 
+; MPU: registers (offsets in page 0 of IO_SLOT_MPU) (11 3.6)
+.equ MPU_ID,       0x000                                 ; load: MPU_ID_VALUE
+.equ MPU_CTRL,     0x004                                 ; store: MPU_CTRL_* bits, reads 0
+.equ MPU_STATUS,   0x008                                 ; load: MPU_STATUS_* bits, error code, sticky flags
+.equ MPU_PC,       0x00C                                 ; load / store: start address 0-4095
+.equ MPU_ERROR_PC, 0x010                                 ; load: address of the instruction that stopped the run
+.equ MPU_CYCLES,   0x014                                 ; load: cycles of the current or last run
+.equ MPU_IN0,      0x020                                 ; load / store: mailbox to the MPU, MPU_INn = MPU_IN0 + 4 * n
+.equ MPU_OUT0,     0x040                                 ; load: mailbox from the MPU, MPU_OUTn = MPU_OUT0 + 4 * n
+.equ MPU_MAILBOX,  8                                     ; words in each mailbox
+.equ MPU_REGS_END, 0x060                                 ; 0x060-0xFFF reserved
+
+; MPU: register bits, memories and error codes (11 3.2, 3.6-3.9)
+.equ MPU_CTRL_START,         0x1                         ; bit 0
+.equ MPU_CTRL_STOP,          0x2                         ; bit 1
+.equ MPU_CTRL_CLEAR_SIGNAL,  0x4                         ; bit 2
+.equ MPU_CTRL_DOORBELL,      0x8                         ; bit 3: ring the doorbell
+.equ MPU_CTRL_MASK,          0xF                         ; bits 4-31 reserved, must be 0
+.equ MPU_STATUS_RUNNING,     0x1                         ; bit 0
+.equ MPU_STATUS_WAITING,     0x2                         ; bit 1: in wait
+.equ MPU_STATUS_SIGNAL,      0x4                         ; bit 2: signal pending
+.equ MPU_STATUS_DOORBELL,    0x8                         ; bit 3: doorbell rung
+.equ MPU_STATUS_ERROR_SHIFT, 8                           ; error code of the last run in bits 8-15
+.equ MPU_STATUS_NV,          0x10000                     ; bit 16: sticky invalid
+.equ MPU_STATUS_DZ,          0x20000                     ; bit 17: sticky divide by zero
+.equ MPU_STATUS_OF,          0x40000                     ; bit 18: sticky overflow
+.equ MPU_P_WORDS,            4096                        ; program memory, 64-bit words
+.equ MPU_X_WORDS,            16384                       ; X data memory, 32-bit words
+.equ MPU_Y_WORDS,            16384                       ; Y data memory, 32-bit words
+.equ MPU_STACK_DEPTH,        16                          ; system stack entries
+.equ MPU_SIN_ENTRIES,        1025                        ; sin table: a quarter wave and its end point
+.equ MPU_DEV_P,              0x00000                     ; DMA channel 2 device offset of P (destination only)
+.equ MPU_DEV_X,              0x10000                     ; DMA channel 2 device offset of X
+.equ MPU_DEV_Y,              0x20000                     ; DMA channel 2 device offset of Y
+.equ MPU_DEV_P_SIZE,         0x8000                      ; 32 KiB
+.equ MPU_DEV_X_SIZE,         0x10000                     ; 64 KiB
+.equ MPU_DEV_Y_SIZE,         0x10000                     ; 64 KiB
+.equ MPU_ERR_OK,             0                           ; halt
+.equ MPU_ERR_BUSY,           1                           ; start while running, refused
+.equ MPU_ERR_CTRL,           2                           ; reserved MPU_CTRL bit set, start refused
+.equ MPU_ERR_ILLEGAL,        3                           ; illegal instruction
+.equ MPU_ERR_PC,             4                           ; bad PC
+.equ MPU_ERR_ADDRESS,        5                           ; X or Y address out of range
+.equ MPU_ERR_OVERFLOW,       6                           ; system stack overflow
+.equ MPU_ERR_UNDERFLOW,      7                           ; system stack underflow
+.equ MPU_ERR_STOPPED,        8                           ; stopped by the CPU
+
 .endif

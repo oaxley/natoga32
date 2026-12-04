@@ -44,6 +44,9 @@ constexpr u32 IO_CARTRIDGE           = IO_BASE + IO_SLOT_CARTRIDGE * IO_SLOT_SIZ
 // page 0 of the inputs slot
 constexpr u32 IO_INPUTS              = IO_BASE + IO_SLOT_INPUTS * IO_SLOT_SIZE;
 
+// page 0 of the MPU slot
+constexpr u32 IO_MPU                 = IO_BASE + IO_SLOT_MPU * IO_SLOT_SIZE;
+
 // console default address on reset
 constexpr u32 RESET_DEFAULT_ADDR     = MMAP_ROM_BOOT_LOADER + 0x100;
 
@@ -69,6 +72,11 @@ static_assert(IO_SIZE == IO_SLOTS * IO_SLOT_SIZE, "the I/O region holds 16 slots
 static_assert(IO_SLOT_SIZE == 2 * IO_PAGE_SIZE, "a slot holds two pages");
 static_assert(CART_ID_VALUE == ((IO_SLOT_CARTRIDGE + 1) << 16 | 0x0100), "device code = slot + 1, version 1.0");
 static_assert(INPUT_ID_VALUE == ((IO_SLOT_INPUTS + 1) << 16 | 0x0100), "device code = slot + 1, version 1.0");
+static_assert(MPU_ID_VALUE == ((IO_SLOT_MPU + 1) << 16 | 0x0100), "device code = slot + 1, version 1.0");
+static_assert(HW_MPU == HW_EVENT_FLAG + IO_SLOT_MPU * 0x10, "HW_MPU is the first event of the MPU slot");
+static_assert(MPU_DEV_P_SIZE == MPU_P_WORDS * 8 && MPU_DEV_X_SIZE == MPU_X_WORDS * 4 && MPU_DEV_Y_SIZE == MPU_Y_WORDS * 4, "the MPU device memories hold their words");
+static_assert(MPU_DEV_P + MPU_DEV_P_SIZE <= MPU_DEV_X && MPU_DEV_X + MPU_DEV_X_SIZE <= MPU_DEV_Y, "the MPU device memories do not overlap");
+static_assert(MPU_OUT0 == MPU_IN0 + MPU_MAILBOX * 4 && MPU_REGS_END == MPU_OUT0 + MPU_MAILBOX * 4, "the MPU mailboxes are 8 words each");
 static_assert(INPUT_PAD_BASE + INPUT_PADS * INPUT_PAD_SIZE <= INPUT_KEYBOARD, "the pad groups end before the keyboard (0xC0-0xFF reserved)");
 static_assert(INPUT_GUN_BASE + INPUT_GUNS * INPUT_GUN_SIZE == INPUT_REGS_END, "the gun groups end the registers");
 static_assert(KEY_PENDING_MAX >= KEY_BUFFER_SIZE && KEY_BUFFER_SIZE <= KEY_STATUS_COUNT_MASK, "the count fits KEY_STATUS");

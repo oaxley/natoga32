@@ -11,7 +11,7 @@ import (
 	"sort"
 
 	"github.com/natoga32/n32asm/internal/section"
-	"github.com/natoga32/n32asm/internal/symbol"
+	"github.com/natoga32/n32asmlib/symbol"
 )
 
 // RSCV section kinds

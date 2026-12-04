@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/natoga32/n32asm/internal/ast"
-	"github.com/natoga32/n32asm/internal/symbol"
+	"github.com/natoga32/n32asmlib/symbol"
 )
 
 // encodeContext carries what %pcrel_lo needs to find its paired auipc

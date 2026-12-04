@@ -29,6 +29,7 @@ namespace vc {
 
 class Memory;
 class Cartridge;
+class Mpu;
 
 // "never": no channel is busy
 constexpr u64 DMA_NO_END = std::numeric_limits<u64>::max();
@@ -70,6 +71,9 @@ public:
     /// Returns a mask of the channels that ended (bit n = HW_DMAn to raise)
     u32 process(u64 cycle, Memory& mem);
 
+    /// Device of channel 2 (11 3.9); nullptr = none, its starts fail with code 8
+    void setMpu(Mpu* mpu) { mpu_ = mpu; }
+
     bool isBusy(u32 channel) const { return channels_[channel].busy; }
     u32 errorCode(u32 channel) const { return channels_[channel].error; }
     u64 endCycle(u32 channel) const { return channels_[channel].end; }
@@ -88,11 +92,13 @@ private:
         bool busy = false;
         u32 error = 0;              //< code of the last start (08 3.4)
         u64 end = DMA_NO_END;       //< end cycle while busy
-        u32 to = 0;                 //< destination address taken at the start
+        u32 to = 0;                 //< destination taken at the start: an address, or a device offset
+        bool to_device = false;     //< channel 2 memory -> MPU: `to` is a device offset
         std::vector<u8> data;       //< source bytes read at the start
     };
 
     std::array<Channel, DMA_CHANNELS> channels_;
+    Mpu* mpu_ = nullptr;
 
     // start channel n with the values of its registers; returns the error code, 0 = started
     u32 start(u32 n, const DmaStart& start);

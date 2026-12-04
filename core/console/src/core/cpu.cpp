@@ -32,6 +32,7 @@
 #include "video.h"
 #include "dma.h"
 #include "input.h"
+#include "mpu/mpu.h"
 #include "cpu_thread.h"
 #include "csr.h"
 #include "zones.h"
@@ -82,7 +83,8 @@ void CPU::tick()
     applyDmaEnds();
 
     if (cpu_state_ == CPUState::Idle) {
-        // time keeps going while every thread sleeps
+        // time keeps going while every thread sleeps, the MPU too (11 3.1)
+        stepMpu();
         total_cycles_++;
         wakeExpiredSleepers();
         resumeFromIdle();
@@ -93,8 +95,9 @@ void CPU::tick()
         return;
     }
 
-    // execute one instruction
+    // execute one instruction, then the MPU instruction of the same cycle (11 3.1)
     execute_instruction();
+    stepMpu();
 
     // increment the global instructions cycle counter
     total_cycles_++;
@@ -128,7 +131,16 @@ u64 CPU::skipIdle(u64 max_cycles)
         }
     }
 
+    // the MPU runs through the skip and cuts it at the cycle of its HW_MPU (11 5)
+    bool mpu_event = false;
+    if (mpu_ != nullptr) {
+        cycles = mpu_->run(cycles, mpu_event);
+    }
+
     total_cycles_ += cycles;
+    if (mpu_event) {
+        wakeThreadOnEvent(HW_MPU);
+    }
     wakeExpiredSleepers();
     resumeFromIdle();
 
@@ -187,6 +199,19 @@ void CPU::setDma(Dma* dma)
 void CPU::setInput(Input* input)
 {
     input_ = input;
+}
+
+void CPU::setMpu(Mpu* mpu)
+{
+    mpu_ = mpu;
+}
+
+// one MPU cycle, after the CPU instruction of the same cycle; HW_MPU wakes its waiters at once (11 3.7)
+void CPU::stepMpu()
+{
+    if (mpu_ != nullptr && mpu_->step()) {
+        wakeThreadOnEvent(HW_MPU);
+    }
 }
 
 // apply the DMA transfers whose end cycle is reached and wake their waiters (08 3.6)
@@ -310,11 +335,15 @@ void CPU::yieldT()
 
 // true when `waitkey` is a one-time hardware event whose condition is already met (03 3.6).
 // HW_DMAn: channel n not busy. Recurring events (HW_VBLANK) and every other key: false.
-// HW_AUDIOn, HW_MPU and HW_MEMCARD join this list with their devices (10, 11, 13)
+// HW_AUDIOn and HW_MEMCARD join this list with their devices (10, 11, 13)
 bool CPU::eventAlreadyDone(u32 waitkey) const
 {
     if (dma_ != nullptr && waitkey >= HW_DMA0 && waitkey < HW_DMA0 + DMA_CHANNELS) {
         return !dma_->isBusy(waitkey - HW_DMA0);
+    }
+    if (mpu_ != nullptr && waitkey == HW_MPU) {
+        // the routine has ended, or it raised a signal not yet cleared (11 3.7)
+        return !mpu_->running() || mpu_->signalPending();
     }
     return false;
 }
@@ -527,7 +556,7 @@ bool CPU::busRead(u32 addr, u32 size, u32& value)
             return cartridge().readWindow(cart, addr - MMAP_CART_WINDOW, size, value);
 
         case zones::Device::Io:
-            // only the video, DMA, cartridge and input slots are built; every other slot and page faults (05 3.6)
+            // only the video, DMA, cartridge, input and MPU slots are built; every other slot and page faults (05 3.6)
             if (addr >= IO_CARTRIDGE && addr < IO_CARTRIDGE + IO_PAGE_SIZE) {
                 return cartridge().readRegister(cart, addr - IO_CARTRIDGE, size, value);
             }
@@ -539,6 +568,9 @@ bool CPU::busRead(u32 addr, u32 size, u32& value)
             }
             if (input_ != nullptr && addr >= IO_INPUTS && addr < IO_INPUTS + IO_PAGE_SIZE) {
                 return input_->readRegister(addr - IO_INPUTS, size, value);
+            }
+            if (mpu_ != nullptr && addr >= IO_MPU && addr < IO_MPU + IO_PAGE_SIZE) {
+                return mpu_->readRegister(addr - IO_MPU, size, value);
             }
             return false;
     }
@@ -584,6 +616,16 @@ bool CPU::busWrite(u32 addr, u32 size, u32 value)
             }
             if (input_ != nullptr && addr >= IO_INPUTS && addr < IO_INPUTS + IO_PAGE_SIZE) {
                 return input_->writeRegister(addr - IO_INPUTS, size, value);
+            }
+            if (mpu_ != nullptr && addr >= IO_MPU && addr < IO_MPU + IO_PAGE_SIZE) {
+                bool event = false;
+                if (!mpu_->writeRegister(addr - IO_MPU, size, value, event)) {
+                    return false;
+                }
+                if (event) {
+                    wakeThreadOnEvent(HW_MPU);
+                }
+                return true;
             }
             return false;
 

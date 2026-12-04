@@ -27,10 +27,11 @@ The constants of this page (register offsets, bits, error codes) are in `sdk/n32
 |---------|------|--------|-------------|
 | 0 | `DMA_CH_CART` | Cartridge asset: id and offset in the asset | Memory |
 | 1 | `DMA_CH_CARD` | Memory card (not built) | Memory, or the memory card |
-| 2 | `DMA_CH_MPU` | MPU memory (not built) | Memory, or MPU memory |
+| 2 | `DMA_CH_MPU` | Memory, or MPU memory | MPU memory, or memory |
 | 3 | `DMA_CH_MEM` | Memory | Memory |
 
-The memory card and the MPU are not built: a start on channel 1 or 2 fails with code 8.
+The memory card is not built: a start on channel 1 fails with code 8.
+Channel 2 copies between memory and the MPU memories P, X and Y, in either direction, see [Channel 2: the MPU](#channel-2-the-mpu).
 Channel 1 is M only: a thread in U gets code 10.
 
 **Memory** is the RAM zones of the [memory map](memory-map.md): the game sections, the heap, the stacks, Video RAM, Audio RAM, and in M the ROM RAM and Card RAM.
@@ -90,10 +91,34 @@ In this order, the first failure wins:
 | 7 | Every byte of the source range is memory the mode may read | 3 |
 | 8 | Every byte of the destination range is memory the mode may write | 4 |
 
-Code 9 (device range) is used by the memory card and the MPU.
+Code 9 (device range) is used by the memory card and the MPU: on channel 2, the MPU range is not inside one MPU memory, or is P as a source.
 
 A range never wraps past `0xFFFF_FFFF`. It may run from one allowed zone into the next one, but one refused byte refuses the whole copy.
 The checks are done once, at the start: a copy that started can never reach a refused zone.
+
+## Channel 2: the MPU
+
+Channel 2 copies between memory and the [MPU](mpu/README.md) memories. `DMA_CTL` bit 1 gives the direction.
+
+| Bit 1 | Direction | `DMA_SRC` | `DMA_SRC_OFFSET` | `DMA_DST` |
+|-------|-----------|-----------|------------------|-----------|
+| 1 | memory to MPU | memory address | MPU offset | 0 |
+| 0 | MPU to memory | 0 | MPU offset | memory address |
+
+The unused register must be 0, else the start fails with code 7.
+
+| MPU memory | Offsets | Destination | Source |
+|------------|---------|-------------|--------|
+| P (program) | `0x0_0000` to `0x0_7FFF` | yes | no |
+| X (data) | `0x1_0000` to `0x1_FFFF` | yes | yes |
+| Y (data) | `0x2_0000` to `0x2_FFFF` | yes | yes |
+
+- The MPU range `[DMA_SRC_OFFSET, DMA_SRC_OFFSET + DMA_LEN)` must lie inside one memory, else code 9.
+- Any alignment and length. The bytes are little-endian in the words.
+- The memory side follows the usual rights (checks 7 and 8). The timing is the same as for the other channels.
+- A copy is allowed while the MPU runs. To the MPU: the bytes are written at the end cycle, before the MPU instruction of that cycle. From the MPU: the source is read at the start cycle.
+
+See [MPU: CPU interface](mpu/cpu-interface.md#dma-channel-2).
 
 ## Timing
 
@@ -182,4 +207,5 @@ This holds with a duration in `rs2` too. See [Instructions: sleep.t](cpu/instruc
 - [Cartridge](cartridge/README.md)
 - [Threads](cpu/threads.md)
 - [Instructions](cpu/instructions.md)
+- [MPU](mpu/README.md)
 - [Console](README.md)

@@ -20,7 +20,7 @@ import (
 // Asset is one asset chunk of the cartridge
 type Asset struct {
 	Name   string `json:"name"` // ^[A-Z][A-Z0-9_]*$, unique; becomes ASSET_<Name>
-	Type   string `json:"type"` // one of the 14 asset chunk types
+	Type   string `json:"type"` // one of the 15 asset chunk types
 	Slot   uint16 `json:"slot"`
 	Format uint8  `json:"format"`
 	Count  uint16 `json:"count"`
@@ -64,6 +64,7 @@ var assetTypes = map[string]bool{
 	"SPRS": true, "SOAM": true, "SPAL": true, "SMAT": true,
 	"FNTS": true, "FPAL": true,
 	"ASMD": true, "ATMD": true, "ATFM": true, "AIFM": true,
+	"MPUC": true,
 }
 
 // dateEpoch is the origin of IHDR dates
@@ -179,6 +180,9 @@ func (m *Manifest) validate() error {
 		}
 		if a.File == "" {
 			return fmt.Errorf("asset %q: file is required", a.Name)
+		}
+		if a.Type == "MPUC" && (a.Slot != 0 || a.Format != 0 || a.Count != 0) {
+			return fmt.Errorf("asset %q: slot, format and count of an MPUC asset must be 0", a.Name)
 		}
 	}
 	return nil
