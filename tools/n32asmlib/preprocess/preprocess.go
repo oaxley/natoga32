@@ -247,7 +247,7 @@ func (p *Preprocessor) processPass(tokens []token.Token) ([]token.Token, bool, *
 						fmt.Sprintf("more than %d calls", maxMacroExpansions))
 				}
 				ts.advance() // consume macro name
-				expanded, err := p.expandMacro(macro, ts)
+				expanded, err := p.expandMacro(macro, tok, ts)
 				if err != nil {
 					return nil, false, nil, err
 				}

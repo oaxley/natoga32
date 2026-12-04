@@ -86,8 +86,29 @@ func (p *Preprocessor) collectMacroBody(ts *tokenStream, macroTok token.Token, n
 	return body, nil
 }
 
-// expandMacro expands a macro invocation with the given arguments
-func (p *Preprocessor) expandMacro(macro *Macro, ts *tokenStream) ([]token.Token, error) {
+// expandInline expands a call of a macro with no parameter followed by more tokens on its line
+// (`.word ONE, 7`): the call takes no argument, and the body, one line, replaces the name.
+func expandInline(macro *Macro, call token.Token) ([]token.Token, error) {
+	body := macro.Body
+	for len(body) > 0 && body[len(body)-1].Type == token.EOL {
+		body = body[:len(body)-1]
+	}
+	for _, tok := range body {
+		if tok.Type == token.EOL {
+			return nil, locationError(call, "macro '%s' has several lines: it cannot be used inside a line", macro.Name)
+		}
+	}
+	return append([]token.Token(nil), body...), nil
+}
+
+// expandMacro expands a macro invocation with the given arguments.
+// call is the macro name token, already consumed.
+func (p *Preprocessor) expandMacro(macro *Macro, call token.Token, ts *tokenStream) ([]token.Token, error) {
+	// A macro with no parameter takes no argument: what follows on the line stays
+	if len(macro.Params) == 0 && !ts.atEnd() && ts.peek().Type != token.EOL && ts.peek().Type != token.EOF {
+		return expandInline(macro, call)
+	}
+
 	// Collect arguments (tokens until EOL)
 	var args [][]token.Token
 	var currentArg []token.Token
