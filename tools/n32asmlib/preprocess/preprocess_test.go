@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 func TestDefine(t *testing.T) {

@@ -2,7 +2,7 @@ package parser
 
 import (
 	"github.com/natoga32/n32asm/internal/ast"
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 // parseExpression parses an expression with operator precedence

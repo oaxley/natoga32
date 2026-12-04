@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.25)
 
 # Go tools: the n32asm assembler and the n32pack cartridge packer, built next to
 # the top-level build directory. Both are rebuilt whenever one of their Go sources changes.
+# n32asmlib is the front end shared by the assemblers (11 3.13); go.work links
+# the modules, and each assembler's go.mod also points at ../n32asmlib.
 
 find_program(VC_GO_EXECUTABLE go)
 
@@ -12,6 +14,7 @@ endif()
 
 set(VC_N32ASM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/n32asm)
 set(VC_N32ASM_EXECUTABLE ${CMAKE_BINARY_DIR}/n32asm)
+set(VC_N32ASMLIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/n32asmlib)
 set(VC_N32PACK_DIR ${CMAKE_CURRENT_SOURCE_DIR}/n32pack)
 set(VC_N32PACK_EXECUTABLE ${CMAKE_BINARY_DIR}/n32pack)
 
@@ -20,6 +23,8 @@ file(GLOB_RECURSE VC_N32ASM_SOURCES CONFIGURE_DEPENDS
     ${VC_N32ASM_DIR}/*.go
     ${VC_N32ASM_DIR}/go.mod
     ${VC_N32ASM_DIR}/go.sum
+    ${VC_N32ASMLIB_DIR}/*.go
+    ${VC_N32ASMLIB_DIR}/go.mod
 )
 add_custom_command(
     OUTPUT ${VC_N32ASM_EXECUTABLE}

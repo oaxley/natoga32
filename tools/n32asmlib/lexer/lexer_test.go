@@ -3,7 +3,7 @@ package lexer
 import (
 	"testing"
 
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 func TestLexerBasic(t *testing.T) {
@@ -81,25 +81,40 @@ func TestLexerNumbers(t *testing.T) {
 	}
 }
 
+func TestLexerModifierUnknownByDefault(t *testing.T) {
+	// with no modifiers set, %hi is '%' then an identifier
+	tokens := New("%hi(x)").Tokenize()
+	want := []token.Type{token.MODULO, token.IDENT, token.LPAREN, token.IDENT, token.RPAREN, token.EOF}
+	if len(tokens) != len(want) {
+		t.Fatalf("got %d tokens, want %d: %v", len(tokens), len(want), tokens)
+	}
+	for i, tok := range tokens {
+		if tok.Type != want[i] {
+			t.Errorf("token %d: got %v, want %v", i, tok.Type, want[i])
+		}
+	}
+}
+
 func TestLexerRelocation(t *testing.T) {
-	input := "%hi(symbol) %lo(symbol) %pcrel_hi(label) %pcrel_lo(label)"
+	input := "%hi(symbol) %lo(symbol) %pcrel_hi(label) %PCREL_LO(label)"
 	l := New(input)
+	l.SetModifiers([]string{"lo", "hi", "pcrel_lo", "pcrel_hi"})
 	tokens := l.Tokenize()
 
 	expected := []token.Type{
-		token.ABS_HI,
+		token.MODIFIER,
 		token.LPAREN,
 		token.IDENT,
 		token.RPAREN,
-		token.ABS_LO,
+		token.MODIFIER,
 		token.LPAREN,
 		token.IDENT,
 		token.RPAREN,
-		token.PCREL_HI,
+		token.MODIFIER,
 		token.LPAREN,
 		token.IDENT,
 		token.RPAREN,
-		token.PCREL_LO,
+		token.MODIFIER,
 		token.LPAREN,
 		token.IDENT,
 		token.RPAREN,

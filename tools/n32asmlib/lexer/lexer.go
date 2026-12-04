@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 // Lexer tokenizes assembly source code
@@ -23,6 +23,18 @@ type Lexer struct {
 	col      int // Current column (1-based)
 	tokens   []token.Token
 	err      error // first error found by Tokenize
+	// names read as a MODIFIER token after '%' (lower case), see SetModifiers
+	modifiers map[string]bool
+}
+
+// SetModifiers sets the names that '%name' turns into a MODIFIER token
+// (case-insensitive, without the '%'). Each assembler gives its own
+// (n32asm: lo, hi, pcrel_lo, pcrel_hi); by default there are none.
+func (l *Lexer) SetModifiers(names []string) {
+	l.modifiers = make(map[string]bool, len(names))
+	for _, n := range names {
+		l.modifiers[strings.ToLower(n)] = true
+	}
 }
 
 // New creates a new lexer from a string

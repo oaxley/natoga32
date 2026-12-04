@@ -1,47 +1,29 @@
-// Section management for the NATOGA32 assembler
+// Section management shared by the NATOGA32 assemblers
 //
 // This source file is subject to the MIT License
 // that is bundled with this package in the file LICENSE.txt.
 package section
 
-// SectionType represents the type of section
-type SectionType int
-
-const (
-	SectionText   SectionType = iota // Executable code
-	SectionData                      // Initialized data
-	SectionBss                       // Uninitialized data
-	SectionRom                       // ROM section code+data
-	SectionRodata                    // Read-only data
-)
-
-// String returns the string representation of a section type
-func (t SectionType) String() string {
-	names := [...]string{
-		SectionText:   ".text",
-		SectionData:   ".data",
-		SectionBss:    ".bss",
-		SectionRom:    ".rom",
-		SectionRodata: ".rodata",
-	}
-	if int(t) < len(names) {
-		return names[t]
-	}
-	return ".unknown"
+// Kind is the kind of a section. Each assembler defines its own kinds
+// (.text, .data for n32asm; P, X, Y for n32mpu).
+type Kind interface {
+	String() string
+	// NoBits is true for a section that reserves space without data (.bss)
+	NoBits() bool
 }
 
 // Section represents a section in the object file
 type Section struct {
-	Name      string      // Section name (e.g., ".text", ".data")
-	Type      SectionType // Section type
-	BaseAddr  int64       // Base address of the section
-	Size      int64       // Current size in bytes
-	Alignment int         // Required alignment (power of 2)
-	Data      []byte      // Section contents
+	Name      string // Section name (e.g., ".text", ".data")
+	Type      Kind   // Section kind
+	BaseAddr  int64  // Base address of the section
+	Size      int64  // Current size in bytes
+	Alignment int    // Required alignment (power of 2)
+	Data      []byte // Section contents
 }
 
 // NewSection creates a new section with the given name and type
-func NewSection(name string, typ SectionType) *Section {
+func NewSection(name string, typ Kind) *Section {
 	return &Section{
 		Name:      name,
 		Type:      typ,
@@ -97,8 +79,8 @@ func (s *Section) Align(alignment int) {
 // Reserve allocates space without initializing it (for .bss)
 func (s *Section) Reserve(size int64) {
 	s.Size += size
-	// Don't add to Data for BSS sections
-	if s.Type != SectionBss {
+	// Don't add to Data for no-bits sections (.bss)
+	if s.Type == nil || !s.Type.NoBits() {
 		for i := int64(0); i < size; i++ {
 			s.Data = append(s.Data, 0)
 		}

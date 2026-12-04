@@ -3,7 +3,7 @@ package lexer
 import (
 	"strings"
 
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 // scanNumber scans a number literal
@@ -148,8 +148,10 @@ func (l *Lexer) scanEnvVar(row, col int) {
 	l.addToken(token.ENVVAR, sb.String(), row, col)
 }
 
-// scanRelocation scans a relocation modifier (%lo, %hi, %pcrel_lo, %pcrel_hi)
-func (l *Lexer) scanRelocation(row, col int) {
+// scanModifier scans '%' followed by a name: a MODIFIER token when the name
+// is one of the lexer's modifiers (case-insensitive), else '%' (modulo)
+// followed by an identifier
+func (l *Lexer) scanModifier(row, col int) {
 	var sb strings.Builder
 	sb.WriteByte('%')
 
@@ -158,21 +160,14 @@ func (l *Lexer) scanRelocation(row, col int) {
 	}
 
 	value := sb.String()
-	switch strings.ToLower(value) {
-	case "%lo":
-		l.addToken(token.ABS_LO, value, row, col)
-	case "%hi":
-		l.addToken(token.ABS_HI, value, row, col)
-	case "%pcrel_lo":
-		l.addToken(token.PCREL_LO, value, row, col)
-	case "%pcrel_hi":
-		l.addToken(token.PCREL_HI, value, row, col)
-	default:
-		// Unknown relocation, treat as modulo followed by identifier
-		l.addToken(token.MODULO, "%", row, col)
-		// Re-scan the identifier part
-		if len(value) > 1 {
-			l.addToken(token.IDENT, value[1:], row, col+1)
-		}
+	if l.modifiers[strings.ToLower(value[1:])] {
+		l.addToken(token.MODIFIER, value, row, col)
+		return
+	}
+	// Unknown modifier, treat as modulo followed by identifier
+	l.addToken(token.MODULO, "%", row, col)
+	// Re-scan the identifier part
+	if len(value) > 1 {
+		l.addToken(token.IDENT, value[1:], row, col+1)
 	}
 }

@@ -10,7 +10,7 @@ import (
 
 	"github.com/natoga32/n32asm/internal/ast"
 	"github.com/natoga32/n32asm/internal/section"
-	"github.com/natoga32/n32asm/internal/symbol"
+	"github.com/natoga32/n32asmlib/symbol"
 )
 
 func TestOrgDirectivePass1(t *testing.T) {

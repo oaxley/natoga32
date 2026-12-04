@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/natoga32/n32asm/internal/helpers"
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/helpers"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 // Macro represents a defined macro
@@ -29,6 +29,8 @@ type Preprocessor struct {
 	includeDirs []string
 
 	macroExpansions int // macro calls expanded so far, see maxMacroExpansions
+
+	modifiers []string // given to the lexer of each included file
 }
 
 // New creates a new preprocessor
@@ -44,6 +46,12 @@ func New(baseDir string) *Preprocessor {
 // SetIncludeDirs sets the -I directories searched by .include, in order
 func (p *Preprocessor) SetIncludeDirs(dirs []string) {
 	p.includeDirs = append([]string(nil), dirs...)
+}
+
+// SetModifiers sets the '%name' modifiers of the lexer used for .include
+// (the same as the assembler's main lexer, see lexer.SetModifiers)
+func (p *Preprocessor) SetModifiers(names []string) {
+	p.modifiers = append([]string(nil), names...)
 }
 
 // Process preprocesses a list of tokens

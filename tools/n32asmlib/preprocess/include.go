@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/natoga32/n32asm/internal/lexer"
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/lexer"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 // handleInclude processes .include "filename"
@@ -58,6 +58,7 @@ func (p *Preprocessor) handleInclude(ts *tokenStream) ([]token.Token, error) {
 		return nil, locationError(incTok, "cannot read include file '%s': %v", fullPath, err)
 	}
 
+	lex.SetModifiers(p.modifiers)
 	tokens := lex.Tokenize()
 	if err := lex.Err(); err != nil {
 		delete(p.includes, fullPath)

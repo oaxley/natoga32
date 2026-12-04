@@ -1,7 +1,7 @@
 package lexer
 
 import (
-	"github.com/natoga32/n32asm/internal/token"
+	"github.com/natoga32/n32asmlib/token"
 )
 
 // scanToken scans the next token
@@ -66,9 +66,9 @@ func (l *Lexer) scanToken() {
 		}
 
 	case '%':
-		// Could be modulo or relocation modifier
+		// Could be modulo or a modifier (%name)
 		if isAlpha(l.peek()) {
-			l.scanRelocation(startRow, startCol)
+			l.scanModifier(startRow, startCol)
 		} else {
 			l.addToken(token.MODULO, "%", startRow, startCol)
 		}

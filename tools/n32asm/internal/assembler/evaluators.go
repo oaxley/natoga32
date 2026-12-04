@@ -5,38 +5,16 @@ import (
 
 	"github.com/natoga32/n32asm/internal/arch"
 	"github.com/natoga32/n32asm/internal/ast"
-	"github.com/natoga32/n32asm/internal/symbol"
+	"github.com/natoga32/n32asmlib/expr"
+	"github.com/natoga32/n32asmlib/symbol"
 )
 
 // getExprLocation returns the location of an expression
-func getExprLocation(expr ast.Expression) ast.SourceLocation {
-	switch e := expr.(type) {
-	case *ast.Number:
-		return e.Location
-	case *ast.Identifier:
-		return e.Location
-	case *ast.StringLiteral:
-		return e.Location
-	case *ast.CharLiteral:
-		return e.Location
-	case *ast.CurrentPC:
-		return e.Location
-	case *ast.BinaryOp:
-		return e.Location
-	case *ast.UnaryOp:
-		return e.Location
-	case *ast.HiRel:
-		return e.Location
-	case *ast.LoRel:
-		return e.Location
-	case *ast.PCRelHi:
-		return e.Location
-	case *ast.PCRelLo:
-		return e.Location
-	case *ast.OffsetBase:
-		return e.Location
+func getExprLocation(e ast.Expression) ast.SourceLocation {
+	if e == nil {
+		return ast.SourceLocation{}
 	}
-	return ast.SourceLocation{}
+	return e.Pos()
 }
 
 // evalImmediateWithError evaluates an expression as a 32-bit immediate value.
@@ -52,124 +30,48 @@ func evalImmediateWithError(expr ast.Expression, symbols *symbol.Table, pc int64
 
 // evalExpressionWithError evaluates an expression in 64 bits. pc is the value of $.
 // Every operator of the parser is handled; anything else is an error, never 0.
-func evalExpressionWithError(expr ast.Expression, symbols *symbol.Table, pc int64) (int64, error) {
-	switch e := expr.(type) {
-	case *ast.Number:
-		return e.Value, nil
-
-	case *ast.CharLiteral:
-		return int64(e.Char), nil
-
-	case *ast.Identifier:
-		// a name only listed in .global has no value yet: it is undefined
-		if v, ok := symbols.Resolve(e.Name); ok {
-			return v, nil
-		}
-		return 0, fmt.Errorf("%s: error: undefined symbol '%s'", e.Location, e.Name)
-
-	case *ast.CurrentPC:
-		return pc, nil
-
-	case *ast.HiRel:
-		val, err := evalExpressionWithError(e.Expr, symbols, pc)
-		if err != nil {
-			return 0, err
-		}
-		return (val + 0x800) >> 12, nil
-
-	case *ast.LoRel:
-		val, err := evalExpressionWithError(e.Expr, symbols, pc)
-		if err != nil {
-			return 0, err
-		}
-		return val & 0xFFF, nil
-
-	case *ast.PCRelHi:
-		val, err := evalExpressionWithError(e.Expr, symbols, pc)
-		if err != nil {
-			return 0, err
-		}
-		return (val - pc + 0x800) >> 12, nil
-
-	case *ast.PCRelLo:
-		return 0, fmt.Errorf("%s: error: %%pcrel_lo must be the whole immediate of an I-type or S-type instruction", e.Location)
-
-	case *ast.UnaryOp:
-		operand, err := evalExpressionWithError(e.Operand, symbols, pc)
-		if err != nil {
-			return 0, err
-		}
-		switch e.Op {
-		case "-":
-			return -operand, nil
-		case "+":
-			return operand, nil
-		case "~":
-			return ^operand, nil
-		}
-		return 0, fmt.Errorf("%s: error: unknown unary operator '%s'", e.Location, e.Op)
-
-	case *ast.BinaryOp:
-		left, err := evalExpressionWithError(e.Left, symbols, pc)
-		if err != nil {
-			return 0, err
-		}
-		right, err := evalExpressionWithError(e.Right, symbols, pc)
-		if err != nil {
-			return 0, err
-		}
-		return evalBinaryOp(e, left, right)
-	}
-
-	return 0, fmt.Errorf("%s: error: %s cannot be used in an expression", getExprLocation(expr), exprKind(expr))
+func evalExpressionWithError(e ast.Expression, symbols *symbol.Table, pc int64) (int64, error) {
+	ev := &expr.Evaluator{Symbols: symbols, PC: pc, Ext: evalRelocation, Kind: exprKind}
+	return ev.Eval(e)
 }
 
-// evalBinaryOp applies a binary operator to two 64-bit values
-func evalBinaryOp(e *ast.BinaryOp, left, right int64) (int64, error) {
-	switch e.Op {
-	case "+":
-		return left + right, nil
-	case "-":
-		return left - right, nil
-	case "*":
-		return left * right, nil
-	case "/":
-		if right == 0 {
-			return 0, fmt.Errorf("%s: error: division by zero", e.Location)
+// evalRelocation evaluates the RISC-V relocation nodes (%hi, %lo, %pcrel_hi,
+// %pcrel_lo) for the generic evaluator
+func evalRelocation(e ast.Expression, ev *expr.Evaluator) (int64, bool, error) {
+	switch e := e.(type) {
+	case *ast.HiRel:
+		val, err := ev.Eval(e.Expr)
+		if err != nil {
+			return 0, true, err
 		}
-		return left / right, nil
-	case "%":
-		if right == 0 {
-			return 0, fmt.Errorf("%s: error: modulo by zero", e.Location)
+		return (val + 0x800) >> 12, true, nil
+
+	case *ast.LoRel:
+		val, err := ev.Eval(e.Expr)
+		if err != nil {
+			return 0, true, err
 		}
-		return left % right, nil
-	case "&":
-		return left & right, nil
-	case "|":
-		return left | right, nil
-	case "^":
-		return left ^ right, nil
-	case "<<", ">>":
-		if right < 0 || right > 63 {
-			return 0, fmt.Errorf("%s: error: shift amount %d out of range (0..63)", e.Location, right)
+		return val & 0xFFF, true, nil
+
+	case *ast.PCRelHi:
+		val, err := ev.Eval(e.Expr)
+		if err != nil {
+			return 0, true, err
 		}
-		if e.Op == "<<" {
-			return left << uint(right), nil
-		}
-		return left >> uint(right), nil // arithmetic shift: -8 >> 1 is -4
+		return (val - ev.PC + 0x800) >> 12, true, nil
+
+	case *ast.PCRelLo:
+		return 0, true, fmt.Errorf("%s: error: %%pcrel_lo must be the whole immediate of an I-type or S-type instruction", e.Location)
 	}
-	return 0, fmt.Errorf("%s: error: unknown operator '%s'", e.Location, e.Op)
+	return 0, false, nil
 }
 
 // exprKind names an expression that is not a value, for error messages
-func exprKind(expr ast.Expression) string {
-	switch e := expr.(type) {
-	case *ast.StringLiteral:
-		return fmt.Sprintf("string %q", e.Text)
-	case *ast.OffsetBase:
+func exprKind(e ast.Expression) string {
+	if _, ok := e.(*ast.OffsetBase); ok {
 		return "offset(register)"
 	}
-	return fmt.Sprintf("%T", expr)
+	return expr.Kind(e)
 }
 
 // evalRegister evaluates a register operand of instr: x0..x31 or an ABI name

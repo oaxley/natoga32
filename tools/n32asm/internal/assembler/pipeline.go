@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 
 	"github.com/natoga32/n32asm/internal/ast"
-	"github.com/natoga32/n32asm/internal/lexer"
 	"github.com/natoga32/n32asm/internal/optimizer"
 	"github.com/natoga32/n32asm/internal/parser"
-	"github.com/natoga32/n32asm/internal/preprocess"
 	"github.com/natoga32/n32asm/internal/pseudo"
 	"github.com/natoga32/n32asm/internal/section"
+	"github.com/natoga32/n32asmlib/lexer"
+	"github.com/natoga32/n32asmlib/preprocess"
 )
 
 func assemble(inputFile string) error {
@@ -44,6 +44,7 @@ func assemble(inputFile string) error {
 	if err != nil {
 		return fmt.Errorf("lexer error: %v", err)
 	}
+	lex.SetModifiers(parser.Modifiers)
 	tokens := lex.Tokenize()
 	if err := lex.Err(); err != nil {
 		return err
@@ -62,6 +63,7 @@ func assemble(inputFile string) error {
 	baseDir = filepath.Dir(inputFile)
 	pp := preprocess.New(baseDir)
 	pp.SetIncludeDirs(includeDirs)
+	pp.SetModifiers(parser.Modifiers)
 	tokens, err = pp.Process(tokens)
 	if err != nil {
 		return fmt.Errorf("preprocessor error: %v", err)

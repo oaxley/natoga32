@@ -58,11 +58,9 @@ const (
 	SKIP        // Spaces and tabs (filtered out)
 	COMMENT     // Comment (filtered out)
 
-	// Relocation tokens
-	ABS_LO   // %lo
-	ABS_HI   // %hi
-	PCREL_LO // %pcrel_lo
-	PCREL_HI // %pcrel_hi
+	// Modifier: '%' and a name, written just before '(' (%hi(x) in n32asm).
+	// The lexer does not know the names; each assembler's parser does.
+	MODIFIER
 )
 
 // String returns the string representation of a token type
@@ -106,10 +104,7 @@ func (t Type) String() string {
 		MACRO_PARAM: "MACRO_PARAM",
 		SKIP:        "SKIP",
 		COMMENT:     "COMMENT",
-		ABS_LO:      "ABS_LO",
-		ABS_HI:      "ABS_HI",
-		PCREL_LO:    "PCREL_LO",
-		PCREL_HI:    "PCREL_HI",
+		MODIFIER:    "MODIFIER",
 	}
 	if int(t) < len(names) {
 		return names[t]
@@ -164,11 +159,7 @@ func (t Token) IsOperator() bool {
 	return false
 }
 
-// IsRelocation returns true if the token is a relocation modifier
-func (t Token) IsRelocation() bool {
-	switch t.Type {
-	case ABS_LO, ABS_HI, PCREL_LO, PCREL_HI:
-		return true
-	}
-	return false
+// IsModifier returns true if the token is a modifier (%name before '(')
+func (t Token) IsModifier() bool {
+	return t.Type == MODIFIER
 }
