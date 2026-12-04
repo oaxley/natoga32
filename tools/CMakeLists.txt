@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-# Go tools: the n32asm assembler and the n32pack cartridge packer, built next to
+# Go tools: the n32asm assembler, the n32mpu MPU assembler and the n32pack cartridge packer, built next to
 # the top-level build directory. Both are rebuilt whenever one of their Go sources changes.
 # n32asmlib is the front end shared by the assemblers (11 3.13); go.work links
 # the modules, and each assembler's go.mod also points at ../n32asmlib.
@@ -8,7 +8,7 @@ cmake_minimum_required(VERSION 3.25)
 find_program(VC_GO_EXECUTABLE go)
 
 if(NOT VC_GO_EXECUTABLE)
-    message(WARNING "Go not found: n32asm and n32pack will not be built")
+    message(WARNING "Go not found: n32asm, n32mpu and n32pack will not be built")
     return()
 endif()
 
@@ -52,7 +52,27 @@ add_custom_command(
 )
 add_custom_target(vc_n32pack ALL DEPENDS ${VC_N32PACK_EXECUTABLE})
 
+# n32mpu: the MPU assembler (11 3.13), on the same front end n32asmlib
+set(VC_N32MPU_DIR ${CMAKE_CURRENT_SOURCE_DIR}/n32mpu)
+set(VC_N32MPU_EXECUTABLE ${CMAKE_BINARY_DIR}/n32mpu)
+file(GLOB_RECURSE VC_N32MPU_SOURCES CONFIGURE_DEPENDS
+    ${VC_N32MPU_DIR}/*.go
+    ${VC_N32MPU_DIR}/go.mod
+    ${VC_N32ASMLIB_DIR}/*.go
+    ${VC_N32ASMLIB_DIR}/go.mod
+)
+add_custom_command(
+    OUTPUT ${VC_N32MPU_EXECUTABLE}
+    COMMAND ${VC_GO_EXECUTABLE} build -o ${VC_N32MPU_EXECUTABLE} .
+    WORKING_DIRECTORY ${VC_N32MPU_DIR}
+    DEPENDS ${VC_N32MPU_SOURCES}
+    COMMENT "Building n32mpu"
+    VERBATIM
+)
+add_custom_target(vc_n32mpu ALL DEPENDS ${VC_N32MPU_EXECUTABLE})
+
 set(VC_N32ASM_EXECUTABLE ${VC_N32ASM_EXECUTABLE} PARENT_SCOPE)
+set(VC_N32MPU_EXECUTABLE ${VC_N32MPU_EXECUTABLE} PARENT_SCOPE)
 set(VC_N32PACK_EXECUTABLE ${VC_N32PACK_EXECUTABLE} PARENT_SCOPE)
 
 # n32hwgen: writes the hardware constants from sdk/n32hw.json (05 3.9).

@@ -32,7 +32,7 @@ func TestFloatLiterals(t *testing.T) {
 		{"2.5e3", []token.Type{token.FLOAT}, []string{"2.5e3"}},
 		{"-0.5", []token.Type{token.MINUS, token.FLOAT}, []string{"-", "0.5"}},
 		{"12", []token.Type{token.NUMBER}, []string{"12"}},
-		{"0x1e5", []token.Type{token.NUMBER}, []string{"0x1e5"}},  // hex: no exponent
+		{"0x1e5", []token.Type{token.NUMBER}, []string{"0x1e5"}}, // hex: no exponent
 		{"1_000", []token.Type{token.NUMBER}, []string{"1_000"}},
 		{"3e", []token.Type{token.NUMBER, token.IDENT}, []string{"3", "e"}},       // no exponent digits
 		{"1.x", []token.Type{token.NUMBER, token.DIRECTIVE}, []string{"1", ".x"}}, // no fraction digit

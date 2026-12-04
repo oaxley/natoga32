@@ -208,6 +208,25 @@ if(TARGET vc_n32hwgen)
         COMMAND ${CMAKE_BINARY_DIR}/n32hwgen -check -root ${PROJECT_SOURCE_DIR})
 endif()
 
+# n32mpu assembles its sample; n32asm reads the include file it writes (11 3.13)
+if(TARGET vc_n32mpu AND TARGET vc_n32asm)
+    set(VC_MPU_SAMPLE_DIR ${CMAKE_CURRENT_BINARY_DIR}/mpu)
+    file(MAKE_DIRECTORY ${VC_MPU_SAMPLE_DIR})
+    file(WRITE ${VC_MPU_SAMPLE_DIR}/use_labels.s
+        ".include \"dot.inc\"\n.text\n    li a0, start\n    li a1, vec_a_DMA\n    li a2, vec_b_DMA\n")
+    add_test(NAME n32mpu_sample
+        COMMAND ${VC_N32MPU_EXECUTABLE} -o dot.mpuc -inc dot.inc ${PROJECT_SOURCE_DIR}/tools/n32mpu/testdata/dot.s
+        WORKING_DIRECTORY ${VC_MPU_SAMPLE_DIR})
+    add_test(NAME n32mpu_sample_disasm
+        COMMAND ${VC_N32MPU_EXECUTABLE} -d dot.mpuc
+        WORKING_DIRECTORY ${VC_MPU_SAMPLE_DIR})
+    add_test(NAME n32mpu_inc_read_by_n32asm
+        COMMAND ${VC_N32ASM_EXECUTABLE} use_labels.s -o use_labels.rscv
+        WORKING_DIRECTORY ${VC_MPU_SAMPLE_DIR})
+    set_tests_properties(n32mpu_sample_disasm n32mpu_inc_read_by_n32asm PROPERTIES DEPENDS n32mpu_sample)
+    set_tests_properties(n32mpu_sample_disasm PROPERTIES PASS_REGULAR_EXPRESSION "fmac f0, f1, f2  x:\\(r0\\)\\+, f1  y:\\(r4\\)\\+, f2")
+endif()
+
 # the MPU sin table and its vectors must match tools/n32sintab (11 3.5.1)
 if(TARGET vc_n32sintab)
     add_test(NAME mpu_sin_table_up_to_date
