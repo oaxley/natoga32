@@ -190,6 +190,8 @@ A negative count stops with `in.s:2: error: .dup count cannot be negative (-1)`.
 - A parameter is used as `\name` in the body.
 - A call is the macro name followed by arguments separated by commas: `push ra`.
 - An argument such as `4(sp)` is one argument.
+- A macro with parameters takes the rest of its line as its arguments, so its call must start the line (after a label).
+- A macro with no parameter takes no argument. Its call can stand anywhere on a line, and the rest of the line stays: with `.macro ONE` / `1` / `.endm`, `.word ONE, 7` gives the two words 1 and 7. Used this way, its body must be one line, else `in.s:5: error: macro 'TWO' has several lines: it cannot be used inside a line`.
 - A missing argument is replaced by nothing. The instruction that uses it usually fails to assemble, and the error points at that instruction, not at the missing argument.
 - A macro can call another macro, also one defined later, and macros can be nested.
 - A macro name hides an instruction of the same name.

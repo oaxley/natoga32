@@ -143,8 +143,8 @@ To name a float constant, use a macro with no parameter. Its body is the literal
 scale:  .float  2.0, HALF
 ```
 
-A macro call takes the rest of its line as its arguments, so `.float HALF, 2.0` gives only 0.5: put a float macro last on its line, or alone.
-This is the same in n32asm, see [Macros](../n32asm/preprocessor.md#macros).
+A macro with no parameter can stand anywhere on a line: `.float HALF, 2.0, HALF` gives three words.
+Its body must be one line. See [Macros](../n32asm/preprocessor.md#macros).
 
 ## Testing
 
