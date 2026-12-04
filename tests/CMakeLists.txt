@@ -201,6 +201,12 @@ if(TARGET vc_n32hwgen)
     add_test(NAME hw_constants_up_to_date
         COMMAND ${CMAKE_BINARY_DIR}/n32hwgen -check -root ${PROJECT_SOURCE_DIR})
 endif()
+
+# the MPU sin table and its vectors must match tools/n32sintab (11 3.5.1)
+if(TARGET vc_n32sintab)
+    add_test(NAME mpu_sin_table_up_to_date
+        COMMAND ${CMAKE_BINARY_DIR}/n32sintab -check -root ${PROJECT_SOURCE_DIR})
+endif()
 if(TARGET vc_n32asm)
     configure_file(${PROJECT_SOURCE_DIR}/sdk/include/n32hw.inc ${CMAKE_CURRENT_BINARY_DIR}/sdk/n32hw.inc COPYONLY)
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sdk/hw_include_twice.s ${CMAKE_CURRENT_BINARY_DIR}/sdk/hw_include_twice.s COPYONLY)

@@ -34,6 +34,7 @@ set(VC_HEADERS
     src/core/mpu/mpu.h
     src/core/mpu/mpu_decode.h
     src/core/mpu/mpu_float.h
+    src/core/mpu/mpu_sin_table.h
     src/core/cpu_thread.h
     src/core/crc32.h
     src/core/decoders.h

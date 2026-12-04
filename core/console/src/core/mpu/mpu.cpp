@@ -282,6 +282,14 @@ bool Mpu::execute(const Instr& in)
     case OP_FCMP:   sr_ = (sr_ & ~(SR_N | SR_Z | SR_U)) | fcmp(va, vb, flags); break;
     case OP_FTST:   sr_ = (sr_ & ~(SR_N | SR_Z | SR_U)) | fcmp(va, 0, flags); break;
 
+    // special functions: run here at their last cycle (multi-cycle, no parallel move)
+    case OP_FDIV:   result = fdiv(va, vb, flags); write_d = true; break;
+    case OP_FRCP:   result = frcp(va, flags); write_d = true; break;
+    case OP_FSQRT:  result = fsqrt(va, flags); write_d = true; break;
+    case OP_FRSQRT: result = frsqrt(va, flags); write_d = true; break;
+    case OP_FSIN:   result = fsin(va, flags); write_d = true; break;
+    case OP_FCOS:   result = fcos(va, flags); write_d = true; break;
+
     // conversions (b = fraction bits)
     case OP_FCVT_X32:  result = fcvtX32(va, in.b, flags); write_d = true; break;
     case OP_FCVT_X16:  result = fcvtX16(va, in.b, flags); write_d = true; break;
@@ -434,7 +442,7 @@ bool Mpu::execute(const Instr& in)
     }
 
     default:
-        // special functions: step 5
+        // the decoder refused every other opcode
         return end(MPU_ERR_ILLEGAL, pc_);
     }
 

@@ -5,4 +5,5 @@ use (
 	./n32asmlib
 	./n32hwgen
 	./n32pack
+	./n32sintab
 )

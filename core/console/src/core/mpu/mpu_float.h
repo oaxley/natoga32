@@ -50,6 +50,17 @@ u32 fmax(u32 a, u32 b, u32& flags);
 u32 ffloor(u32 a, u32& flags);
 u32 ffrac(u32 a, u32& flags);                   //< a - floor(a), rounded (may give 1.0)
 
+// special functions (11 3.5): correctly rounded, except frsqrt = round(1 / round(sqrt(a))).
+// x / 0 and 1 / sqrt(0) set DZ (x finite and nonzero); a negative sqrt sets NV
+u32 fdiv(u32 a, u32 b, u32& flags);
+u32 frcp(u32 a, u32& flags);
+u32 fsqrt(u32 a, u32& flags);
+u32 frsqrt(u32 a, u32& flags);
+
+// sine / cosine from the table, exactly as 11 3.5.1 (mpu_sin_table.h); NaN or inf: NaN and NV
+u32 fsin(u32 a, u32& flags);
+u32 fcos(u32 a, u32& flags);
+
 // compare: the condition bits SR_N / SR_Z / SR_U; a NaN input sets NV
 u32 fcmp(u32 a, u32 b, u32& flags);
 

@@ -23,6 +23,7 @@
 
 // program-specific headers
 #include "core/mpu/mpu_float.h"
+#include "core/mpu/mpu_sin_table.h"
 
 
 namespace vc::mpu {
@@ -198,6 +199,95 @@ u32 ffrac(u32 a, u32& flags)
     float x = in(a);
     // x - floor(x) is in [0, 1]; inf - inf gives NaN (NV). Never tiny: |x| < 2^-126 is 0
     return out(x - std::floor(x), false, flags);
+}
+
+u32 fdiv(u32 a, u32 b, u32& flags)
+{
+    if (isNaN(a) || isNaN(b)) {
+        flags |= SR_NV;
+        return CANONICAL_NAN;
+    }
+    float x = in(a), y = in(b);
+    if (y == 0.0f && x != 0.0f && !isInf(a)) {
+        flags |= SR_DZ;                         // finite nonzero / 0: a signed infinity
+        return ((a ^ b) & SIGN) | EXP_MASK;
+    }
+    // 0 / 0 and inf / inf give a host NaN (NV); inf / 0 is inf without DZ (any_inf)
+    return out(x / y, isInf(a) || isInf(b), flags, [=] {
+        // exact quotient as hi + lo: the double quotient, then the exact remainder (fma) over y
+        double q = static_cast<double>(x) / static_cast<double>(y);
+        double r = std::fma(-q, static_cast<double>(y), static_cast<double>(x));
+        return Exact{ q, r / static_cast<double>(y) };
+    });
+}
+
+u32 frcp(u32 a, u32& flags)
+{
+    return fdiv(std::bit_cast<u32>(1.0f), a, flags);
+}
+
+u32 fsqrt(u32 a, u32& flags)
+{
+    if (isNaN(a)) {
+        flags |= SR_NV;
+        return CANONICAL_NAN;
+    }
+    // a negative input gives a host NaN (NV); -0 gives -0; never tiny (the smallest input is
+    // 2^-126, its root 2^-63)
+    return out(std::sqrt(in(a)), isInf(a), flags);
+}
+
+u32 frsqrt(u32 a, u32& flags)
+{
+    // round(1 / round(sqrt(a))): +-0 gives +-inf and DZ, +inf gives +0
+    u32 s = fsqrt(a, flags);
+    return isNaN(s) ? s : fdiv(std::bit_cast<u32>(1.0f), s, flags);
+}
+
+namespace {
+
+// steps 2 to 6 of 11 3.5.1 from t (in turns), each step one MPU binary32 rounding
+u32 sinTurns(u32 t)
+{
+    u32 unused = 0;                             // no step can set a flag: inputs are finite
+    u32 u = ffrac(t, unused);
+    if (u == std::bit_cast<u32>(1.0f)) {
+        u = 0;
+    }
+    const float p = std::bit_cast<float>(u) * 4096.0f;     // exact
+    const u32 i = static_cast<u32>(p);                     // floor: p >= 0
+    const u32 f = std::bit_cast<u32>(p - static_cast<float>(i));    // exact
+    const u32 q = i >> 10;
+    const u32 j = i & 1023;
+
+    const u32 base = (q & 1) == 0 ? MPU_SIN_TABLE[j] : MPU_SIN_TABLE[1024 - j];
+    const u32 other = (q & 1) == 0 ? MPU_SIN_TABLE[j + 1] : MPU_SIN_TABLE[1023 - j];
+    const u32 d = fsub(other, base, unused);
+    const u32 v = fmac(base, f, d, unused);
+    return q >= 2 ? fneg(v) : v;
+}
+
+} // namespace
+
+u32 fsin(u32 a, u32& flags)
+{
+    if (isNaN(a) || isInf(a)) {
+        flags |= SR_NV;
+        return CANONICAL_NAN;
+    }
+    u32 unused = 0;
+    return sinTurns(fmul(a, SIN_INV_2PI, unused));
+}
+
+u32 fcos(u32 a, u32& flags)
+{
+    if (isNaN(a) || isInf(a)) {
+        flags |= SR_NV;
+        return CANONICAL_NAN;
+    }
+    u32 unused = 0;
+    const u32 t = fmul(a, SIN_INV_2PI, unused);
+    return sinTurns(fadd(t, std::bit_cast<u32>(0.25f), unused));
 }
 
 u32 fcmp(u32 a, u32 b, u32& flags)

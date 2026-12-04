@@ -17,6 +17,8 @@
 #include <bit>
 
 #include "core/mpu/mpu_float.h"
+#include "core/mpu/mpu_sin_table.h"
+#include "mpu_sin_vectors.h"
 
 using namespace vc;
 using namespace vc::mpu;
@@ -242,4 +244,155 @@ TEST_CASE("MPU float: conversions from fixed-point", "[mpu][float]")
     CHECK(fcvtF16h(0x0400'FFFF, 12) == bits(0.25f));                // high half
     CHECK(fcvtF16h(0x8000'0000, 15) == bits(-1.0f));
     CHECK(fcvtF32(0, 5) == POS_ZERO);
+}
+
+TEST_CASE("MPU float: fdiv", "[mpu][float][special]")
+{
+    u32 f = 0;
+    CHECK(fdiv(bits(7.5f), bits(2.5f), f) == bits(3.0f));
+    CHECK(fdiv(bits(1.0f), bits(3.0f), f) == bits(1.0f / 3.0f));      // correctly rounded
+    CHECK(fdiv(bits(-2.0f), bits(8.0f), f) == bits(-0.25f));
+    CHECK(fdiv(POS_ZERO, bits(-5.0f), f) == NEG_ZERO);
+    CHECK(fdiv(bits(3.0f), POS_INF, f) == POS_ZERO);
+    CHECK(f == 0);
+
+    // x / 0 with x finite and nonzero: DZ, signed infinity; a subnormal divisor reads as 0
+    CHECK(fdiv(bits(1.0f), POS_ZERO, f) == POS_INF);
+    CHECK(f == SR_DZ);
+    f = 0;
+    CHECK(fdiv(bits(-1.0f), SUBNORMAL, f) == NEG_INF);
+    CHECK(f == SR_DZ);
+    // inf / 0 = inf, no DZ, no OF (step 4 ruling)
+    f = 0;
+    CHECK(fdiv(POS_INF, NEG_ZERO, f) == NEG_INF);
+    CHECK(f == 0);
+    // 0 / 0, inf / inf, NaN: canonical NaN and NV
+    CHECK(fdiv(POS_ZERO, POS_ZERO, f) == CANONICAL_NAN);
+    CHECK(f == SR_NV);
+    f = 0;
+    CHECK(fdiv(POS_INF, NEG_INF, f) == CANONICAL_NAN);
+    CHECK(f == SR_NV);
+    f = 0;
+    CHECK(fdiv(SIG_NAN, bits(1.0f), f) == CANONICAL_NAN);
+    CHECK(f == SR_NV);
+    // overflow: finite / finite rounded to inf
+    f = 0;
+    CHECK(fdiv(MAX_FLOAT, bits(0.5f), f) == POS_INF);
+    CHECK(f == SR_OF);
+}
+
+TEST_CASE("MPU float: fdiv tininess after rounding", "[mpu][float][special]")
+{
+    u32 f = 0;
+    // 2^-126 exactly is kept
+    CHECK(fdiv(bits(0x1p-100f), bits(0x1p26f), f) == MIN_NORMAL);
+    // below 2^-126: flushed to a zero of the same sign
+    CHECK(fdiv(bits(0x1p-100f), bits(0x1p27f), f) == POS_ZERO);
+    CHECK(fdiv(bits(-0x1p-100f), bits(0x1p27f), f) == NEG_ZERO);
+    // 2^-126 - 2^-150 is binary32 with an unbounded exponent, so it is tiny and flushed; the host
+    // rounds it to 2^-126 through its subnormals (a tie, to even)
+    CHECK(fdiv(bits(0x1p-100f * (1.0f - 0x1p-24f)), bits(0x1p26f), f) == POS_ZERO);
+    CHECK(fdiv(bits(-0x1p-100f * (1.0f - 0x1p-24f)), bits(0x1p26f), f) == NEG_ZERO);
+    // 3 * 2^-127 / (1.5 * (1 + 2^-23)): just below 2^-126, a host subnormal, flushed
+    CHECK(fdiv(bits(0x3p-127f), bits(1.5f * (1.0f + 0x1p-23f)), f) == POS_ZERO);
+    CHECK(f == 0);
+}
+
+TEST_CASE("MPU float: frcp", "[mpu][float][special]")
+{
+    u32 f = 0;
+    CHECK(frcp(bits(4.0f), f) == bits(0.25f));
+    CHECK(frcp(bits(-3.0f), f) == bits(1.0f / -3.0f));
+    CHECK(frcp(NEG_INF, f) == NEG_ZERO);
+    CHECK(frcp(bits(0x1p126f), f) == MIN_NORMAL);
+    CHECK(frcp(bits(0x1p127f), f) == POS_ZERO);                   // 2^-127: flushed
+    CHECK(f == 0);
+    CHECK(frcp(NEG_ZERO, f) == NEG_INF);
+    CHECK(f == SR_DZ);
+    f = 0;
+    CHECK(frcp(QNAN_PAYLOAD, f) == CANONICAL_NAN);
+    CHECK(f == SR_NV);
+}
+
+TEST_CASE("MPU float: fsqrt", "[mpu][float][special]")
+{
+    u32 f = 0;
+    CHECK(fsqrt(bits(9.0f), f) == bits(3.0f));
+    CHECK(fsqrt(bits(2.0f), f) == bits(1.41421356f));               // correctly rounded
+    CHECK(fsqrt(NEG_ZERO, f) == NEG_ZERO);
+    CHECK(fsqrt(SUBNORMAL, f) == POS_ZERO);
+    CHECK(fsqrt(POS_INF, f) == POS_INF);
+    CHECK(fsqrt(MIN_NORMAL, f) == bits(0x1p-63f));
+    CHECK(f == 0);
+    CHECK(fsqrt(bits(-1.0f), f) == CANONICAL_NAN);
+    CHECK(f == SR_NV);
+    f = 0;
+    CHECK(fsqrt(NEG_INF, f) == CANONICAL_NAN);
+    CHECK(f == SR_NV);
+}
+
+TEST_CASE("MPU float: frsqrt is round(1 / round(sqrt(a)))", "[mpu][float][special]")
+{
+    u32 f = 0;
+    CHECK(frsqrt(bits(4.0f), f) == bits(0.5f));
+    CHECK(frsqrt(POS_INF, f) == POS_ZERO);
+    // two roundings, not the correctly rounded 1 / sqrt(a)
+    for (float a : { 2.0f, 3.0f, 5.0f, 0.1f, 1234.5f, 7e-30f, 3e30f }) {
+        float s = std::bit_cast<float>(fsqrt(bits(a), f));
+        CHECK(frsqrt(bits(a), f) == bits(1.0f / s));
+    }
+    CHECK(f == 0);
+    CHECK(frsqrt(POS_ZERO, f) == POS_INF);
+    CHECK(f == SR_DZ);
+    f = 0;
+    CHECK(frsqrt(NEG_ZERO, f) == NEG_INF);
+    CHECK(f == SR_DZ);
+    f = 0;
+    CHECK(frsqrt(bits(-4.0f), f) == CANONICAL_NAN);
+    CHECK(f == SR_NV);
+}
+
+TEST_CASE("MPU float: fsin / fcos at table points and quadrants", "[mpu][float][special]")
+{
+    u32 f = 0;
+    CHECK(fsin(POS_ZERO, f) == POS_ZERO);
+    CHECK(fsin(NEG_ZERO, f) == POS_ZERO);                          // u = 0: T[0]
+    CHECK(fcos(POS_ZERO, f) == bits(1.0f));
+    // the table: T[1] and T[512] reached at u = 1/4096 and u = 1/8 (exact turns through fcos of
+    // t = u - 0.25 is not exact, so check through the step 3 path with a = u * 2pi rounded)
+    CHECK(MPU_SIN_TABLE[0] == 0);
+    CHECK(MPU_SIN_TABLE[512] == 0x3F35'04F3);
+    CHECK(MPU_SIN_TABLE[1024] == bits(1.0f));
+    // the four quadrants: sign and size
+    const float pi = 3.14159265f;
+    CHECK(std::bit_cast<float>(fsin(bits(pi / 4), f)) == Catch::Approx(0.70710678f).margin(2e-6));
+    CHECK(std::bit_cast<float>(fsin(bits(3 * pi / 4), f)) == Catch::Approx(0.70710678f).margin(2e-6));
+    CHECK(std::bit_cast<float>(fsin(bits(5 * pi / 4), f)) == Catch::Approx(-0.70710678f).margin(2e-6));
+    CHECK(std::bit_cast<float>(fsin(bits(7 * pi / 4), f)) == Catch::Approx(-0.70710678f).margin(2e-6));
+    CHECK(std::bit_cast<float>(fcos(bits(pi), f)) == Catch::Approx(-1.0f).margin(2e-6));
+    // negative and large angles
+    CHECK(std::bit_cast<float>(fsin(bits(-pi / 2), f)) == Catch::Approx(-1.0f).margin(2e-6));
+    CHECK(std::bit_cast<float>(fsin(bits(100.0f), f)) == Catch::Approx(-0.50636564f).margin(2e-5));
+    CHECK(fsin(bits(0x1p30f), f) == POS_ZERO);                     // t >= 2^24: whole turns
+    CHECK(f == 0);
+    // NaN and infinities: canonical NaN and NV
+    CHECK(fsin(POS_INF, f) == CANONICAL_NAN);
+    CHECK(f == SR_NV);
+    f = 0;
+    CHECK(fcos(SIG_NAN, f) == CANONICAL_NAN);
+    CHECK(f == SR_NV);
+}
+
+TEST_CASE("MPU float: fsin / fcos reference vectors", "[mpu][float][special]")
+{
+    // tests/libvc/mpu_sin_vectors.h, from the math/big model of tools/n32sintab: bit for bit
+    for (const auto& v : test::SIN_VECTORS) {
+        CAPTURE(v.a);
+        u32 fs = 0, fc = 0;
+        CHECK(fsin(v.a, fs) == v.sin);
+        CHECK(fcos(v.a, fc) == v.cos);
+        CHECK((fs == SR_NV) == v.nv);
+        CHECK((fc == SR_NV) == v.nv);
+        CHECK((fs & ~SR_NV) == 0);
+    }
 }

@@ -73,3 +73,22 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(vc_n32hwgen ALL DEPENDS ${VC_N32HWGEN_EXECUTABLE})
+
+# n32sintab: writes the MPU sin table and its reference vectors (11 3.5.1) with math/big.
+# The generated files are committed, so the C++ build does not run it; the ctest
+# mpu_sin_table_up_to_date checks that they match what it would write
+set(VC_N32SINTAB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/n32sintab)
+set(VC_N32SINTAB_EXECUTABLE ${CMAKE_BINARY_DIR}/n32sintab)
+file(GLOB_RECURSE VC_N32SINTAB_SOURCES CONFIGURE_DEPENDS
+    ${VC_N32SINTAB_DIR}/*.go
+    ${VC_N32SINTAB_DIR}/go.mod
+)
+add_custom_command(
+    OUTPUT ${VC_N32SINTAB_EXECUTABLE}
+    COMMAND ${VC_GO_EXECUTABLE} build -o ${VC_N32SINTAB_EXECUTABLE} .
+    WORKING_DIRECTORY ${VC_N32SINTAB_DIR}
+    DEPENDS ${VC_N32SINTAB_SOURCES}
+    COMMENT "Building n32sintab"
+    VERBATIM
+)
+add_custom_target(vc_n32sintab ALL DEPENDS ${VC_N32SINTAB_EXECUTABLE})

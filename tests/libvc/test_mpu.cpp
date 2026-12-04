@@ -762,3 +762,81 @@ TEST_CASE("MPU: wait and doorbell", "[mpu]")
         CHECK_FALSE(t.mpu.waiting());
     }
 }
+
+TEST_CASE("MPU: special functions through the core", "[mpu][special]")
+{
+    MpuTest t;
+    t.load({
+        encodeR(OP_FDIV, F(0), F(1), F(2)),
+        encodeR(OP_FRCP, F(3), F(2)),
+        encodeR(OP_FSQRT, F(4), F(1)),
+        encodeR(OP_FRSQRT, F(5), F(1)),
+        encodeR(OP_FSIN, F(6), F(7)),
+        encodeR(OP_FCOS, F(8), F(7)),
+        HALT,
+    });
+    t.mpu.setReg(F(1), bits(9.0f));
+    t.mpu.setReg(F(2), bits(4.0f));
+    t.mpu.setReg(F(7), 0);
+    t.start();
+    // 6 + 4 + 6 + 8 + 2 + 2 + halt
+    CHECK(t.run() == 29);
+    CHECK(t.mpu.cycles() == 29);
+    CHECK(t.mpu.reg(F(0)) == bits(2.25f));
+    CHECK(t.mpu.reg(F(3)) == bits(0.25f));
+    CHECK(t.mpu.reg(F(4)) == bits(3.0f));
+    CHECK(t.mpu.reg(F(5)) == bits(1.0f / 3.0f));
+    CHECK(t.mpu.reg(F(6)) == 0);
+    CHECK(t.mpu.reg(F(8)) == bits(1.0f));
+    CHECK(t.mpu.status() == 0);
+}
+
+TEST_CASE("MPU: special function result at its last cycle", "[mpu][special]")
+{
+    MpuTest t;
+    t.load({ encodeR(OP_FDIV, F(0), F(1), F(2)), HALT });
+    t.mpu.setReg(F(1), bits(1.0f));
+    t.mpu.setReg(F(2), bits(2.0f));
+    t.start();
+    for (int c = 1; c < 6; ++c) {
+        CHECK_FALSE(t.mpu.step());
+        CHECK(t.mpu.reg(F(0)) == 0);
+    }
+    CHECK_FALSE(t.mpu.step());
+    CHECK(t.mpu.reg(F(0)) == bits(0.5f));
+}
+
+TEST_CASE("MPU: sticky flags of the special functions", "[mpu][special]")
+{
+    MpuTest t;
+    t.load({ encodeR(OP_FDIV, F(0), F(1), F(2)), encodeR(OP_FSQRT, F(3), F(4)), HALT });
+    t.mpu.setReg(F(1), bits(1.0f));
+    t.mpu.setReg(F(2), 0);
+    t.mpu.setReg(F(4), bits(-1.0f));
+    t.start();
+    t.run();
+    CHECK(t.mpu.reg(F(0)) == 0x7F80'0000);
+    CHECK(t.mpu.reg(F(3)) == CANONICAL_NAN);
+    CHECK(t.mpu.status() == (MPU_STATUS_DZ | MPU_STATUS_NV));
+}
+
+TEST_CASE("MPU: stop during a special function drops it", "[mpu][special]")
+{
+    MpuTest t;
+    t.load({ NOP, encodeR(OP_FRSQRT, F(0), F(1)), HALT });
+    t.mpu.setReg(F(1), bits(4.0f));
+    t.start();
+    t.mpu.step();                               // nop
+    for (int c = 0; c < 7; ++c) {
+        CHECK_FALSE(t.mpu.step());              // 7 of the 8 cycles
+    }
+    CHECK(t.mpu.control(MPU_CTRL_STOP));
+    CHECK(t.mpu.errorCode() == MPU_ERR_STOPPED);
+    CHECK(t.mpu.errorPc() == 1);
+    CHECK(t.mpu.reg(F(0)) == 0);                // never written
+    // the next run starts clean, not in the middle of the dropped instruction
+    t.load({ HALT });
+    t.start();
+    CHECK(t.mpu.step());
+    CHECK(t.mpu.cycles() == 1);
+}
