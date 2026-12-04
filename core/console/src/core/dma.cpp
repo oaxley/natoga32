@@ -19,6 +19,7 @@
 #include "core/dma.h"
 #include "core/memory.h"
 #include "core/cartridge.h"
+#include "core/mpu/mpu.h"
 
 
 namespace vc {
@@ -181,8 +182,8 @@ u32 Dma::start(u32 n, const DmaStart& s)
         return refuse(DMA_ERR_CTL);
     }
 
-    // check 3: the memory card (13) and the MPU (11) are not built
-    if (n == DMA_CH_CARD || n == DMA_CH_MPU) {
+    // check 3: the memory card (13) is not built; the MPU (11) when attached
+    if (n == DMA_CH_CARD || (n == DMA_CH_MPU && mpu_ == nullptr)) {
         return refuse(DMA_ERR_NO_DEVICE);
     }
 
@@ -199,19 +200,26 @@ u32 Dma::start(u32 n, const DmaStart& s)
         if (static_cast<u64>(src_offset) + len > s.cart.assetRange(src).length) {
             return refuse(DMA_ERR_ASSET_END);
         }
-    } else if (!dmaRangeAllowed(src, len, zones::Access::Load, s.mode, s.tid)) {
-        return refuse(DMA_ERR_SRC);         // check 7
+    } else if ((n != DMA_CH_MPU || to_device) && !dmaRangeAllowed(src, len, zones::Access::Load, s.mode, s.tid)) {
+        return refuse(DMA_ERR_SRC);         // check 7: the source is memory
     }
 
-    // check 8
-    if (!dmaRangeAllowed(dst, len, zones::Access::Store, s.mode, s.tid)) {
+    // check 8: the destination is memory
+    if ((n != DMA_CH_MPU || !to_device) && !dmaRangeAllowed(dst, len, zones::Access::Store, s.mode, s.tid)) {
         return refuse(DMA_ERR_DST);
     }
 
-    // the whole source is read now (08 decision 4)
+    // check 9: the device side inside one MPU memory, P as a destination only (11 3.9)
+    if (n == DMA_CH_MPU && !Mpu::deviceRange(src_offset, len, to_device)) {
+        return refuse(DMA_ERR_DEVICE_RANGE);
+    }
+
+    // the whole source is read now (08 decision 4): for the MPU, after its instruction of the previous cycle
     ch.data.resize(len);
     if (n == DMA_CH_CART) {
         s.cart.readAsset(src, src_offset, ch.data);
+    } else if (n == DMA_CH_MPU && !to_device) {
+        mpu_->readDevice(src_offset, ch.data);
     } else {
         auto from = s.mem.memview<u8>(src, len);
         std::copy(from.begin(), from.end(), ch.data.begin());
@@ -219,7 +227,8 @@ u32 Dma::start(u32 n, const DmaStart& s)
 
     ch.busy = true;
     ch.error = 0;
-    ch.to = dst;
+    ch.to_device = (n == DMA_CH_MPU && to_device);
+    ch.to = ch.to_device ? src_offset : dst;
     ch.end = s.cycle + DMA_SETUP_CYCLES + (static_cast<u64>(len) + DMA_BYTES_PER_CYCLE - 1) / DMA_BYTES_PER_CYCLE;
     return 0;
 }
@@ -244,11 +253,16 @@ u32 Dma::process(u64 cycle, Memory& mem)
             continue;
         }
         // the whole destination at once, in channel order (08 3.6)
-        auto to = mem.memview<u8>(ch.to, ch.data.size());
-        std::copy(ch.data.begin(), ch.data.end(), to.begin());
+        if (ch.to_device) {
+            mpu_->writeDevice(ch.to, ch.data);  // before the MPU instruction of this cycle (11 3.1)
+        } else {
+            auto to = mem.memview<u8>(ch.to, ch.data.size());
+            std::copy(ch.data.begin(), ch.data.end(), to.begin());
+        }
         ch.data.clear();
         ch.data.shrink_to_fit();
         ch.busy = false;
+        ch.to_device = false;
         ch.error = 0;
         ch.end = DMA_NO_END;
         ended |= 1u << n;

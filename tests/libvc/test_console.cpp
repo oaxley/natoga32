@@ -859,3 +859,26 @@ TEST_CASE("Console reset stops the MPU and clears it (11 3.11)", "[console][mpu]
     REQUIRE(mpu.readRegister(MPU_STATUS, 4, v));
     REQUIRE(v == 0);
 }
+
+TEST_CASE("Console: DMA channel 2 reaches the MPU, also after a reset (11 3.9)", "[console][dma][mpu]") {
+    auto rom = makeSleepLoopRom();
+    Console c;
+    startConsole(c, rom);
+    c.reset();
+    c.resume();
+    c.getMemory().write32(MMAP_HEAP, 0x1234'5678);
+
+    Dma& dma = c.getDma();
+    const u32 group = DMA_CH_BASE + DMA_CH_MPU * DMA_CH_SIZE;
+    Cartridge no_cart;
+    const DmaStart start{ Mode::M, Mode::M, 0, c.getTotalCycles(), c.getMemory(), no_cart };
+    u32 event = 0;
+    REQUIRE(dma.writeRegister(group + DMA_SRC, 4, MMAP_HEAP, start, event));
+    REQUIRE(dma.writeRegister(group + DMA_SRC_OFFSET, 4, MPU_DEV_Y + 8, start, event));
+    REQUIRE(dma.writeRegister(group + DMA_LEN, 4, 4, start, event));
+    REQUIRE(dma.writeRegister(group + DMA_CTL, 4, DMA_CTL_START | DMA_CTL_DIR, start, event));
+    REQUIRE(event == 0);
+    REQUIRE(dma.errorCode(DMA_CH_MPU) == 0);
+    c.run(CYCLES_PER_FRAME);
+    REQUIRE(c.getMpu().y()[2] == 0x1234'5678);
+}

@@ -64,6 +64,7 @@ bool Console::initialize()
         cpu_->setDma(&dma_);
         cpu_->setInput(&input_);
         cpu_->setMpu(&mpu_);
+        dma_.setMpu(&mpu_);
 
         // Set state to ready
         state_ = ConsoleState::Ready;

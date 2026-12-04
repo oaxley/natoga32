@@ -19,6 +19,8 @@
 #include "instruction_test.h"
 #include "core/csr.h"
 #include "core/mpu/mpu.h"
+#include "core/dma.h"
+#include "core/cartridge.h"
 #include "vc/exceptions.h"
 #include "vc/events.h"
 
@@ -333,4 +335,94 @@ TEST_CASE("Idle skip with the MPU waiting: the skip is not cut, the cycles keep 
     REQUIRE(test.mpu.waiting());
     REQUIRE(test.mpu.cycles() == 50'001);
     REQUIRE(test.cpu.getTotalCycles() == 50'002);
+}
+
+
+namespace
+{
+
+// the CPU with both the DMA and the MPU, channel 2 wired (11 3.9)
+struct DmaMpuCpuTest : MpuCpuTest
+{
+    Dma dma;
+
+    DmaMpuCpuTest()
+    {
+        cpu.setDma(&dma);
+        dma.setMpu(&mpu);
+    }
+
+    // CPU program: fill DMA channel 2 (x1 = DMA2 group base), then start it at the last store
+    void dmaStart(u32 src, u32 src_offset, u32 dst, u32 len, u32 ctl)
+    {
+        const u32 group = IO_DMA + DMA_CH_BASE + DMA_CH_MPU * DMA_CH_SIZE;
+        bool ok = true;
+        u32 event = 0;
+        const DmaStart none{ vc::Mode::M, vc::Mode::M, 0, 0, mem, cart };
+        ok &= dma.writeRegister(group - IO_DMA + DMA_SRC, 4, src, none, event);
+        ok &= dma.writeRegister(group - IO_DMA + DMA_SRC_OFFSET, 4, src_offset, none, event);
+        ok &= dma.writeRegister(group - IO_DMA + DMA_DST, 4, dst, none, event);
+        ok &= dma.writeRegister(group - IO_DMA + DMA_LEN, 4, len, none, event);
+        REQUIRE(ok);
+        setReg(6, group + DMA_CTL);
+        setReg(7, ctl);
+        loadInstruction(0x00732023);                        // sw x7, 0(x6)
+    }
+
+    Cartridge cart;
+};
+
+} // namespace
+
+
+TEST_CASE("DMA into X ends before the MPU instruction of its end cycle (11 3.9)", "[mpu][cpu][dma]") {
+    DmaMpuCpuTest test;
+    // MPU: i0 = X[0] at every cycle of the test (a run of loads)
+    test.program(std::vector<u64>(100, encodeL(OP_LOAD_X, REG_I0, 0, 0, 0)));
+    bool event = false;
+    REQUIRE(test.mpu.writeRegister(MPU_CTRL, 4, MPU_CTRL_START, event));
+    test.mem.write32(MMAP_HEAP, 0xCAFE'F00D);
+
+    // cycle 0: the start, 4 bytes end at 1 + 4 + 1 = 6
+    test.dmaStart(MMAP_HEAP, MPU_DEV_X, 0, 4, DMA_CTL_START | DMA_CTL_DIR);
+    for (int i = 0; i < 16; ++i) {
+        test.loadInstruction(NOP);
+    }
+    test.execute();
+    REQUIRE(test.dma.isBusy(DMA_CH_MPU));
+    const u64 end = test.dma.endCycle(DMA_CH_MPU);
+    REQUIRE(end == 6);
+    while (test.cpu.getTotalCycles() < end) {
+        test.execute();
+        REQUIRE(test.mpu.x()[0] == 0);
+    }
+    REQUIRE(test.mpu.reg(REG_I0) == 0);
+    // cycle `end`: the DMA end comes first, the MPU loads the new word at the same cycle
+    test.execute();
+    REQUIRE(test.mpu.x()[0] == 0xCAFE'F00D);
+    REQUIRE(test.mpu.reg(REG_I0) == 0xCAFE'F00D);
+}
+
+TEST_CASE("DMA from Y reads the source at its start, after the MPU instruction of the cycle before (11 3.9)", "[mpu][cpu][dma]") {
+    DmaMpuCpuTest test;
+    // MPU: Y[0] = 1, 2, 3, ... one store per cycle (i0 = i0 + 1; store_y i0 -> 0)
+    test.program({ encodeL(OP_ADDI, REG_I0, REG_I0, 0, 1), encodeL(OP_STORE_Y, REG_I0, 0, 0, 0), encodeL(OP_JMP, 0, 0, 0, 0) });
+    bool event = false;
+    REQUIRE(test.mpu.writeRegister(MPU_CTRL, 4, MPU_CTRL_START, event));
+    for (int i = 0; i < 5; ++i) {
+        test.loadInstruction(NOP);
+    }
+    test.dmaStart(0, MPU_DEV_Y, MMAP_HEAP, 4, DMA_CTL_START);
+    for (int i = 0; i < 16; ++i) {
+        test.loadInstruction(NOP);
+    }
+    // cycles 0-4: NOPs; the MPU runs cycles 1-4 (addi, store 1, jmp, addi). Cycle 5: the start reads Y[0]
+    test.execute(5);
+    const u32 at_start = test.mpu.y()[0];
+    test.execute();                                         // the start; the MPU stores after it
+    REQUIRE(test.dma.isBusy(DMA_CH_MPU));
+    REQUIRE(test.mpu.y()[0] != at_start);
+    test.execute(8);
+    REQUIRE_FALSE(test.dma.isBusy(DMA_CH_MPU));
+    REQUIRE(test.mem.read32(MMAP_HEAP) == at_start);
 }

@@ -18,6 +18,7 @@
 
 // standard library headers
 #include <array>
+#include <span>
 
 // program-specific headers
 #include "vc/types.h"
@@ -54,6 +55,15 @@ public:
     /// read-only register, size). A store to MPU_CTRL sets `event` when it raises HW_MPU
     bool readRegister(u32 offset, u32 size, u32& value) const;
     bool writeRegister(u32 offset, u32 size, u32 value, bool& event);
+
+    /// DMA channel 2 device side (11 3.9): true when [offset, offset + len) lies inside one memory of
+    /// the device offset space (P, X, Y, 11 3.2); P only when `to_device` (P is a destination only)
+    static bool deviceRange(u32 offset, u32 len, bool to_device);
+
+    /// Bytes of the device offset space, little-endian in the words, any alignment; the range was
+    /// accepted by deviceRange
+    void readDevice(u32 offset, std::span<u8> out) const;
+    void writeDevice(u32 offset, std::span<const u8> in);
 
     // state seen by the CPU (11 3.6)
     bool running() const { return running_; }

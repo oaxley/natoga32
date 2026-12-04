@@ -127,6 +127,48 @@ bool Mpu::writeRegister(u32 offset, u32 size, u32 value, bool& event)
     }
 }
 
+bool Mpu::deviceRange(u32 offset, u32 len, bool to_device)
+{
+    const u64 end = static_cast<u64>(offset) + len;
+    auto inside = [&](u32 base, u32 size) { return offset >= base && end <= static_cast<u64>(base) + size; };
+    return (to_device && inside(MPU_DEV_P, MPU_DEV_P_SIZE)) ||
+           inside(MPU_DEV_X, MPU_DEV_X_SIZE) || inside(MPU_DEV_Y, MPU_DEV_Y_SIZE);
+}
+
+void Mpu::readDevice(u32 offset, std::span<u8> out) const
+{
+    for (size_t i = 0; i < out.size(); ++i) {
+        const u32 off = offset + static_cast<u32>(i);
+        if (off >= MPU_DEV_Y) {
+            out[i] = static_cast<u8>(y_[(off - MPU_DEV_Y) / 4] >> (8 * (off % 4)));
+        } else if (off >= MPU_DEV_X) {
+            out[i] = static_cast<u8>(x_[(off - MPU_DEV_X) / 4] >> (8 * (off % 4)));
+        } else {
+            out[i] = static_cast<u8>(p_[(off - MPU_DEV_P) / 8] >> (8 * (off % 8)));
+        }
+    }
+}
+
+void Mpu::writeDevice(u32 offset, std::span<const u8> in)
+{
+    for (size_t i = 0; i < in.size(); ++i) {
+        const u32 off = offset + static_cast<u32>(i);
+        if (off >= MPU_DEV_Y) {
+            u32& w = y_[(off - MPU_DEV_Y) / 4];
+            const u32 shift = 8 * (off % 4);
+            w = (w & ~(0xFFu << shift)) | (static_cast<u32>(in[i]) << shift);
+        } else if (off >= MPU_DEV_X) {
+            u32& w = x_[(off - MPU_DEV_X) / 4];
+            const u32 shift = 8 * (off % 4);
+            w = (w & ~(0xFFu << shift)) | (static_cast<u32>(in[i]) << shift);
+        } else {
+            u64& w = p_[(off - MPU_DEV_P) / 8];
+            const u32 shift = 8 * (off % 8);
+            w = (w & ~(0xFFull << shift)) | (static_cast<u64>(in[i]) << shift);
+        }
+    }
+}
+
 u64 Mpu::run(u64 n, bool& event)
 {
     event = false;

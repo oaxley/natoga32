@@ -188,7 +188,8 @@ private:
     Video video_;                           // outlives cpu_, which reaches its registers
     Dma dma_;                               // outlives cpu_, which reaches its registers and applies its ends
     Input input_;                           // outlives cpu_, which reaches its registers
-    Mpu mpu_;                               // outlives cpu_, which reaches its registers and steps it
+    Mpu mpu_;                               // outlives cpu_, which reaches its registers and steps it; dma_ writes
+                                            // it (DMA channel 2), never in its destructor
     std::unique_ptr<CPU> cpu_;
 
     // insertion or removal requested since the last reset(), applied to cartridge_ by reset()
