@@ -1,6 +1,6 @@
 # Cartridge chunks
 
-This page gives the data layout of the chunks that carry the game: `RSCV` (RISC-V code and data), the asset chunks, and `dSYM` (debug symbols).
+This page gives the data layout of the chunks that carry the game: `RSCV` (RISC-V code and data), the asset chunks, `MPUC` (MPU programs), and `dSYM` (debug symbols).
 
 The file header, the chunk layout, `IHDR`, `INDX` and `IEND` are in [File format](file-format.md).
 All values are little-endian.
@@ -8,8 +8,8 @@ All values are little-endian.
 ## Who checks what
 
 The cartridge device checks the chain of chunks, not their content (see [Insertion](insertion.md#what-the-device-checks)).
-The content of `RSCV` and `dSYM` is checked by `n32pack` when it packs the cartridge.
-The device never looks at it, and a bad `RSCV` is not an error of the device.
+The content of `RSCV`, `MPUC` and `dSYM` is checked by `n32pack` when it packs the cartridge.
+The device never looks at it, and a bad `RSCV` or `MPUC` is not an error of the device.
 
 ## RSCV
 
@@ -65,8 +65,8 @@ Nothing loads these sections today: the boot ROM has no cartridge loader.
 
 ## Asset chunks
 
-The asset chunks are `TILS`, `TMAP`, `TPAL`, `TMAT`, `SPRS`, `SOAM`, `SPAL`, `SMAT`, `FNTS`, `FPAL`, `ASMD`, `ATMD`, `ATFM` and `AIFM`.
-`n32pack` accepts these 14 types in a manifest.
+The asset chunks are `TILS`, `TMAP`, `TPAL`, `TMAT`, `SPRS`, `SOAM`, `SPAL`, `SMAT`, `FNTS`, `FPAL`, `ASMD`, `ATMD`, `ATFM`, `AIFM` and `MPUC`.
+`n32pack` accepts these 15 types in a manifest.
 Each one starts with the same 8-byte header, followed by the payload:
 
 | Offset | Size | Field |
@@ -80,8 +80,43 @@ Each one starts with the same 8-byte header, followed by the payload:
 
 The slot, the format and the count are numbers that `n32pack` copies from the manifest.
 Their meaning, the payload format and the destination of an asset are reserved: nothing in the console uses them.
+`MPUC` is the exception: its payload is defined below.
 
 Example, the asset chunk `TILS` of the sample cartridge: the header is `00 00 04 00 01 00 00 00` (slot 0, format 4, count 1), then the bytes of the asset file.
+
+## MPUC
+
+`MPUC` is an asset chunk that holds an [MPU](../mpu/README.md) program, written by [n32mpu](../../tools/n32mpu/README.md).
+A cartridge can hold any number of them, anywhere among the assets. The game tells them apart by their asset id, `ASSET_<NAME>` in `assets.inc`.
+
+- The 8-byte asset header has slot, format, flags and count at 0.
+- The payload is a list of sections in the `RSCV` layout above: a 12-byte header, then the data padded to 4 bytes.
+- The load address of a section is its DMA channel 2 device offset: copy the section data there with channel 2, memory to MPU.
+
+| Kind | Memory | Load region | Word |
+|------|--------|-------------|------|
+| `0x01` | P (program) | `0x0_0000` to `0x0_7FFF` | 8 bytes, one instruction |
+| `0x02` | X (data) | `0x1_0000` to `0x1_FFFF` | 4 bytes |
+| `0x03` | Y (data) | `0x2_0000` to `0x2_FFFF` | 4 bytes |
+
+The rules, checked by `n32pack`:
+
+- Any other kind is refused. There is no `.bss` kind: the game clears what it needs.
+- The flags and the reserved bytes must be 0.
+- Each section is whole words, and lies inside its memory.
+- Two sections of the same memory must not overlap.
+- The sections must fill the payload exactly. A payload with no section is allowed.
+
+The boot flag (`"boot": true` in the manifest) marks a program for the boot loader. Nothing loads `MPUC` assets today: the boot ROM has no cartridge loader.
+The MPU is never started by a load: the game starts the routine it needs, see [MPU: CPU interface](../mpu/cpu-interface.md).
+
+Example, the payload of `tools/n32mpu/testdata/dot.s`:
+
+| Section | Header | Data |
+|---------|--------|------|
+| P | `01 00 0000`, `0x0000_0000`, `0x0000_0048` | 9 instructions, 72 bytes |
+| X | `02 00 0000`, `0x0001_0040`, `0x0000_0010` | 4 floats, at word 16 |
+| Y | `03 00 0000`, `0x0002_0000`, `0x0000_0010` | 4 floats |
 
 ## dSYM
 
@@ -121,4 +156,6 @@ Example, the last entry of the sample cartridge: address `0x01A0_0008`, kind 1, 
 - [Insertion](insertion.md)
 - [n32asm output formats](../../tools/n32asm/output-formats.md)
 - [n32pack](../../tools/n32pack/README.md)
+- [n32mpu](../../tools/n32mpu/README.md)
+- [MPU](../mpu/README.md)
 - [Memory map](../memory-map.md)

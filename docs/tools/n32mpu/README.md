@@ -1,0 +1,161 @@
+# n32mpu
+
+This page says what n32mpu is, how to build and run it, what it writes, and how its output reaches the MPU.
+
+n32mpu is the assembler of the [MPU](../../console/mpu/README.md), written in Go.
+It reads MPU assembly and writes an `MPUC` payload, the program that [n32pack](../n32pack/README.md) puts in a cartridge.
+It can also write an include file of the labels for the RISC-V code, and list an `MPUC` payload.
+
+The instructions and the syntax are in [MPU instruction set](../../console/mpu/isa.md), with [assembly syntax](../../console/mpu/isa.md#assembly-syntax) and [directives](../../console/mpu/isa.md#sections-and-directives).
+
+n32mpu shares its front end with [n32asm](../n32asm/README.md): the Go module `tools/n32asmlib` holds the lexer, the preprocessor, the symbols and the expressions.
+So comments, numbers, expressions, `.include`, `.equ`, `.define`, `.if`, `.dup`, `.for` and macros behave as in n32asm, see [n32asm preprocessor](../n32asm/preprocessor.md).
+Both tools include the same SDK file `n32hw.inc`.
+
+## Build
+
+```bash
+cd tools/n32mpu
+go build -o n32mpu .
+```
+
+Run the tests with `go test ./...` in the same directory.
+The CMake build makes it as the target `vc_n32mpu`, next to `n32asm` and `n32pack`. See [Building](../../overview/building.md).
+
+## Usage
+
+```bash
+# Assemble, and write the labels for the RISC-V code
+n32mpu -o dot.mpuc -inc dot.inc dot.s
+
+# List an MPUC payload
+n32mpu -d dot.mpuc
+```
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `-o FILE` | `a.mpuc` | Output file. |
+| `-f FMT` | `mpuc` | Output format. `mpuc` is the only one. |
+| `-inc FILE` | none | Also write the `.global` labels as an n32asm include file. See [Include file](#include-file). |
+| `-I DIR` | none | Directory searched by `.include` after the source's directory. Repeat it for more; searched in order. |
+| `-d` | off | List the `MPUC` payload given as input instead of assembling. |
+
+- The options come before the source file. Exactly one input file is required; otherwise n32mpu prints the usage and exits with status 2.
+- An error prints `n32mpu: <file>:<line>:<column>: error: <message>` on stderr and exits with status 1. The first error stops the assembly.
+- Both outputs are built in memory first: if either fails, no file is written.
+
+## What n32mpu checks
+
+Besides the syntax, n32mpu refuses what the MPU would stop on, so a program it writes never hits error 3 for these reasons:
+
+- a register outside the class of its operand (for example `fadd i0, f1, f2`), or a store to an `in` register;
+- two writes to the same register in one instruction;
+- two moves where the X move does not use `r0` to `r3` or the Y move does not use `r4` to `r7`;
+- a parallel move on an instruction that takes none (multi-cycle, flow, a 32-bit immediate);
+- a flow rule broken: an instruction after `rep` that cannot repeat, a jump or loop instruction as the last of a `do` body, an empty `do` body;
+- an instruction in `.x` or `.y`, data in `.p`, a word past the end of its memory, two words at the same address;
+- a label defined twice, across P, X and Y; a register name, `x` or `y` as a label;
+- a `.global` name with no label.
+
+Example messages:
+
+```
+n32mpu: dot.s:9:9: error: fadd: two moves: X must use r0-r3 and Y r4-r7
+n32mpu: dot.s:2:9: error: instruction nop in .x: instructions go in .p
+n32mpu: dot.s:3:1: error: symbol 'start' already defined at line 1
+```
+
+## The MPUC payload
+
+The output is a list of sections in the `RSCV` format: a 12-byte header (kind, 3 reserved bytes at 0, load address, size in bytes), then the data, padded to 4 bytes.
+
+| Kind | Memory | Load address | Word |
+|------|--------|--------------|------|
+| `0x01` | P | `0x0_0000` + 8 × word address | 8 bytes, little-endian |
+| `0x02` | X | `0x1_0000` + 4 × word address | 4 bytes, little-endian |
+| `0x03` | Y | `0x2_0000` + 4 × word address | 4 bytes, little-endian |
+
+- The load address is the DMA channel 2 device offset of the first word: copy the data there with channel 2, memory to MPU.
+- n32mpu writes one section per run of consecutive words, P then X then Y. A gap left by `.org` starts a new section. `.space` writes its zeros.
+- A memory with nothing in it gives no section.
+
+Give the file to n32pack as an asset of type `MPUC`, see [n32pack manifest: MPUC assets](../n32pack/manifest.md#mpuc-assets) and [Chunks: MPUC](../../console/cartridge/chunks.md#mpuc).
+
+## Include file
+
+`-inc FILE` writes the labels named by `.global` as n32asm `.equ` lines, so the RISC-V code uses them by name.
+
+| Label in | `NAME` | `NAME_DMA` |
+|----------|--------|------------|
+| `.p` | Word address in P: the value for `MPU_PC` | none |
+| `.x` | Word address in X: the pointer the routine uses, passed in the mailbox | `0x1_0000` + 4 × word address: the value for `DMA_SRC_OFFSET` |
+| `.y` | Word address in Y | `0x2_0000` + 4 × word address |
+
+The file for `tools/n32mpu/testdata/dot.s`:
+
+```
+; Generated by n32mpu from dot.s: do not edit.
+; P labels: word address (MPU_PC). X / Y labels: word address, and NAME_DMA = DMA2_SRC_OFFSET.
+
+.equ start, 0                                  ; p
+.equ vec_a, 16                                 ; x
+.equ vec_a_DMA, 0x10040                        ; x DMA offset
+.equ vec_b, 0                                  ; y
+.equ vec_b_DMA, 0x20000                        ; y DMA offset
+```
+
+- The lines are sorted by name. Word addresses are in decimal, DMA offsets in hex.
+- n32mpu refuses a global label whose `_DMA` name is also a label.
+- The file is plain n32asm source: include it with `.include "dot.inc"`.
+
+## Listing
+
+`-d` reads an `MPUC` payload, checks it as n32pack does, and prints P disassembled and X and Y as words with their float value:
+
+```
+        .p
+        .org 0
+   0  3A60000000000010  li r0, 16
+   1  3A70000000000000  li r4, 0
+   2  0900000000000000  fclr f0
+   3  4000000081048284  move x:(r0)+, f1  y:(r4)+, f2
+   4  5900000600000003  do 3, 6
+   ...
+        .x
+        .org 16
+   16  .word 0x3F800000  ; 1065353216, 1.0
+```
+
+The listing shows numbers, not labels: `do 3, 6` was `do N - 1, loop_end`.
+
+## Float constants
+
+`.equ` and `.define` take integer values only: `.equ HALF, 0.5` is refused.
+To name a float constant, use a macro with no parameter. Its body is the literal:
+
+```asm
+        .macro HALF
+        0.5
+        .endm
+
+        li      f0, HALF
+        .x
+scale:  .float  2.0, HALF
+```
+
+A macro call takes the rest of its line as its arguments, so `.float HALF, 2.0` gives only 0.5: put a float macro last on its line, or alone.
+This is the same in n32asm, see [Macros](../n32asm/preprocessor.md#macros).
+
+## Testing
+
+- `go test ./...` in `tools/n32mpu`: the parser, the encoder, the error messages, a round trip (each vector word, disassembled then assembled, gives the same word), the include file, and the encoding vectors of `tests/data/mpu_encoding_vectors.txt`, which the C++ tests of the emulator also read.
+- `ctest`: `n32mpu_sample` assembles `testdata/dot.s`, `n32mpu_sample_disasm` lists it, `n32mpu_inc_read_by_n32asm` assembles its include file with n32asm, and `n32mpu_pack` and `n32mpu_pack_valid` pack it into a cartridge that the console accepts.
+
+## See also
+
+- [MPU](../../console/mpu/README.md)
+- [MPU instruction set](../../console/mpu/isa.md)
+- [MPU examples](../../console/mpu/examples.md)
+- [n32asm](../n32asm/README.md)
+- [n32asm preprocessor](../n32asm/preprocessor.md)
+- [n32pack manifest](../n32pack/manifest.md)

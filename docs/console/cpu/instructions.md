@@ -72,7 +72,7 @@ The CPU checks the [stack canary](threads.md#stack-canary) first.
 - With a duration only, the thread sleeps for this number of cycles, counted from the cycle of the `sleep.t`.
 - With both, the thread wakes at the first one.
 - With both at 0, `sleep.t` does nothing and the thread keeps running.
-- With a one-time hardware event that already happened (`HW_DMAn` while channel `n` is not busy), the thread does not sleep: `sleep.t` acts as `yield.t`, with or without a duration. A hardware event is not kept, so this is how a thread that checks too late does not sleep forever. `HW_VBLANK` always sleeps until the next one. See [DMA: waiting for a copy](../dma.md#waiting-for-a-copy).
+- With a one-time hardware event that already happened (`HW_DMAn` while channel `n` is not busy, `HW_MPU` while the MPU is not running or has a signal pending), the thread does not sleep: `sleep.t` acts as `yield.t`, with or without a duration. A hardware event is not kept, so this is how a thread that checks too late does not sleep forever. `HW_VBLANK` always sleeps until the next one. See [DMA: waiting for a copy](../dma.md#waiting-for-a-copy).
 
 When the thread sleeps, or yields because its event already happened, the CPU checks the [stack canary](threads.md#stack-canary) first.
 
@@ -118,6 +118,7 @@ If every thread sleeps on a software key without a timer, the CPU raises the dea
 |-------|-------|-----|
 | `HW_VBLANK` | `0x8000_0001` | Triggered by the host at the end of each frame (300,000 cycles), see [libvc C API](../libvc-api.md#events) |
 | `HW_DMA0` to `HW_DMA3` | `0x8000_0010` to `0x8000_0013` | End of a copy of DMA channel 0 to 3, or a refused start, see [DMA](../dma.md#end) |
+| `HW_MPU` | `0x8000_0030` | MPU halt, error, stop, refused start or `signal`, see [MPU: HW_MPU](../mpu/cpu-interface.md#hw_mpu) |
 
 ## Example: wait for the vblank
 

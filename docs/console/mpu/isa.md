@@ -3,7 +3,7 @@
 This page is the reference for the MPU instruction set: registers, the 64-bit encoding, the assembly syntax of `n32mpu` and the cycle cost of each instruction.
 The emulator (`core/console/src/core/mpu/`) and the assembler (`tools/n32mpu`) both follow it.
 
-The behaviour of the chip (clock, memories, CPU registers, start and stop, errors, DMA) is in the MPU design, component 11.
+The behaviour of the chip (clock, memories, numbers) is in [MPU](README.md), and the CPU registers, start and stop, errors and DMA in [CPU interface](cpu-interface.md).
 This page only adds what an instruction does and how it is written.
 
 ## Overview
@@ -128,7 +128,7 @@ Format R, 1 cycle, moves allowed. Every operand is `F`.
 | `0x0E` | `fcmp a, b` | flags: N = a < b, Z = a = b, U = unordered |
 | `0x0F` | `ftst a` | flags of `fcmp a, +0` |
 
-For `fcmp` and `ftst`, `d` is 0, and `ftst` also has `b` = 0. The number rules (flush to zero, canonical NaN, sticky flags) are in the MPU design, 3.4.
+For `fcmp` and `ftst`, `d` is 0, and `ftst` also has `b` = 0. The number rules (flush to zero, canonical NaN, sticky flags) are in [MPU: numbers](README.md#numbers).
 
 ### Conversions
 
@@ -158,7 +158,7 @@ Format R, no moves. Every operand is `F`.
 | `0x1C` | `fsin d, a` | 2 | sine of a, from the table |
 | `0x1D` | `fcos d, a` | 2 | cosine of a, from the table |
 
-The result is written at the end of the last cycle. The table method is in the MPU design, 3.5.1.
+The result is written at the end of the last cycle. The table method is in [MPU: sin and cos](README.md#sin-and-cos).
 
 ### Integer unit
 
@@ -311,7 +311,7 @@ Labels of P, X and Y share one namespace.
 
 ## Encoding examples
 
-These words are also the first entries of the encoding vectors that the Go and C++ tests share (step 8).
+These words are also the first entries of the encoding vectors that the Go and C++ tests share (`tests/data/mpu_encoding_vectors.txt`).
 
 | Instruction | Word |
 |-------------|------|
@@ -340,3 +340,10 @@ These words are also the first entries of the encoding vectors that the Go and C
 | `rep 8` | `0x5C00_0000_0000_0008` |
 
 The all-zero word has opcode `0x00`: it is illegal, so a start into cleared P memory stops at once with error 3.
+
+## See also
+
+- [MPU](README.md)
+- [CPU interface](cpu-interface.md)
+- [Examples](examples.md)
+- [n32mpu](../../tools/n32mpu/README.md)
