@@ -803,3 +803,59 @@ TEST_CASE("Console cartridge", "[console][cartridge]") {
         vc_destroy(vc);
     }
 }
+
+TEST_CASE("Console run steps the MPU in lockstep, idle skip included (11 3.1)", "[console][idle][mpu]") {
+    using namespace vc::mpu;
+    auto rom = makeTimedSleepRom();
+    auto budget = GENERATE(as<u32>{}, 1u, 2u, 999u, 1000u, 1003u, 5000u, 50'003u, CYCLES_PER_FRAME);
+    CAPTURE(budget);
+
+    // do 50,000 { nop }; signal; halt: HW_MPU at MPU cycle 50,002
+    const std::vector<u64> prog = { encodeL(OP_DO, 0, 0, 2, 50'000), encodeL(OP_NOP), encodeL(OP_SIGNAL), encodeL(OP_HALT) };
+    Console fast;
+    Console slow;
+    for (Console* c : { &fast, &slow }) {
+        startConsole(*c, rom);
+        std::copy(prog.begin(), prog.end(), c->getMpu().p().begin());
+        bool event = false;
+        REQUIRE(c->getMpu().writeRegister(MPU_CTRL, 4, MPU_CTRL_START, event));
+    }
+
+    fast.run(budget);
+    for (u32 i = 0; i < budget; ++i) {
+        slow.tick();
+    }
+    REQUIRE(fast.getTotalCycles() == budget);
+    REQUIRE(fast.getMpu().cycles() == slow.getMpu().cycles());
+    REQUIRE(fast.getMpu().cycles() == std::min<u32>(budget - 1, 50'003));  // the start cycle runs nothing (11 3.1)
+    REQUIRE(fast.getMpu().running() == slow.getMpu().running());
+    REQUIRE(fast.getMpu().signalPending() == slow.getMpu().signalPending());
+    REQUIRE(fast.getCPU().getThread(0).getRegisters()[12] == slow.getCPU().getThread(0).getRegisters()[12]);
+}
+
+TEST_CASE("Console reset stops the MPU and clears it (11 3.11)", "[console][mpu]") {
+    auto rom = makeSleepLoopRom();
+    Console c;
+    startConsole(c, rom);
+    Mpu& mpu = c.getMpu();
+    mpu.p()[0] = mpu::encodeL(mpu::OP_JMP, 0, 0, 0, 0);
+    mpu.x()[5] = 7;
+    bool event = false;
+    REQUIRE(mpu.writeRegister(MPU_PC, 4, 0, event));
+    REQUIRE(mpu.writeRegister(MPU_IN0, 4, 9, event));
+    REQUIRE(mpu.writeRegister(MPU_CTRL, 4, MPU_CTRL_START, event));
+    c.run(100);
+    REQUIRE(mpu.running());
+    REQUIRE(mpu.cycles() == 99);                          // the start cycle runs nothing
+
+    c.reset();
+    REQUIRE_FALSE(mpu.running());
+    REQUIRE(mpu.cycles() == 0);
+    REQUIRE(mpu.p()[0] == 0);
+    REQUIRE(mpu.x()[5] == 0);
+    u32 v = 1;
+    REQUIRE(mpu.readRegister(MPU_IN0, 4, v));
+    REQUIRE(v == 0);
+    REQUIRE(mpu.readRegister(MPU_STATUS, 4, v));
+    REQUIRE(v == 0);
+}

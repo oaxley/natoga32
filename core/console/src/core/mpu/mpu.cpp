@@ -86,6 +86,67 @@ bool Mpu::control(u32 value)
     return event;
 }
 
+bool Mpu::readRegister(u32 offset, u32 size, u32& value) const
+{
+    if (size != 4 || offset % 4 != 0 || offset >= MPU_REGS_END) {
+        return false;
+    }
+    if (offset >= MPU_IN0 && offset < MPU_IN0 + 4 * MPU_MAILBOX) {
+        value = regs_[REG_IN0 + (offset - MPU_IN0) / 4];
+        return true;
+    }
+    if (offset >= MPU_OUT0 && offset < MPU_OUT0 + 4 * MPU_MAILBOX) {
+        value = regs_[REG_OUT0 + (offset - MPU_OUT0) / 4];
+        return true;
+    }
+    switch (offset) {
+    case MPU_ID:       value = MPU_ID_VALUE; return true;
+    case MPU_CTRL:     value = 0; return true;
+    case MPU_STATUS:   value = status(); return true;
+    case MPU_PC:       value = start_pc_; return true;
+    case MPU_ERROR_PC: value = error_pc_; return true;
+    case MPU_CYCLES:   value = cycles_; return true;
+    default:           return false;            // reserved
+    }
+}
+
+bool Mpu::writeRegister(u32 offset, u32 size, u32 value, bool& event)
+{
+    event = false;
+    if (size != 4 || offset % 4 != 0) {
+        return false;
+    }
+    if (offset >= MPU_IN0 && offset < MPU_IN0 + 4 * MPU_MAILBOX) {
+        regs_[REG_IN0 + (offset - MPU_IN0) / 4] = value;
+        return true;
+    }
+    switch (offset) {
+    case MPU_CTRL: event = control(value); return true;
+    case MPU_PC:   start_pc_ = value; return true;
+    default:       return false;                // read-only or reserved
+    }
+}
+
+u64 Mpu::run(u64 n, bool& event)
+{
+    event = false;
+    if (!running_) {
+        return n;
+    }
+    for (u64 c = 1; c <= n; ++c) {
+        if (waiting_ && !doorbell_ && !just_started_) {
+            // only a CPU store rings the doorbell: the rest of the batch is spent waiting
+            cycles_ += static_cast<u32>(n - c + 1);
+            return n;
+        }
+        if (step()) {
+            event = true;
+            return c;
+        }
+    }
+    return n;
+}
+
 bool Mpu::start(u32 ctrl)
 {
     // checks in order, the first failure refuses the start (11 3.7)

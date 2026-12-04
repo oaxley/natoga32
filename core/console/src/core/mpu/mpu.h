@@ -12,7 +12,7 @@
  * @brief	Virtual Console - MPU, the maths coprocessor (11)
  *
  * State, one-cycle step and the run control of 11 3.7. The instruction set is
- * docs/console/mpu/isa.md. The CPU registers (MPU_*) and the console loop are wired in 11 step 6.
+ * docs/console/mpu/isa.md. The CPU reaches the registers (MPU_*) and steps the MPU in lockstep (CPU::setMpu).
  */
 #pragma once
 
@@ -45,6 +45,15 @@ public:
 
     /// One MPU cycle (11 3.1). Returns true when HW_MPU is raised at this cycle
     bool step();
+
+    /// Up to `n` cycles (the CPU idle skip, 11 4 step 6): stops after the cycle that raises HW_MPU
+    /// (`event` = true). Returns the cycles taken; a stopped MPU takes all `n` at once
+    u64 run(u64 n, bool& event);
+
+    /// Page 0 of I/O slot 3 (11 3.6): 32-bit words only. False = access fault (reserved offset,
+    /// read-only register, size). A store to MPU_CTRL sets `event` when it raises HW_MPU
+    bool readRegister(u32 offset, u32 size, u32& value) const;
+    bool writeRegister(u32 offset, u32 size, u32 value, bool& event);
 
     // state seen by the CPU (11 3.6)
     bool running() const { return running_; }

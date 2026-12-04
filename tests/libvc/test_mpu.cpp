@@ -840,3 +840,142 @@ TEST_CASE("MPU: stop during a special function drops it", "[mpu][special]")
     CHECK(t.mpu.step());
     CHECK(t.mpu.cycles() == 1);
 }
+
+TEST_CASE("MPU registers: loads (11 3.6)", "[mpu][regs]")
+{
+    MpuTest t;
+    u32 v = 0xAAAA;
+    CHECK(t.mpu.readRegister(MPU_ID, 4, v));
+    CHECK(v == MPU_ID_VALUE);
+    CHECK(t.mpu.readRegister(MPU_CTRL, 4, v));
+    CHECK(v == 0);                                      // always reads 0
+
+    bool event = false;
+    CHECK(t.mpu.writeRegister(MPU_PC, 4, 0x1234, event));
+    CHECK_FALSE(event);
+    CHECK(t.mpu.readRegister(MPU_PC, 4, v));
+    CHECK(v == 0x1234);                                 // the value written, any value
+
+    for (u32 n = 0; n < MPU_MAILBOX; ++n) {
+        CHECK(t.mpu.writeRegister(MPU_IN0 + 4 * n, 4, 100 + n, event));
+        CHECK(t.mpu.reg(IN(n)) == 100 + n);
+        CHECK(t.mpu.readRegister(MPU_IN0 + 4 * n, 4, v));
+        CHECK(v == 100 + n);
+        t.mpu.setReg(OUT(n), 200 + n);
+        CHECK(t.mpu.readRegister(MPU_OUT0 + 4 * n, 4, v));
+        CHECK(v == 200 + n);
+    }
+
+    // a run with an error: status, error PC, cycles
+    t.load({ NOP, NOP, encodeR(OP_FADD, F(0), F(1), F(1)), 0 }, 0);
+    t.mpu.setReg(F(1), 0x7F7F'FFFF);
+    t.start();
+    t.run();
+    CHECK(t.mpu.readRegister(MPU_STATUS, 4, v));
+    CHECK(v == ((MPU_ERR_ILLEGAL << MPU_STATUS_ERROR_SHIFT) | MPU_STATUS_OF));
+    CHECK(t.mpu.readRegister(MPU_ERROR_PC, 4, v));
+    CHECK(v == 3);
+    CHECK(t.mpu.readRegister(MPU_CYCLES, 4, v));
+    CHECK(v == 4);
+}
+
+TEST_CASE("MPU registers: refused accesses (11 3.6)", "[mpu][regs]")
+{
+    MpuTest t;
+    u32 v = 0;
+    bool event = false;
+    // read-only registers
+    for (u32 off : { MPU_ID, MPU_STATUS, MPU_ERROR_PC, MPU_CYCLES, MPU_OUT0, MPU_OUT0 + 28 }) {
+        CAPTURE(off);
+        CHECK_FALSE(t.mpu.writeRegister(off, 4, 0, event));
+    }
+    // reserved offsets, sizes, alignment
+    for (u32 off : { 0x018u, 0x01Cu, MPU_REGS_END, 0xFFCu, 0x1000u }) {
+        CAPTURE(off);
+        CHECK_FALSE(t.mpu.readRegister(off, 4, v));
+        CHECK_FALSE(t.mpu.writeRegister(off, 4, 0, event));
+    }
+    CHECK_FALSE(t.mpu.readRegister(MPU_ID, 1, v));
+    CHECK_FALSE(t.mpu.readRegister(MPU_ID, 2, v));
+    CHECK_FALSE(t.mpu.writeRegister(MPU_IN0, 1, 0, event));
+    CHECK_FALSE(t.mpu.readRegister(MPU_IN0 + 2, 4, v));
+    CHECK_FALSE(event);
+}
+
+TEST_CASE("MPU registers: MPU_CTRL acts and reports the event", "[mpu][regs]")
+{
+    MpuTest t;
+    t.load({ NOP, HALT });
+    bool event = true;
+    CHECK(t.mpu.writeRegister(MPU_CTRL, 4, MPU_CTRL_START, event));
+    CHECK_FALSE(event);
+    CHECK(t.mpu.running());
+    CHECK(t.mpu.writeRegister(MPU_CTRL, 4, MPU_CTRL_STOP, event));
+    CHECK(event);
+    CHECK(t.mpu.errorCode() == MPU_ERR_STOPPED);
+    // a reserved bit: refused start, still a completed store, event raised
+    CHECK(t.mpu.writeRegister(MPU_CTRL, 4, MPU_CTRL_START | 0x100, event));
+    CHECK(event);
+    CHECK(t.mpu.errorCode() == MPU_ERR_CTRL);
+}
+
+TEST_CASE("MPU run(n): stops at the cycle of the event", "[mpu][run]")
+{
+    MpuTest t;
+    bool event = false;
+
+    SECTION("not running: every cycle passes, nothing happens") {
+        CHECK(t.mpu.run(50, event) == 50);
+        CHECK_FALSE(event);
+        CHECK(t.mpu.cycles() == 0);
+    }
+
+    SECTION("halt: stops after its cycle") {
+        std::vector<u64> prog(9, NOP);
+        prog.push_back(HALT);
+        t.load(prog);
+        t.start();
+        CHECK(t.mpu.run(1000, event) == 10);
+        CHECK(event);
+        CHECK_FALSE(t.mpu.running());
+        CHECK(t.mpu.cycles() == 10);
+    }
+
+    SECTION("no event within n: n cycles") {
+        t.load({ NOP, NOP, NOP, NOP, HALT });
+        t.start();
+        CHECK(t.mpu.run(3, event) == 3);
+        CHECK_FALSE(event);
+        CHECK(t.mpu.running());
+        CHECK(t.mpu.run(10, event) == 2);
+        CHECK(event);
+    }
+
+    SECTION("signal: stops at its cycle, the MPU goes on") {
+        t.load({ NOP, encodeL(OP_SIGNAL), NOP, HALT });
+        t.start();
+        CHECK(t.mpu.run(1000, event) == 2);
+        CHECK(event);
+        CHECK(t.mpu.running());
+        CHECK(t.mpu.signalPending());
+        CHECK(t.mpu.run(1000, event) == 2);
+        CHECK(event);
+        CHECK_FALSE(t.mpu.running());
+    }
+
+    SECTION("wait: the cycles keep counting") {
+        t.load({ encodeL(OP_WAIT), HALT });
+        t.start();
+        CHECK(t.mpu.run(100'000, event) == 100'000);
+        CHECK_FALSE(event);
+        CHECK(t.mpu.waiting());
+        CHECK(t.mpu.cycles() == 100'000);
+    }
+
+    SECTION("a long loop gives the same cycles as step by step") {
+        t.load({ encodeL(OP_DO, 0, 0, 2, 100'000), NOP, HALT });
+        t.start();
+        CHECK(t.mpu.run(1'000'000, event) == 100'002);
+        CHECK(event);
+    }
+}

@@ -25,6 +25,7 @@
 #include "core/video.h"
 #include "core/dma.h"
 #include "core/input.h"
+#include "core/mpu/mpu.h"
 
 namespace vc
 {
@@ -163,6 +164,10 @@ public:
     Dma& getDma() { return dma_; }
     const Dma& getDma() const { return dma_; }
 
+    // MPU, the maths coprocessor (11)
+    Mpu& getMpu() { return mpu_; }
+    const Mpu& getMpu() const { return mpu_; }
+
     // input device (12)
     Input& getInput() { return input_; }
     const Input& getInput() const { return input_; }
@@ -183,6 +188,7 @@ private:
     Video video_;                           // outlives cpu_, which reaches its registers
     Dma dma_;                               // outlives cpu_, which reaches its registers and applies its ends
     Input input_;                           // outlives cpu_, which reaches its registers
+    Mpu mpu_;                               // outlives cpu_, which reaches its registers and steps it
     std::unique_ptr<CPU> cpu_;
 
     // insertion or removal requested since the last reset(), applied to cartridge_ by reset()
