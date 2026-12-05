@@ -290,6 +290,20 @@ const uint16_t* vc_getFramebuffer(VC_Console_t* console);
 void vc_getVideoSize(VC_Console_t* console, uint32_t* width, uint32_t* height);
 
 
+//----- Audio functions (10 3.14; final names in 15)
+
+/**
+ * Copy up to max_frames stereo frames (S16, L then R, 48 kHz) made by the
+ * audio chip since the last call, and remove them. The chip keeps the newest
+ * second of output; older frames are dropped.
+ * @param console Console instance
+ * @param out Receives 2 x max_frames samples (may be NULL when max_frames is 0)
+ * @param max_frames Largest number of frames to copy
+ * @return Number of frames copied (0 if not initialized)
+ */
+size_t vc_getAudioSamples(VC_Console_t* console, int16_t* out, size_t max_frames);
+
+
 //----- Input functions (12 3.9; final names in 15)
 //
 // These calls write a pending state, at any time; the console copies it into

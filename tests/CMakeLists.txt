@@ -31,6 +31,7 @@ add_executable(vctests
     libvc/test_cpu/dma.cpp
     libvc/test_cpu/mpu.cpp
     libvc/test_cpu/input_io.cpp
+    libvc/test_cpu/audio_io.cpp
 
     libvc/test_cpu/basic.cpp
     libvc/test_cpu/opcode-memory.cpp

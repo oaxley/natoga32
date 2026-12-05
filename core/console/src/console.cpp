@@ -64,6 +64,7 @@ bool Console::initialize()
         cpu_->setDma(&dma_);
         cpu_->setInput(&input_);
         cpu_->setMpu(&mpu_);
+        cpu_->setAudio(&audio_);
         dma_.setMpu(&mpu_);
 
         // Set state to ready
@@ -107,6 +108,7 @@ void Console::reset()
     dma_.reset();
     input_.reset();
     mpu_.reset();
+    audio_.reset();
 
     // Clear error state
     clearError();
