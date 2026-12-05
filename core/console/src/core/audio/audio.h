@@ -1,0 +1,150 @@
+/* -*- coding: utf-8 -*-
+ * vim: filetype=cpp
+ *
+ * This source file is subject to the MIT License
+ * that is bundled with this package in the file LICENSE.txt.
+ * It is also available through the Internet at this address:
+ * https://opensource.org/license/mit
+ *
+ * @author	Sebastien LEGRAND
+ * @license	MIT License
+ *
+ * @brief	Virtual Console - Audio chip (APU): 8 FM + 16 sample voices, 4 players, mixer, echo (10)
+ */
+#pragma once
+
+// standard library headers
+#include <array>
+#include <vector>
+
+// program-specific headers
+#include "vc/types.h"
+#include "core/constants.h"
+
+
+namespace vc {
+
+class Memory;
+
+// owner of a voice (VOICE_STATUS bits 8-9, 10 3.2)
+enum class VoiceOwner : u32 { Free = 0, Game = 1, Player = 2 };
+
+// settings of an FM patch that VOICE_SET can change (10 3.4, 3.7)
+struct FmParams
+{
+    static constexpr u32 OP_FIELDS = 11;    //< waveform, MUL, DT, TL, AR, D1R, D2R, D1L, RR, KS, AM
+    std::array<std::array<u8, OP_FIELDS>, 4> op{};
+    u8 algorithm = 0;
+    u8 feedback = 0;
+    u8 lfo_speed = 0;
+    u8 pms = 0;
+    u8 ams = 0;
+};
+
+class Audio
+{
+public:
+    Audio();
+
+    /// Every voice free and silent, players stopped, registers at their reset values,
+    /// sample counter 0, output buffer empty (10 3.13)
+    void reset();
+
+    /// Load of `size` bytes at `offset` of the audio slot; false = load access fault (10 3.4)
+    bool readRegister(u32 offset, u32 size, u32& value) const;
+
+    /// Store of `size` bytes at `offset`; false = store access fault. A refused value is not a fault:
+    /// it sets a code (10 3.6). `event` is set to HW_AUDIOn when a play of player n was refused, else 0
+    bool writeRegister(u32 offset, u32 size, u32 value, const Memory& mem, u32& event);
+
+    /// Produce one stereo output sample (10 3.3, 3.12). Returns a mask of the players whose track
+    /// ended at this sample (bit n = HW_AUDIOn to raise)
+    u32 step(Memory& mem);
+
+    /// Copy up to `max_frames` stereo frames (L, R interleaved) into `out` and remove them;
+    /// returns the number of frames copied (10 3.14)
+    size_t takeSamples(i16* out, size_t max_frames);
+
+    /// Stereo frames waiting in the output buffer
+    size_t pendingFrames() const { return out_count_; }
+
+    /// Samples produced since the reset
+    u64 sampleCount() const { return samples_; }
+
+    /// True while player n is stopped: the done condition of HW_AUDIOn (10 3.11)
+    bool playerStopped(u32 n) const { return players_[n].state == PlayerState::Stopped; }
+
+private:
+    enum class PlayerState : u32 { Stopped = 0, Playing = 1, Paused = 2 };
+
+    struct Voice
+    {
+        // registers
+        u32 instr = 0;
+        u32 note = 0;               //< note bits 0-6, fine tune bits 16-31
+        u32 volume = 64;
+        u32 pan = 128;
+        u32 flags = 0;
+
+        // state
+        VoiceOwner owner = VoiceOwner::Free;
+        u32 player = 0;             //< owning player when owner = Player
+        bool sounding = false;
+        u32 phase = 0;              //< envelope phase / loop state (VOICE_STATUS bits 16-17)
+        FmParams fm;                //< FM voices: the patch copy
+    };
+
+    struct Player
+    {
+        u32 track = 0;
+        u32 order = 0;
+        PlayerState state = PlayerState::Stopped;
+        u32 error = 0;
+        u32 position = 0;           //< current order position
+        u32 row = 0;
+        u32 volume = 256;
+        u32 bpm = 0;
+        u32 speed = 0;
+        u32 marker = 0;
+        u32 voices = 0;             //< mask of the voices it owns
+    };
+
+    // global registers
+    u32 error_ = 0;
+    u32 master_ = AUDIO_MASTER_MAX;
+    u32 mute_ = 0;
+    u32 echo_offset_ = 0;
+    u32 echo_length_ = 0;
+    i32 echo_feedback_ = 0;
+    u32 echo_wet_ = 0;
+    u32 echo_pos_ = 0;              //< frame position in the echo buffer
+
+    std::array<Voice, AUDIO_VOICES> voices_;
+    std::array<Player, AUDIO_PLAYERS> players_;
+
+    // output: ring buffer of AUDIO_OUT_FRAMES stereo frames
+    std::vector<i16> out_;
+    size_t out_head_ = 0;           //< oldest frame
+    size_t out_count_ = 0;
+    u64 samples_ = 0;
+
+    void setError(u32 code, u32 voice = 0xFF) { error_ = code | voice << 8; }
+    u32 freeMask() const;
+    u32 ownedMask(VoiceOwner owner) const;
+    void freeVoice(u32 v);
+    void pushFrame(i16 left, i16 right);
+
+    bool writeVoice(u32 v, u32 reg, u32 value);
+    bool writePlayer(u32 n, u32 reg, u32 value, const Memory& mem, u32& event);
+    void writeVoiceSet(Voice& voice, u32 v, u32 value);
+    void playerCommand(u32 n, u32 command, const Memory& mem, u32& event);
+    u32 checkTrack(u32 offset, const Memory& mem) const;
+};
+
+/// Byte at `offset` of Audio RAM; 0 at or past its end (10 3.1)
+u8 audioRead8(const Memory& mem, u32 offset);
+
+/// Little-endian word at `offset` of Audio RAM; bytes past its end read 0
+u32 audioRead32(const Memory& mem, u32 offset);
+
+} // namespace vc

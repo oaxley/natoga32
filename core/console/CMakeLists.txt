@@ -5,6 +5,7 @@ set(VC_NAME "vc")
 
 # source files
 set(VC_SOURCES
+    src/core/audio/audio.cpp
     src/core/cartridge.cpp
     src/core/cpu.cpp
     src/core/cpu_thread.cpp
@@ -28,6 +29,7 @@ set(VC_HEADERS
     include/vc/types.h
 
     src/core/constants.h
+    src/core/audio/audio.h
     src/core/cartridge.h
     src/core/csr.h
     src/core/cpu.h
