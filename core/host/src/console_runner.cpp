@@ -21,6 +21,7 @@
 
 // program-specific includes
 #include "console_runner.h"
+#include "audio_output.h"
 #include "frame_pacer.h"
 #include "input_router.h"
 
@@ -132,6 +133,16 @@ int ConsoleRunner::runWindowed()
 
         // SDL devices to the console inputs, default assignment (12 3.9)
         auto input = std::make_unique<InputRouter>(console_, window);
+
+        // sound: an SDL3 stream fed after each frame; no device = silent (10 3.14)
+        AudioOutput audio;
+        if (!config_.no_audio) {
+            if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+                audio.open();
+            } else {
+                std::cerr << "No audio (" << SDL_GetError() << "), running silent\n";
+            }
+        }
         pacer.start(SDL_GetTicksNS());
 
         // the texture follows the screen mode: recreated when the size changes (09 decision 40)
@@ -151,12 +162,14 @@ int ConsoleRunner::runWindowed()
                     } else if (event.key.key == SDLK_R) {
                         vc_reset(console_);
                         vc_resume(console_);
+                        audio.clear();
                     }
                 }
             }
 
             vc_runFrame(console_);
             input->afterFrame();
+            audio.pushFrame(console_);
 
             uint32_t w = 0, h = 0;
             vc_getVideoSize(console_, &w, &h);

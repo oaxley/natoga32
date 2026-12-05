@@ -53,6 +53,7 @@ add_executable(vctests
     libvc/test_cpu/canary.cpp
     libvc/test_cpu/interrupts.cpp
 
+    host/test_audio_output.cpp
     host/test_frame_pacer.cpp
     host/test_input_codes.cpp
 )
@@ -177,6 +178,9 @@ if(TARGET vchost)
     if(TARGET rombios)
         add_test(NAME vchost_headless
             COMMAND vchost --rombios ${VC_ROMBIOS_FILE} --frames 5)
+        # headless runs open no audio device; --no-audio is accepted with them (10 3.14)
+        add_test(NAME vchost_headless_no_audio
+            COMMAND vchost --rombios ${VC_ROMBIOS_FILE} --no-audio --frames 5)
         add_test(NAME vchost_headless_superscalar
             COMMAND vchost --rombios ${VC_ROMBIOS_FILE} --superscalar --frames 5)
 

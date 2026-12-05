@@ -17,6 +17,8 @@ add_executable(vchost
     src/host_config.h
     src/console_runner.h
     src/console_runner.cpp
+    src/audio_output.h
+    src/audio_output.cpp
     src/frame_pacer.h
     src/input_codes.h
     src/input_router.h

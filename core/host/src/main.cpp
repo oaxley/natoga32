@@ -75,6 +75,11 @@ int main(int argc, char* argv[])
         .flag()
         .help("Open a 1280x768 window (display scaled x2)");
 
+    // no sound output (the console still makes its samples)
+    program.add_argument("--no-audio")
+        .flag()
+        .help("Open no audio device");
+
     // headless run
     program.add_argument("--frames")
         .metavar("N")
@@ -105,6 +110,7 @@ int main(int argc, char* argv[])
     config.cartridge = program.get<std::string>("file");
     config.superscalar = program.get<bool>("--superscalar");
     config.frames = program.get<int>("--frames");
+    config.no_audio = program.get<bool>("--no-audio");
     if (config.frames < 0) {
         std::cerr << "--frames must be >= 0 (got " << config.frames << ")\n";
         return EXIT_FAILURE;

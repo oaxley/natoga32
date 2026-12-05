@@ -29,4 +29,5 @@ struct HostConfig
     std::string cartridge;
     bool superscalar = false;   // host-only: window scaled x2
     int frames = 0;             // 0 = windowed, unlimited; N > 0 = headless, N frames
+    bool no_audio = false;      // open no audio device (headless runs never open one)
 };
