@@ -20,7 +20,7 @@ constexpr u32    MMAP_ROM_RAM         = 0x0020'0000;     // M only: kernel stack
 constexpr u32    MMAP_CART_HEADER     = 0x0022'0000;     // CH: header, IHDR, INDX (07 3.3)
 constexpr u32    MMAP_CART_WINDOW     = 0x0023'0000;     // CW: 256 KiB inside the asset of the thread (07 3.5)
 constexpr u32    MMAP_CARD_RAM        = 0x0027'0000;     // M only: memory card buffers (13 3.11)
-constexpr u32    MMAP_AUDIO_RAM       = 0x0030'0000;     // reserved, not implemented
+constexpr u32    MMAP_AUDIO_RAM       = 0x0030'0000;     // Audio RAM: tracks, instruments, samples, echo (10 3.1)
 constexpr u32    MMAP_VIDEO_RAM       = 0x0040'0000;     // layout in 05 3.4
 constexpr u32    MMAP_HEAP            = 0x0080'0000;     // game heap
 constexpr u32    MMAP_BSS             = 0x0100'0000;     // .bss section
@@ -142,6 +142,8 @@ constexpr u32    FRAMES_PER_SECOND    = 60;
 constexpr u32    CYCLES_PER_FRAME     = 300'000;         // CPU_FREQUENCY_HZ / FRAMES_PER_SECOND
 constexpr u32    TIMER_FREQUENCY_HZ   = 3'000'000;       // time / timeh CSRs, 3 MHz
 constexpr u32    CYCLES_PER_TIME_TICK = 6;               // CPU_FREQUENCY_HZ / TIMER_FREQUENCY_HZ
+constexpr u32    AUDIO_SAMPLE_RATE    = 48'000;          // stereo output samples per second (10 3.3)
+constexpr u32    CYCLES_PER_SAMPLE    = 375;             // CPU_FREQUENCY_HZ / AUDIO_SAMPLE_RATE (10 3.12)
 
 // Video: registers (offsets in page 0 of IO_SLOT_VIDEO) (09 3.3)
 constexpr u32    VIDEO_ID       = 0x000;                 // load: VIDEO_ID_VALUE
@@ -454,5 +456,68 @@ constexpr u32    MPU_ERR_ADDRESS        = 5;             // X or Y address out o
 constexpr u32    MPU_ERR_OVERFLOW       = 6;             // system stack overflow
 constexpr u32    MPU_ERR_UNDERFLOW      = 7;             // system stack underflow
 constexpr u32    MPU_ERR_STOPPED        = 8;             // stopped by the CPU
+
+// Audio: registers (offsets in page 0 of IO_SLOT_AUDIO) (10 3.4, 3.5)
+constexpr u32    AUDIO_ID          = 0x000;              // load: AUDIO_ID_VALUE
+constexpr u32    AUDIO_ERROR       = 0x004;              // load: code bits 0-7, voice bits 8-15 (0xFF = none); any store clears it
+constexpr u32    AUDIO_MASTER      = 0x008;              // load / store: master volume 0-256
+constexpr u32    AUDIO_MUTE        = 0x00C;              // load / store: AUDIO_MUTE_* bits
+constexpr u32    AUDIO_FREE        = 0x010;              // load: bit n = voice n free
+constexpr u32    AUDIO_CLAIM       = 0x014;              // store: claim a voice mask; load: voices of the game
+constexpr u32    AUDIO_RELEASE     = 0x018;              // store: release a mask of game voices; reads 0
+constexpr u32    ECHO_OFFSET       = 0x020;              // load / store: echo buffer offset in Audio RAM, multiple of 4
+constexpr u32    ECHO_LENGTH       = 0x024;              // load / store: echo buffer bytes, multiple of 4, 0 = off
+constexpr u32    ECHO_FEEDBACK     = 0x028;              // load / store: signed -128..127, gain = value / 128
+constexpr u32    ECHO_WET          = 0x02C;              // load / store: 0-256, gain = value / 256
+constexpr u32    AUDIO_PLAYER_BASE = 0x100;              // player n group at AUDIO_PLAYER_BASE + n * AUDIO_PLAYER_SIZE
+constexpr u32    AUDIO_PLAYER_SIZE = 0x40;               // 16 words
+constexpr u32    PLAY_TRACK        = 0x00;               // offset in a player group: track offset in Audio RAM
+constexpr u32    PLAY_ORDER        = 0x04;               // order position the next play starts from
+constexpr u32    PLAY_CTL          = 0x08;               // store: PLAY_CTL_* command; reads 0
+constexpr u32    PLAY_STATUS       = 0x0C;               // load: state bits 0-1, error 8-15, order 16-23, row 24-31
+constexpr u32    PLAY_VOLUME       = 0x10;               // load / store: 0-256
+constexpr u32    PLAY_TEMPO        = 0x14;               // load / store: BPM bits 0-7, speed bits 8-15
+constexpr u32    PLAY_MARKER       = 0x18;               // load: last marker effect value
+constexpr u32    PLAY_VOICES       = 0x1C;               // load: voices the player owns
+constexpr u32    AUDIO_VOICE_BASE  = 0x400;              // voice v group at AUDIO_VOICE_BASE + v * AUDIO_VOICE_SIZE
+constexpr u32    AUDIO_VOICE_SIZE  = 0x40;               // 16 words
+constexpr u32    VOICE_INSTR       = 0x00;               // offset in a voice group: instrument offset in Audio RAM
+constexpr u32    VOICE_NOTE        = 0x04;               // note bits 0-6, fine tune bits 16-31 (1/128 semitone, signed)
+constexpr u32    VOICE_VOLUME      = 0x08;               // 0-64
+constexpr u32    VOICE_PAN         = 0x0C;               // 0-256, 128 = centre
+constexpr u32    VOICE_FLAGS       = 0x10;               // bit 0 = echo send
+constexpr u32    VOICE_KEY         = 0x14;               // store: VOICE_KEY_* command; reads 0
+constexpr u32    VOICE_SET         = 0x18;               // store, FM only: parameter id bits 24-31, value bits 0-15; reads 0
+constexpr u32    VOICE_STATUS      = 0x1C;               // load: sounding bit 0, owner 8-9, player 10-11, phase 16-17
+constexpr u32    AUDIO_REGS_END    = 0xA00;              // 0xA00-0xFFF reserved
+
+// Audio: counts, register values and error codes (10 3.2-3.6, 3.14)
+constexpr u32    AUDIO_RAM_SIZE      = 0x10'0000;        // 1 MiB, = MMAP_ARAM_SIZE; chip addresses are offsets in it
+constexpr u32    AUDIO_FM_VOICES     = 8;                // voices 0-7
+constexpr u32    AUDIO_SAMPLE_VOICES = 16;               // voices 8-23
+constexpr u32    AUDIO_VOICES        = 24;
+constexpr u32    AUDIO_PLAYERS       = 4;
+constexpr u32    AUDIO_OUT_FRAMES    = 48'000;           // libvc output buffer, stereo frames (1 s)
+constexpr u32    AUDIO_VOICE_MASK    = 0x00FF'FFFF;      // bits of the 24 voices; bits 24-31 must be 0
+constexpr u32    AUDIO_MASTER_MAX    = 256;              // x1
+constexpr u32    AUDIO_MUTE_FM       = 0x1;              // bit 0
+constexpr u32    AUDIO_MUTE_SAMPLE   = 0x2;              // bit 1
+constexpr u32    AUDIO_MUTE_ECHO     = 0x4;              // bit 2
+constexpr u32    AUDIO_MUTE_MASK     = 0x7;              // bits 3-31 must be 0
+constexpr u32    VOICE_KEY_ON        = 1;
+constexpr u32    VOICE_KEY_OFF       = 2;                // release phase
+constexpr u32    VOICE_KEY_CUT       = 3;                // silent at once
+constexpr u32    PLAY_CTL_PLAY       = 1;
+constexpr u32    PLAY_CTL_STOP       = 2;
+constexpr u32    PLAY_CTL_PAUSE      = 3;
+constexpr u32    PLAY_CTL_RESUME     = 4;
+constexpr u32    AUDIO_ERR_OK        = 0;
+constexpr u32    AUDIO_ERR_RANGE     = 1;                // offset out of Audio RAM
+constexpr u32    AUDIO_ERR_DATA      = 2;                // bad data: magic, version, field, inner offset
+constexpr u32    AUDIO_ERR_VOICES    = 3;                // not enough free voices (play)
+constexpr u32    AUDIO_ERR_OWNER     = 4;                // voice not owned by the game
+constexpr u32    AUDIO_ERR_CLAIM     = 5;                // claim refused: a voice is not free
+constexpr u32    AUDIO_ERR_VALUE     = 6;                // bad value, reserved bits, bad command
+constexpr u32    AUDIO_ERR_KIND      = 7;                // wrong kind: sample / FM patch / VOICE_SET
 
 } // namespace vc

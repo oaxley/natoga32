@@ -26,6 +26,7 @@ add_executable(vctests
     libvc/test_mpu_vectors.cpp
     libvc/test_input.cpp
     libvc/test_inputs_rom.cpp
+    libvc/test_audio.cpp
     libvc/test_cpu/video_io.cpp
     libvc/test_cpu/dma.cpp
     libvc/test_cpu/mpu.cpp

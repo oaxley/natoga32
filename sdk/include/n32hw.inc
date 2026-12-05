@@ -12,7 +12,7 @@
 .equ MMAP_CART_HEADER,     0x00220000                    ; CH: header, IHDR, INDX (07 3.3)
 .equ MMAP_CART_WINDOW,     0x00230000                    ; CW: 256 KiB inside the asset of the thread (07 3.5)
 .equ MMAP_CARD_RAM,        0x00270000                    ; M only: memory card buffers (13 3.11)
-.equ MMAP_AUDIO_RAM,       0x00300000                    ; reserved, not implemented
+.equ MMAP_AUDIO_RAM,       0x00300000                    ; Audio RAM: tracks, instruments, samples, echo (10 3.1)
 .equ MMAP_VIDEO_RAM,       0x00400000                    ; layout in 05 3.4
 .equ MMAP_HEAP,            0x00800000                    ; game heap
 .equ MMAP_BSS,             0x01000000                    ; .bss section
@@ -134,6 +134,8 @@
 .equ CYCLES_PER_FRAME,     300000                        ; CPU_FREQUENCY_HZ / FRAMES_PER_SECOND
 .equ TIMER_FREQUENCY_HZ,   3000000                       ; time / timeh CSRs, 3 MHz
 .equ CYCLES_PER_TIME_TICK, 6                             ; CPU_FREQUENCY_HZ / TIMER_FREQUENCY_HZ
+.equ AUDIO_SAMPLE_RATE,    48000                         ; stereo output samples per second (10 3.3)
+.equ CYCLES_PER_SAMPLE,    375                           ; CPU_FREQUENCY_HZ / AUDIO_SAMPLE_RATE (10 3.12)
 
 ; Video: registers (offsets in page 0 of IO_SLOT_VIDEO) (09 3.3)
 .equ VIDEO_ID,       0x000                               ; load: VIDEO_ID_VALUE
@@ -446,5 +448,68 @@
 .equ MPU_ERR_OVERFLOW,       6                           ; system stack overflow
 .equ MPU_ERR_UNDERFLOW,      7                           ; system stack underflow
 .equ MPU_ERR_STOPPED,        8                           ; stopped by the CPU
+
+; Audio: registers (offsets in page 0 of IO_SLOT_AUDIO) (10 3.4, 3.5)
+.equ AUDIO_ID,          0x000                            ; load: AUDIO_ID_VALUE
+.equ AUDIO_ERROR,       0x004                            ; load: code bits 0-7, voice bits 8-15 (0xFF = none); any store clears it
+.equ AUDIO_MASTER,      0x008                            ; load / store: master volume 0-256
+.equ AUDIO_MUTE,        0x00C                            ; load / store: AUDIO_MUTE_* bits
+.equ AUDIO_FREE,        0x010                            ; load: bit n = voice n free
+.equ AUDIO_CLAIM,       0x014                            ; store: claim a voice mask; load: voices of the game
+.equ AUDIO_RELEASE,     0x018                            ; store: release a mask of game voices; reads 0
+.equ ECHO_OFFSET,       0x020                            ; load / store: echo buffer offset in Audio RAM, multiple of 4
+.equ ECHO_LENGTH,       0x024                            ; load / store: echo buffer bytes, multiple of 4, 0 = off
+.equ ECHO_FEEDBACK,     0x028                            ; load / store: signed -128..127, gain = value / 128
+.equ ECHO_WET,          0x02C                            ; load / store: 0-256, gain = value / 256
+.equ AUDIO_PLAYER_BASE, 0x100                            ; player n group at AUDIO_PLAYER_BASE + n * AUDIO_PLAYER_SIZE
+.equ AUDIO_PLAYER_SIZE, 0x40                             ; 16 words
+.equ PLAY_TRACK,        0x00                             ; offset in a player group: track offset in Audio RAM
+.equ PLAY_ORDER,        0x04                             ; order position the next play starts from
+.equ PLAY_CTL,          0x08                             ; store: PLAY_CTL_* command; reads 0
+.equ PLAY_STATUS,       0x0C                             ; load: state bits 0-1, error 8-15, order 16-23, row 24-31
+.equ PLAY_VOLUME,       0x10                             ; load / store: 0-256
+.equ PLAY_TEMPO,        0x14                             ; load / store: BPM bits 0-7, speed bits 8-15
+.equ PLAY_MARKER,       0x18                             ; load: last marker effect value
+.equ PLAY_VOICES,       0x1C                             ; load: voices the player owns
+.equ AUDIO_VOICE_BASE,  0x400                            ; voice v group at AUDIO_VOICE_BASE + v * AUDIO_VOICE_SIZE
+.equ AUDIO_VOICE_SIZE,  0x40                             ; 16 words
+.equ VOICE_INSTR,       0x00                             ; offset in a voice group: instrument offset in Audio RAM
+.equ VOICE_NOTE,        0x04                             ; note bits 0-6, fine tune bits 16-31 (1/128 semitone, signed)
+.equ VOICE_VOLUME,      0x08                             ; 0-64
+.equ VOICE_PAN,         0x0C                             ; 0-256, 128 = centre
+.equ VOICE_FLAGS,       0x10                             ; bit 0 = echo send
+.equ VOICE_KEY,         0x14                             ; store: VOICE_KEY_* command; reads 0
+.equ VOICE_SET,         0x18                             ; store, FM only: parameter id bits 24-31, value bits 0-15; reads 0
+.equ VOICE_STATUS,      0x1C                             ; load: sounding bit 0, owner 8-9, player 10-11, phase 16-17
+.equ AUDIO_REGS_END,    0xA00                            ; 0xA00-0xFFF reserved
+
+; Audio: counts, register values and error codes (10 3.2-3.6, 3.14)
+.equ AUDIO_RAM_SIZE,      0x100000                       ; 1 MiB, = MMAP_ARAM_SIZE; chip addresses are offsets in it
+.equ AUDIO_FM_VOICES,     8                              ; voices 0-7
+.equ AUDIO_SAMPLE_VOICES, 16                             ; voices 8-23
+.equ AUDIO_VOICES,        24
+.equ AUDIO_PLAYERS,       4
+.equ AUDIO_OUT_FRAMES,    48000                          ; libvc output buffer, stereo frames (1 s)
+.equ AUDIO_VOICE_MASK,    0x00FFFFFF                     ; bits of the 24 voices; bits 24-31 must be 0
+.equ AUDIO_MASTER_MAX,    256                            ; x1
+.equ AUDIO_MUTE_FM,       0x1                            ; bit 0
+.equ AUDIO_MUTE_SAMPLE,   0x2                            ; bit 1
+.equ AUDIO_MUTE_ECHO,     0x4                            ; bit 2
+.equ AUDIO_MUTE_MASK,     0x7                            ; bits 3-31 must be 0
+.equ VOICE_KEY_ON,        1
+.equ VOICE_KEY_OFF,       2                              ; release phase
+.equ VOICE_KEY_CUT,       3                              ; silent at once
+.equ PLAY_CTL_PLAY,       1
+.equ PLAY_CTL_STOP,       2
+.equ PLAY_CTL_PAUSE,      3
+.equ PLAY_CTL_RESUME,     4
+.equ AUDIO_ERR_OK,        0
+.equ AUDIO_ERR_RANGE,     1                              ; offset out of Audio RAM
+.equ AUDIO_ERR_DATA,      2                              ; bad data: magic, version, field, inner offset
+.equ AUDIO_ERR_VOICES,    3                              ; not enough free voices (play)
+.equ AUDIO_ERR_OWNER,     4                              ; voice not owned by the game
+.equ AUDIO_ERR_CLAIM,     5                              ; claim refused: a voice is not free
+.equ AUDIO_ERR_VALUE,     6                              ; bad value, reserved bits, bad command
+.equ AUDIO_ERR_KIND,      7                              ; wrong kind: sample / FM patch / VOICE_SET
 
 .endif

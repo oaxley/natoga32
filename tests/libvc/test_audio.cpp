@@ -1,0 +1,88 @@
+#include <catch2/catch_all.hpp>
+
+#include "core/constants.h"
+
+using namespace vc;
+
+// 10 step 1: constants of the audio chip (10 3.1-3.6, 3.12, 3.14)
+TEST_CASE("Audio: clock and counts (10 3.2, 3.3, 3.12)", "[audio]") {
+    REQUIRE( AUDIO_SAMPLE_RATE == 48'000 );
+    REQUIRE( CYCLES_PER_SAMPLE == 375 );
+    REQUIRE( CYCLES_PER_SAMPLE * AUDIO_SAMPLE_RATE == CPU_FREQUENCY_HZ );
+    REQUIRE( CYCLES_PER_FRAME / CYCLES_PER_SAMPLE == 800 );                  // 800 samples per frame
+    REQUIRE( AUDIO_FM_VOICES == 8 );
+    REQUIRE( AUDIO_SAMPLE_VOICES == 16 );
+    REQUIRE( AUDIO_VOICES == 24 );
+    REQUIRE( AUDIO_PLAYERS == 4 );
+    REQUIRE( AUDIO_OUT_FRAMES == 48'000 );
+    REQUIRE( AUDIO_RAM_SIZE == MMAP_ARAM_SIZE );
+    REQUIRE( AUDIO_RAM_SIZE == 1024 * 1024 );
+}
+
+TEST_CASE("Audio: register page (10 3.4, 3.5)", "[audio]") {
+    REQUIRE( IO_AUDIO == 0x0800'4000 );
+
+    REQUIRE( AUDIO_ID == 0x000 );
+    REQUIRE( AUDIO_ERROR == 0x004 );
+    REQUIRE( AUDIO_MASTER == 0x008 );
+    REQUIRE( AUDIO_MUTE == 0x00C );
+    REQUIRE( AUDIO_FREE == 0x010 );
+    REQUIRE( AUDIO_CLAIM == 0x014 );
+    REQUIRE( AUDIO_RELEASE == 0x018 );
+    REQUIRE( ECHO_OFFSET == 0x020 );
+    REQUIRE( ECHO_LENGTH == 0x024 );
+    REQUIRE( ECHO_FEEDBACK == 0x028 );
+    REQUIRE( ECHO_WET == 0x02C );
+
+    // players: 4 groups of 0x40 from 0x100
+    REQUIRE( AUDIO_PLAYER_BASE == 0x100 );
+    REQUIRE( AUDIO_PLAYER_SIZE == 0x40 );
+    REQUIRE( PLAY_TRACK == 0x00 );
+    REQUIRE( PLAY_ORDER == 0x04 );
+    REQUIRE( PLAY_CTL == 0x08 );
+    REQUIRE( PLAY_STATUS == 0x0C );
+    REQUIRE( PLAY_VOLUME == 0x10 );
+    REQUIRE( PLAY_TEMPO == 0x14 );
+    REQUIRE( PLAY_MARKER == 0x18 );
+    REQUIRE( PLAY_VOICES == 0x1C );
+    REQUIRE( AUDIO_PLAYER_BASE + AUDIO_PLAYERS * AUDIO_PLAYER_SIZE == 0x200 );
+
+    // voices: 24 groups of 0x40 from 0x400, up to 0xA00
+    REQUIRE( AUDIO_VOICE_BASE == 0x400 );
+    REQUIRE( AUDIO_VOICE_SIZE == 0x40 );
+    REQUIRE( VOICE_INSTR == 0x00 );
+    REQUIRE( VOICE_NOTE == 0x04 );
+    REQUIRE( VOICE_VOLUME == 0x08 );
+    REQUIRE( VOICE_PAN == 0x0C );
+    REQUIRE( VOICE_FLAGS == 0x10 );
+    REQUIRE( VOICE_KEY == 0x14 );
+    REQUIRE( VOICE_SET == 0x18 );
+    REQUIRE( VOICE_STATUS == 0x1C );
+    REQUIRE( AUDIO_VOICE_BASE + AUDIO_VOICES * AUDIO_VOICE_SIZE == AUDIO_REGS_END );
+    REQUIRE( AUDIO_REGS_END == 0xA00 );
+}
+
+TEST_CASE("Audio: error codes and command values (10 3.4-3.6)", "[audio]") {
+    REQUIRE( AUDIO_ERR_OK == 0 );
+    REQUIRE( AUDIO_ERR_RANGE == 1 );
+    REQUIRE( AUDIO_ERR_DATA == 2 );
+    REQUIRE( AUDIO_ERR_VOICES == 3 );
+    REQUIRE( AUDIO_ERR_OWNER == 4 );
+    REQUIRE( AUDIO_ERR_CLAIM == 5 );
+    REQUIRE( AUDIO_ERR_VALUE == 6 );
+    REQUIRE( AUDIO_ERR_KIND == 7 );
+
+    REQUIRE( AUDIO_MASTER_MAX == 256 );
+    REQUIRE( AUDIO_MUTE_FM == 0x1 );
+    REQUIRE( AUDIO_MUTE_SAMPLE == 0x2 );
+    REQUIRE( AUDIO_MUTE_ECHO == 0x4 );
+    REQUIRE( AUDIO_VOICE_MASK == 0x00FF'FFFF );
+
+    REQUIRE( VOICE_KEY_ON == 1 );
+    REQUIRE( VOICE_KEY_OFF == 2 );
+    REQUIRE( VOICE_KEY_CUT == 3 );
+    REQUIRE( PLAY_CTL_PLAY == 1 );
+    REQUIRE( PLAY_CTL_STOP == 2 );
+    REQUIRE( PLAY_CTL_PAUSE == 3 );
+    REQUIRE( PLAY_CTL_RESUME == 4 );
+}
