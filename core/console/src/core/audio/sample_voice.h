@@ -61,6 +61,9 @@ public:
     /// New VOICE_NOTE value: takes effect at the next sample
     void setNote(u32 note_reg);
 
+    /// Step set directly, 32.32 frames per output sample (track player: periods, slides)
+    void setStep(u64 step) { step_ = step; }
+
     bool sounding() const { return sounding_; }
 
     /// VOICE_STATUS bits 16-17: 1 once the loop has wrapped (debug only)

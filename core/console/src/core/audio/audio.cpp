@@ -41,11 +41,6 @@ constexpr u32 ECHO_FEEDBACK_MIN = static_cast<u32>(-128);
 constexpr i32 ECHO_FEEDBACK_MAX = 127;
 constexpr u32 ECHO_WET_MAX = 256;
 
-constexpr u32 TRACK_MAGIC = 0x5433'324E;            //< "N32T" little-endian
-constexpr u32 TRACK_HEADER_SIZE = 0x20;
-
-bool isFmVoice(u32 v) { return v < AUDIO_FM_VOICES; }
-
 } // namespace
 
 
@@ -490,28 +485,12 @@ void Audio::playerCommand(u32 n, u32 command, const Memory& mem, u32& event)
     Player& player = players_[n];
     switch (command) {
         case PLAY_CTL_PLAY:
-        {
-            // every check runs before anything changes (10 3.5, decision 33)
-            const u32 code = checkTrack(player.track, mem);
-            if (code != AUDIO_ERR_OK) {
-                player.error = code;
-                event = HW_AUDIO0 + n;
-                return;
-            }
-            // the track player is built in step 6: until then no track can pass the check
-            player.error = AUDIO_ERR_DATA;
-            event = HW_AUDIO0 + n;
+            playTrack(n, mem, event);
             return;
-        }
 
         case PLAY_CTL_STOP:
             // voices cut and freed, state stopped, no event (10 3.5)
-            for (u32 v = 0; v < AUDIO_VOICES; v++) {
-                if (player.voices & (1u << v)) {
-                    freeVoice(v);
-                }
-            }
-            player.voices = 0;
+            releasePlayerVoices(n);
             player.state = PlayerState::Stopped;
             player.error = AUDIO_ERR_OK;
             return;
@@ -540,30 +519,23 @@ void Audio::playerCommand(u32 n, u32 command, const Memory& mem, u32& event)
     }
 }
 
-u32 Audio::checkTrack(u32 offset, const Memory& mem) const
-{
-    // the header must be inside Audio RAM (code 1), then carry the magic (code 2); the rest of the
-    // check (10 3.9) comes with the track player
-    if (static_cast<u64>(offset) + TRACK_HEADER_SIZE > AUDIO_RAM_SIZE) {
-        return AUDIO_ERR_RANGE;
-    }
-    if (audioRead32(mem, offset) != TRACK_MAGIC) {
-        return AUDIO_ERR_DATA;
-    }
-    return AUDIO_ERR_OK;
-}
-
-
 //----- output
 
 u32 Audio::step(Memory& mem)
 {
+    // the players' ticks run before the sample is mixed (10 3.5)
+    u32 ended = 0;
+    for (u32 n = 0; n < AUDIO_PLAYERS; n++) {
+        if (players_[n].state == PlayerState::Playing && stepPlayer(n, mem)) {
+            ended |= 1u << n;
+        }
+    }
     i32 left = 0;
     i32 right = 0;
     mix(mem, left, right);
     pushFrame(static_cast<i16>(left), static_cast<i16>(right));
     ++samples_;
-    return 0;
+    return ended;
 }
 
 // one output sample, integer only; shifts round toward minus infinity (10 3.3, decision 21)
@@ -574,6 +546,10 @@ void Audio::mix(const Memory& mem, i32& left, i32& right)
     for (u32 v = 0; v < AUDIO_VOICES; v++) {
         Voice& voice = voices_[v];
         if (!voice.sounding()) {
+            continue;
+        }
+        // a paused player's voices are silent and stay where they are (10 3.5)
+        if (voice.owner == VoiceOwner::Player && players_[voice.player].state == PlayerState::Paused) {
             continue;
         }
         // a muted voice still plays (its position moves), it is only left out of the mix

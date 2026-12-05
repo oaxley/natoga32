@@ -20,12 +20,19 @@
 // program-specific headers
 #include "vc/types.h"
 #include "core/constants.h"
+#include "core/audio/player.h"
 #include "core/audio/sample_voice.h"
 
 
 namespace vc {
 
 class Memory;
+
+constexpr u32 AUDIO_FM_MASK = (1u << AUDIO_FM_VOICES) - 1;     //< voices 0-7
+constexpr u32 VOICE_VOLUME_RESET = 64;
+
+/// Voices 0-7 are FM, 8-23 sample voices (10 3.2)
+inline bool isFmVoice(u32 v) { return v < AUDIO_FM_VOICES; }
 
 // owner of a voice (VOICE_STATUS bits 8-9, 10 3.2)
 enum class VoiceOwner : u32 { Free = 0, Game = 1, Player = 2 };
@@ -83,7 +90,7 @@ private:
         // registers
         u32 instr = 0;
         u32 note = 0;               //< note bits 0-6, fine tune bits 16-31
-        u32 volume = 64;
+        u32 volume = VOICE_VOLUME_RESET;
         u32 pan = 128;
         u32 flags = 0;
 
@@ -110,6 +117,7 @@ private:
         u32 speed = 0;
         u32 marker = 0;
         u32 voices = 0;             //< mask of the voices it owns
+        TrackState song;            //< the track being played
     };
 
     // global registers
@@ -143,7 +151,14 @@ private:
     bool writePlayer(u32 n, u32 reg, u32 value, const Memory& mem, u32& event);
     void writeVoiceSet(Voice& voice, u32 v, u32 value);
     void playerCommand(u32 n, u32 command, const Memory& mem, u32& event);
-    u32 checkTrack(u32 offset, const Memory& mem) const;
+
+    // track player (player.cpp)
+    void playTrack(u32 n, const Memory& mem, u32& event);
+    void releasePlayerVoices(u32 n);
+    bool stepPlayer(u32 n, const Memory& mem);          //< true = the track ended at this sample
+    bool runTick(u32 n, const Memory& mem);             //< false = the track ended
+    bool playRow(u32 n, const Memory& mem);
+    void startNote(TrackChannel& ch, const TrackInfo& info, Voice& voice);
 };
 
 /// Byte at `offset` of Audio RAM; 0 at or past its end (10 3.1)

@@ -15,6 +15,7 @@
 #include <catch2/catch_all.hpp>
 
 #include "instruction_test.h"
+#include "audio_track_builder.h"
 #include "core/audio/audio.h"
 #include "core/csr.h"
 #include "vc/events.h"
@@ -191,4 +192,36 @@ TEST_CASE("sleep.t HW_AUDIOn on a stopped player yields (10 3.11, 03 3.6)", "[au
         bare.execute();
         REQUIRE(bare.getCtx(0).getState() == ThreadState::Sleeping);
     }
+}
+
+TEST_CASE("sleep.t HW_AUDIOn on a playing player sleeps until the track end (10 3.11, 3.12)", "[audio][cpu][threads][player]") {
+    AudioCpuTest test;
+    // one row at speed 1, 255 BPM: one tick of 470 samples, the end at sample 470
+    test::TrackBuilder t;
+    t.bpm = 255;
+    t.samples.push_back(test::constantSample(1000));
+    t.pattern(0, 1)[0][0] = test::BuiltCell{ 49, 1 };
+    t.write(test.mem, 0x2000);
+    u32 event = 0;
+    REQUIRE(test.audio.writeRegister(AUDIO_PLAYER_BASE + PLAY_TRACK, 4, 0x2000, test.mem, event));
+    REQUIRE(test.audio.writeRegister(AUDIO_PLAYER_BASE + PLAY_CTL, 4, PLAY_CTL_PLAY, test.mem, event));
+    REQUIRE(event == 0);
+
+    test.loadInstruction(SLEEP_T_A0_A1);
+    test.setReg(10, HW_AUDIO0);
+    test.setReg(11, 0);
+    test.execute();
+    REQUIRE(test.getCtx(0).getState() == ThreadState::Sleeping);
+
+    u64 woke_at = 0;
+    for (int i = 0; i < 200'000 && woke_at == 0; i++) {
+        test.execute();
+        if (test.getCtx(0).getState() != ThreadState::Sleeping) {
+            woke_at = test.cpu.getTotalCycles();
+        }
+    }
+    REQUIRE(test.audio.playerStopped(0));
+    // raised at the cycle of sample 470, the waiter runs from there
+    REQUIRE(woke_at >= 470 * CYCLES_PER_SAMPLE);
+    REQUIRE(woke_at <= 470 * CYCLES_PER_SAMPLE + 1);
 }
