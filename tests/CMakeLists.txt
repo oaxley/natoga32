@@ -29,6 +29,7 @@ add_executable(vctests
     libvc/test_audio.cpp
     libvc/test_audio_player.cpp
     libvc/test_audio_effects.cpp
+    libvc/test_audio_mod.cpp
     libvc/test_cpu/video_io.cpp
     libvc/test_cpu/dma.cpp
     libvc/test_cpu/mpu.cpp
@@ -74,7 +75,9 @@ target_include_directories(vctests
 
 # MPU encoding vectors shared with tools/n32mpu (11 step 8)
 target_compile_definitions(vctests PRIVATE
-    VC_MPU_VECTORS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/mpu_encoding_vectors.txt")
+    VC_MPU_VECTORS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/mpu_encoding_vectors.txt"
+    # MOD converted by n32pack, kept up to date by its TestModEffectsGolden (10 step 6)
+    VC_MOD_EFFECTS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/mod_effects.n32t")
 
 # boot ROM image (built by the rombios target when Go and Python+Pillow are available)
 if(TARGET rombios)

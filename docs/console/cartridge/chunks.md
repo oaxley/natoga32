@@ -65,7 +65,7 @@ Nothing loads these sections today: the boot ROM has no cartridge loader.
 
 ## Asset chunks
 
-The asset chunks are `TILS`, `TMAP`, `TPAL`, `TMAT`, `SPRS`, `SOAM`, `SPAL`, `SMAT`, `FNTS`, `FPAL`, `ASMD`, `ATMD`, `ATFM`, `AIFM` and `MPUC`.
+The asset chunks are `TILS`, `TMAP`, `TPAL`, `TMAT`, `SPRS`, `SOAM`, `SPAL`, `SMAT`, `FNTS`, `FPAL`, `ATRK`, `AIFM`, `APCM` and `MPUC`.
 `n32pack` accepts these 15 types in a manifest.
 Each one starts with the same 8-byte header, followed by the payload:
 

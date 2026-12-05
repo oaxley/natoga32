@@ -21,8 +21,8 @@ namespace vc {
 
 class Memory;
 
-constexpr u32 SAMPLE_MAGIC = 0x5333'324E;           //< "N32S" little-endian
-constexpr u32 FM_PATCH_MAGIC = 0x4633'324E;         //< "N32F" little-endian
+constexpr u32 SAMPLE_MAGIC = 0x5332'334E;           //< "N32S" little-endian
+constexpr u32 FM_PATCH_MAGIC = 0x4632'334E;         //< "N32F" little-endian
 constexpr u32 SAMPLE_HEADER_SIZE = 0x20;
 constexpr u32 SAMPLE_RATE_MAX = 192'000;
 

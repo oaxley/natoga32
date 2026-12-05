@@ -56,12 +56,13 @@ Each element of `assets` is an object:
 | Field | Type | Required | Default | Rule |
 |-------|------|----------|---------|------|
 | `name` | string | yes | | `[A-Z][A-Z0-9_]*`, unique in the manifest. It becomes `ASSET_<name>` in `assets.inc`. |
-| `type` | string | yes | | One of the 15 asset chunk types: `TILS` `TMAP` `TPAL` `TMAT` `SPRS` `SOAM` `SPAL` `SMAT` `FNTS` `FPAL` `ASMD` `ATMD` `ATFM` `AIFM` `MPUC`. |
+| `type` | string | yes | | One of the 14 asset chunk types: `TILS` `TMAP` `TPAL` `TMAT` `SPRS` `SOAM` `SPAL` `SMAT` `FNTS` `FPAL` `ATRK` `AIFM` `APCM` `MPUC`. An `ATRK` asset made from a `.mod` file is converted to an `N32T` track; an `APCM` asset made from a mono 8 or 16-bit `.wav` file is converted to an `N32S` sample. Other files are copied as they are. |
 | `slot` | integer | no | `0` | 0 to 65535 (u16). |
 | `format` | integer | no | `0` | 0 to 255 (u8). |
 | `count` | integer | no | `0` | 0 to 65535 (u16). |
 | `file` | string | yes | | Path of the payload file. An empty file is allowed. |
 | `boot` | boolean | no | `false` | `true` sets the boot flag of the `INDX` entry. |
+| `pan` | string | no | `"soft"` | `ATRK` from a `.mod` file only: `"soft"` pans the channels 64 / 192, `"amiga"` pans them 0 / 256. |
 
 - The file holds only the payload.
   n32pack writes the 8-byte header (slot, format, count) before it, see [Asset chunks](../../console/cartridge/chunks.md#asset-chunks).

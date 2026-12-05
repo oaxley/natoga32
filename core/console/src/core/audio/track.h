@@ -21,7 +21,7 @@ namespace vc {
 
 class Memory;
 
-constexpr u32 TRACK_MAGIC = 0x5433'324E;            //< "N32T" little-endian
+constexpr u32 TRACK_MAGIC = 0x5432'334E;            //< "N32T" little-endian
 constexpr u32 TRACK_HEADER_SIZE = 0x20;
 constexpr u32 TRACK_CELL_SIZE = 5;
 constexpr u32 TRACK_PATTERN_ENTRY = 8;

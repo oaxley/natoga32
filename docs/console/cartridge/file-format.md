@@ -84,7 +84,7 @@ The chunk still has to be listed in `INDX`.
 | `TILS` `TMAP` `TPAL` `TMAT` | critical | 0 or more | Asset chunks |
 | `SPRS` `SOAM` `SPAL` `SMAT` | critical | 0 or more | Asset chunks |
 | `FNTS` `FPAL` | critical | 0 or more | Asset chunks |
-| `ASMD` `ATMD` `ATFM` `AIFM` | critical | 0 or more | Asset chunks |
+| `ATRK` `AIFM` `APCM` | critical | 0 or more | Asset chunks |
 | `MPUC` | critical | 0 or more | Asset chunks: MPU programs |
 | `dSYM` | ancillary | 0 or 1 | Debug symbols |
 

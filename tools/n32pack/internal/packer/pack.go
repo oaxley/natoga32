@@ -94,6 +94,9 @@ func pack(m *Manifest, now time.Time) ([]byte, error) {
 				return nil, fmt.Errorf("asset %q: %s: %w", a.Name, a.File, err)
 			}
 		}
+		if payload, err = convertAudio(a, payload); err != nil {
+			return nil, fmt.Errorf("asset %q: %s: %w", a.Name, a.File, err)
+		}
 		data := make([]byte, assetHeadSize, assetHeadSize+len(payload))
 		binary.LittleEndian.PutUint16(data[0:], a.Slot)
 		data[2] = a.Format
