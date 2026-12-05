@@ -55,6 +55,10 @@ public:
     /// Start the sample at the header (restart if it sounds)
     void keyOn(const SampleHeader& header, u32 note_reg);
 
+    /// Start the sample at frame `frame` (track player: 9xx, the loop after a 9xx past the end);
+    /// the step is set by setStep
+    void keyOnAt(const SampleHeader& header, u32 frame);
+
     /// Silent at once
     void cut() { sounding_ = false; }
 

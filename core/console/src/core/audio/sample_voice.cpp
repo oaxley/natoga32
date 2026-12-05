@@ -117,6 +117,15 @@ void SampleVoice::keyOn(const SampleHeader& header, u32 note_reg)
     setNote(note_reg);
 }
 
+void SampleVoice::keyOnAt(const SampleHeader& header, u32 frame)
+{
+    header_ = header;
+    position_ = static_cast<u64>(frame) << 32;
+    wrapped_ = false;
+    const u32 end = header.loop_length > 0 ? header.loop_start + header.loop_length : header.length;
+    sounding_ = frame < end;
+}
+
 void SampleVoice::setNote(u32 note_reg)
 {
     // pitch mode 0: the sample finetune adds finetune x 16 to the fine tune (10 3.8)

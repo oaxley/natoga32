@@ -28,6 +28,7 @@ add_executable(vctests
     libvc/test_inputs_rom.cpp
     libvc/test_audio.cpp
     libvc/test_audio_player.cpp
+    libvc/test_audio_effects.cpp
     libvc/test_cpu/video_io.cpp
     libvc/test_cpu/dma.cpp
     libvc/test_cpu/mpu.cpp

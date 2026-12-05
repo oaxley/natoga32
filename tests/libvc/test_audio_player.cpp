@@ -318,8 +318,8 @@ TEST_CASE("Player: flow effects Bxx, Dxx, Fxx, marker (10 3.9)", "[audio][player
         t.patterns[0][1][0].param = 250;
         t.write(mem, TRACK_AT);
         play(a, mem);
-        // BPM 250 from the tick of its row: 3 ticks of 960, then 6 of 480
-        REQUIRE( run(a, mem, 7000).ended_at == 3 * 960 + 6 * 480 );
+        // BPM 250 from the tick after the first of its row (ProTracker CIA delay): 4 ticks of 960, 5 of 480
+        REQUIRE( run(a, mem, 7000).ended_at == 4 * 960 + 5 * 480 );
         REQUIRE( rd(a, PLAYER(0, PLAY_TEMPO)) == (250 | 3 << 8) );
 
         t.patterns[0][1][0].param = 0;

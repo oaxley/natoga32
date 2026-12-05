@@ -82,6 +82,9 @@ public:
     /// True while player n is stopped: the done condition of HW_AUDIOn (10 3.11)
     bool playerStopped(u32 n) const { return players_[n].state == PlayerState::Stopped; }
 
+    /// Channel c of player n's track (debug and tests)
+    const TrackChannel& trackChannel(u32 n, u32 c) const { return players_[n].song.channels[c]; }
+
 private:
     enum class PlayerState : u32 { Stopped = 0, Playing = 1, Paused = 2 };
 
@@ -157,8 +160,8 @@ private:
     void releasePlayerVoices(u32 n);
     bool stepPlayer(u32 n, const Memory& mem);          //< true = the track ended at this sample
     bool runTick(u32 n, const Memory& mem);             //< false = the track ended
-    bool playRow(u32 n, const Memory& mem);
-    void startNote(TrackChannel& ch, const TrackInfo& info, Voice& voice);
+    void playRow(u32 n, const Memory& mem);
+    void applyChannel(TrackChannel& ch, const TrackState& song);    //< the channel's tick to its voice
 };
 
 /// Byte at `offset` of Audio RAM; 0 at or past its end (10 3.1)
