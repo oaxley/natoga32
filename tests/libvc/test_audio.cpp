@@ -502,3 +502,347 @@ TEST_CASE("Audio: reset restores every register (10 3.13)", "[audio]") {
     REQUIRE( rd(a, PLAYER(3, PLAY_VOLUME)) == 256 );
     REQUIRE( rd(a, AUDIO_ERROR) == 0 );
 }
+
+
+//----- 10 step 4: sample voices, note table, mixer
+
+#include "core/audio/note_table.h"
+#include "core/audio/sample_voice.h"
+
+namespace {
+
+constexpr u32 S8 = 0, S16 = 1;
+
+struct SampleSpec
+{
+    u32 format = S16;
+    u32 base_note = 48;
+    u32 rate = AUDIO_SAMPLE_RATE;
+    u32 loop_start = 0;
+    u32 loop_length = 0;
+    i32 finetune = 0;
+};
+
+// write an N32S sample at `offset` of Audio RAM
+void putSample(Memory& mem, u32 offset, const std::vector<i32>& frames, SampleSpec spec = {})
+{
+    const u32 at = MMAP_AUDIO_RAM + offset;
+    mem.write32(at, SAMPLE_MAGIC);
+    mem.write8(at + 4, 1);
+    mem.write8(at + 5, static_cast<u8>(spec.format));
+    mem.write8(at + 6, 64);
+    mem.write8(at + 7, static_cast<u8>(spec.base_note));
+    mem.write32(at + 8, spec.rate);
+    mem.write32(at + 0x0C, static_cast<u32>(frames.size()));
+    mem.write32(at + 0x10, spec.loop_start);
+    mem.write32(at + 0x14, spec.loop_length);
+    mem.write8(at + 0x18, 0);
+    mem.write8(at + 0x19, static_cast<u8>(spec.finetune));
+    for (u32 i = 0x1A; i < 0x20; i++) {
+        mem.write8(at + i, 0);
+    }
+    for (size_t i = 0; i < frames.size(); i++) {
+        if (spec.format == S8) {
+            mem.write8(at + 0x20 + static_cast<u32>(i), static_cast<u8>(frames[i]));
+        } else {
+            mem.write16(at + 0x20 + 2 * static_cast<u32>(i), static_cast<u16>(frames[i]));
+        }
+    }
+}
+
+// claim voice v, point it at the sample, set note, key on
+void playSample(Audio& a, Memory& mem, u32 v, u32 offset, u32 note_reg = 48)
+{
+    u32 claimed = 0;
+    REQUIRE( a.readRegister(AUDIO_CLAIM, 4, claimed) );
+    if ((claimed & (1u << v)) == 0) {
+        wr(a, mem, AUDIO_CLAIM, 1u << v);
+    }
+    wr(a, mem, VOICE(v, VOICE_INSTR), offset);
+    wr(a, mem, VOICE(v, VOICE_NOTE), note_reg);
+    wr(a, mem, VOICE(v, VOICE_KEY), VOICE_KEY_ON);
+}
+
+// run n samples, return the frames (L, R interleaved)
+std::vector<i16> render(Audio& a, Memory& mem, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        a.step(mem);
+    }
+    std::vector<i16> out(2 * n);
+    REQUIRE( a.takeSamples(out.data(), n) == n );
+    return out;
+}
+
+std::vector<i32> ramp(i32 count, i32 start, i32 delta)
+{
+    std::vector<i32> frames;
+    for (i32 i = 0; i < count; i++) {
+        frames.push_back(start + i * delta);
+    }
+    return frames;
+}
+
+} // namespace
+
+TEST_CASE("Audio: note table (10 3.7, 3.8)", "[audio]") {
+    REQUIRE( NOTE_PITCH[0] == 0x8000'0000u );
+    REQUIRE( NOTE_PITCH[768] == 3'037'000'500u );          // sqrt(2)
+    for (size_t r = 1; r < NOTE_PITCH.size(); r++) {
+        REQUIRE( NOTE_PITCH[r] > NOTE_PITCH[r - 1] );
+    }
+    // base rate at the base note: one frame per output sample
+    REQUIRE( samplePitchStep(AUDIO_SAMPLE_RATE, 0) == u64{1} << 32 );
+    REQUIRE( samplePitchStep(AUDIO_SAMPLE_RATE, 12 * 128) == u64{2} << 32 );
+    REQUIRE( samplePitchStep(AUDIO_SAMPLE_RATE, -12 * 128) == u64{1} << 31 );
+    REQUIRE( samplePitchStep(AUDIO_SAMPLE_RATE / 2, 0) == u64{1} << 31 );
+    REQUIRE( samplePitchStep(AUDIO_SAMPLE_RATE, -24 * 128) == u64{1} << 30 );
+    // 7 semitones (a fifth): 2^(7/12) = 1.4983...
+    const double fifth = static_cast<double>(samplePitchStep(AUDIO_SAMPLE_RATE, 7 * 128)) / 4294967296.0;
+    REQUIRE( fifth == Catch::Approx(1.4983070768766815).epsilon(1e-9) );
+    // half a step below: floor, never above the exact value
+    REQUIRE( samplePitchStep(1, -95 * 128) < samplePitchStep(1, -94 * 128) );
+}
+
+TEST_CASE("Audio: sample header checks at key on (10 3.6, 3.8)", "[audio]") {
+    Audio a;
+    Memory mem;
+    putSample(mem, 0x1000, ramp(16, 0, 100));
+    wr(a, mem, AUDIO_CLAIM, (1u << 8) | 1u);
+
+    auto keyOnCode = [&](u32 v, u32 offset) {
+        wr(a, mem, AUDIO_ERROR, 0);
+        wr(a, mem, VOICE(v, VOICE_INSTR), offset);
+        wr(a, mem, VOICE(v, VOICE_KEY), VOICE_KEY_ON);
+        return rd(a, AUDIO_ERROR);
+    };
+
+    REQUIRE( keyOnCode(8, 0x1000) == 0 );
+    REQUIRE( (rd(a, VOICE(8, VOICE_STATUS)) & 1) == 1 );
+
+    // a sample on an FM voice: code 7
+    REQUIRE( keyOnCode(0, 0x1000) == errorOf(AUDIO_ERR_KIND, 0) );
+
+    // an FM patch on a sample voice: code 7, the voice stops
+    mem.write32(MMAP_AUDIO_RAM + 0x2000, FM_PATCH_MAGIC);
+    REQUIRE( keyOnCode(8, 0x2000) == errorOf(AUDIO_ERR_KIND, 8) );
+    REQUIRE( (rd(a, VOICE(8, VOICE_STATUS)) & 1) == 0 );
+
+    // header past Audio RAM, data past Audio RAM: code 1
+    REQUIRE( keyOnCode(8, AUDIO_RAM_SIZE - 0x10) == errorOf(AUDIO_ERR_RANGE, 8) );
+    putSample(mem, AUDIO_RAM_SIZE - 0x30, ramp(9, 0, 1));          // 0x20 + 18 bytes > 0x30
+    REQUIRE( keyOnCode(8, AUDIO_RAM_SIZE - 0x30) == errorOf(AUDIO_ERR_RANGE, 8) );
+    putSample(mem, AUDIO_RAM_SIZE - 0x30, ramp(8, 0, 1));          // exactly to the end
+    REQUIRE( keyOnCode(8, AUDIO_RAM_SIZE - 0x30) == 0 );
+
+    // bad data: code 2
+    struct Patch { u32 at; u32 size; u32 value; };
+    for (Patch p : { Patch{ 0, 4, 0x1234'5678 }, Patch{ 4, 1, 2 }, Patch{ 5, 1, 2 }, Patch{ 6, 1, 65 },
+                     Patch{ 7, 1, 96 }, Patch{ 8, 4, 0 }, Patch{ 8, 4, SAMPLE_RATE_MAX + 1 },
+                     Patch{ 0x10, 4, 10 },                      // loop 10 + 7 > 16
+                     Patch{ 0x18, 1, 5 }, Patch{ 0x19, 1, 8 }, Patch{ 0x19, 1, 0xF7 }, Patch{ 0x1F, 1, 1 } }) {
+        CAPTURE(p.at, p.value);
+        putSample(mem, 0x3000, ramp(16, 0, 1), SampleSpec{ .loop_length = 7 });
+        const u32 at = MMAP_AUDIO_RAM + 0x3000 + p.at;
+        if (p.size == 4) {
+            mem.write32(at, p.value);
+        } else {
+            mem.write8(at, static_cast<u8>(p.value));
+        }
+        REQUIRE( keyOnCode(8, 0x3000) == errorOf(AUDIO_ERR_DATA, 8) );
+    }
+    // the limits themselves are accepted
+    putSample(mem, 0x3000, ramp(16, 0, 1), SampleSpec{ .base_note = 95, .rate = SAMPLE_RATE_MAX, .loop_start = 9,
+                                                       .loop_length = 7, .finetune = -8 });
+    REQUIRE( keyOnCode(8, 0x3000) == 0 );
+}
+
+TEST_CASE("Audio: a 16-bit ramp at its base note comes out unchanged (10 3.8, section 5)", "[audio]") {
+    Audio a;
+    Memory mem;
+    const auto frames = ramp(100, -20000, 397);
+    putSample(mem, 0x100, frames);
+    playSample(a, mem, 9, 0x100);
+
+    const auto out = render(a, mem, 110);
+    for (size_t i = 0; i < 100; i++) {
+        CAPTURE(i);
+        REQUIRE( out[2 * i] == frames[i] );
+        REQUIRE( out[2 * i + 1] == frames[i] );
+    }
+    // no loop: silent after the last frame, owner unchanged
+    for (size_t i = 100; i < 110; i++) {
+        REQUIRE( out[2 * i] == 0 );
+    }
+    REQUIRE( rd(a, VOICE(9, VOICE_STATUS)) == 0x100 );
+}
+
+TEST_CASE("Audio: 8-bit frames are scaled by 256 (10 3.8)", "[audio]") {
+    Audio a;
+    Memory mem;
+    putSample(mem, 0x100, { 1, -1, 127, -128 }, SampleSpec{ .format = S8 });
+    playSample(a, mem, 8, 0x100);
+    const auto out = render(a, mem, 4);
+    REQUIRE( out[0] == 256 );
+    REQUIRE( out[2] == -256 );
+    REQUIRE( out[4] == 127 * 256 );
+    REQUIRE( out[6] == -128 * 256 );
+}
+
+TEST_CASE("Audio: pitch, interpolation and loops (10 3.8, section 5)", "[audio]") {
+    Audio a;
+    Memory mem;
+    const auto frames = ramp(64, 0, 100);
+    putSample(mem, 0x100, frames);
+
+    SECTION("+12 semitones steps two frames per sample") {
+        playSample(a, mem, 8, 0x100, 60);
+        const auto out = render(a, mem, 33);
+        for (size_t i = 0; i < 32; i++) {
+            REQUIRE( out[2 * i] == frames[2 * i] );
+        }
+        REQUIRE( out[64] == 0 );
+    }
+
+    SECTION("-12 semitones: half step, linear interpolation") {
+        playSample(a, mem, 8, 0x100, 36);
+        const auto out = render(a, mem, 8);
+        for (size_t i = 0; i < 8; i++) {
+            REQUIRE( out[2 * i] == static_cast<i16>(50 * i) );
+        }
+    }
+
+    SECTION("half rate at the base note: interpolates toward 0 after the last frame") {
+        putSample(mem, 0x1000, { 1000, 3000 }, SampleSpec{ .rate = AUDIO_SAMPLE_RATE / 2 });
+        playSample(a, mem, 10, 0x1000);
+        const auto out = render(a, mem, 5);
+        const i16 expected[] = { 1000, 2000, 3000, 1500, 0 };
+        for (size_t i = 0; i < 5; i++) {
+            CAPTURE(i);
+            REQUIRE( out[2 * i] == expected[i] );
+        }
+        REQUIRE( (rd(a, VOICE(10, VOICE_STATUS)) & 1) == 0 );
+    }
+
+    SECTION("a loop wraps forever, the frame after its end is the loop start") {
+        putSample(mem, 0x1000, { 10, 20, 30, 40, 50 }, SampleSpec{ .loop_start = 2, .loop_length = 3 });
+        playSample(a, mem, 10, 0x1000);
+        auto out = render(a, mem, 12);
+        const i16 expected[] = { 10, 20, 30, 40, 50, 30, 40, 50, 30, 40, 50, 30 };
+        for (size_t i = 0; i < 12; i++) {
+            CAPTURE(i);
+            REQUIRE( out[2 * i] == expected[i] );
+        }
+        REQUIRE( rd(a, VOICE(10, VOICE_STATUS)) == (0x100 | 1 | 1 << 16) );
+
+        // half rate: the interpolation from the last loop frame goes to the loop start
+        putSample(mem, 0x2000, { 10, 20, 30, 40, 50 }, SampleSpec{ .rate = AUDIO_SAMPLE_RATE / 2, .loop_start = 2,
+                                                                   .loop_length = 3 });
+        playSample(a, mem, 10, 0x2000);
+        out = render(a, mem, 12);
+        const i16 half[] = { 10, 15, 20, 25, 30, 35, 40, 45, 50, 40, 30, 35 };
+        for (size_t i = 0; i < 12; i++) {
+            CAPTURE(i);
+            REQUIRE( out[2 * i] == half[i] );
+        }
+        // key off with no volume macro = cut
+        wr(a, mem, VOICE(10, VOICE_KEY), VOICE_KEY_OFF);
+        REQUIRE( (rd(a, VOICE(10, VOICE_STATUS)) & 1) == 0 );
+        REQUIRE( render(a, mem, 1)[0] == 0 );
+    }
+
+    SECTION("a note change acts at the next sample; key on restarts") {
+        playSample(a, mem, 8, 0x100, 48);
+        auto out = render(a, mem, 4);
+        REQUIRE( out[6] == 300 );
+        wr(a, mem, VOICE(8, VOICE_NOTE), 60);
+        out = render(a, mem, 2);
+        REQUIRE( out[0] == 400 );
+        REQUIRE( out[2] == 600 );
+        wr(a, mem, VOICE(8, VOICE_KEY), VOICE_KEY_ON);
+        out = render(a, mem, 2);
+        REQUIRE( out[0] == 0 );
+        REQUIRE( out[2] == 200 );
+    }
+
+    SECTION("fine tune: +128 = one semitone; sample finetune adds x16") {
+        putSample(mem, 0x1000, ramp(64, 0, 100), SampleSpec{ .finetune = -8 });     // -1 semitone
+        playSample(a, mem, 8, 0x100, 49);
+        const auto a1 = render(a, mem, 20);
+        playSample(a, mem, 9, 0x1000, 50);
+        wr(a, mem, VOICE(8, VOICE_KEY), VOICE_KEY_CUT);
+        const auto b1 = render(a, mem, 20);
+        playSample(a, mem, 8, 0x100, 48 | 128u << 16);
+        wr(a, mem, VOICE(9, VOICE_KEY), VOICE_KEY_CUT);
+        const auto c1 = render(a, mem, 20);
+        REQUIRE( a1 == b1 );
+        REQUIRE( a1 == c1 );
+        REQUIRE( a1[2 * 19] > 1900 );
+    }
+}
+
+TEST_CASE("Audio: volume, pan, master, mute and clipping laws (10 3.3, section 5)", "[audio]") {
+    Audio a;
+    Memory mem;
+    putSample(mem, 0x100, std::vector<i32>(64, 10000), SampleSpec{ .loop_start = 0, .loop_length = 64 });
+    playSample(a, mem, 8, 0x100);
+
+    auto one = [&]() { return render(a, mem, 1); };
+    auto o = one();
+    REQUIRE( (o[0] == 10000 && o[1] == 10000) );
+
+    wr(a, mem, VOICE(8, VOICE_VOLUME), 32);
+    o = one();
+    REQUIRE( (o[0] == 5000 && o[1] == 5000) );
+    wr(a, mem, VOICE(8, VOICE_VOLUME), 64);
+
+    struct PanCase { u32 pan; i16 left; i16 right; };
+    for (PanCase pc : { PanCase{ 0, 10000, 0 }, PanCase{ 128, 10000, 10000 }, PanCase{ 256, 0, 10000 },
+                        PanCase{ 64, 10000, 5000 }, PanCase{ 192, 5000, 10000 } }) {
+        CAPTURE(pc.pan);
+        wr(a, mem, VOICE(8, VOICE_PAN), pc.pan);
+        o = one();
+        REQUIRE( o[0] == pc.left );
+        REQUIRE( o[1] == pc.right );
+    }
+    wr(a, mem, VOICE(8, VOICE_PAN), 128);
+
+    wr(a, mem, AUDIO_MASTER, 64);
+    o = one();
+    REQUIRE( o[0] == 2500 );
+    wr(a, mem, AUDIO_MASTER, 0);
+    REQUIRE( one()[0] == 0 );
+    wr(a, mem, AUDIO_MASTER, 256);
+
+    // negative values round toward minus infinity
+    putSample(mem, 0x1000, std::vector<i32>(8, -10001), SampleSpec{ .loop_length = 8 });
+    playSample(a, mem, 9, 0x1000);
+    wr(a, mem, VOICE(8, VOICE_KEY), VOICE_KEY_CUT);
+    wr(a, mem, VOICE(9, VOICE_VOLUME), 32);
+    REQUIRE( one()[0] == -5001 );
+    wr(a, mem, VOICE(9, VOICE_VOLUME), 64);
+
+    // mute samples: silent, the position keeps moving; mute FM leaves samples alone
+    wr(a, mem, AUDIO_MUTE, AUDIO_MUTE_SAMPLE);
+    REQUIRE( one()[0] == 0 );
+    wr(a, mem, AUDIO_MUTE, AUDIO_MUTE_FM | AUDIO_MUTE_ECHO);
+    REQUIRE( one()[0] == -10001 );
+    wr(a, mem, AUDIO_MUTE, 0);
+
+    // two full-scale voices at centre pan clip
+    putSample(mem, 0x2000, std::vector<i32>(8, 32767), SampleSpec{ .loop_length = 8 });
+    putSample(mem, 0x3000, std::vector<i32>(8, -32768), SampleSpec{ .loop_length = 8 });
+    wr(a, mem, VOICE(9, VOICE_KEY), VOICE_KEY_CUT);
+    playSample(a, mem, 10, 0x2000);
+    playSample(a, mem, 11, 0x2000);
+    o = one();
+    REQUIRE( (o[0] == 32767 && o[1] == 32767) );
+    playSample(a, mem, 10, 0x3000);
+    playSample(a, mem, 11, 0x3000);
+    o = one();
+    REQUIRE( (o[0] == -32768 && o[1] == -32768) );
+
+    // release cuts the sound at once
+    wr(a, mem, AUDIO_RELEASE, (1u << 10) | (1u << 11));
+    REQUIRE( one()[0] == 0 );
+}

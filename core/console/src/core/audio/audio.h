@@ -20,6 +20,7 @@
 // program-specific headers
 #include "vc/types.h"
 #include "core/constants.h"
+#include "core/audio/sample_voice.h"
 
 
 namespace vc {
@@ -89,9 +90,11 @@ private:
         // state
         VoiceOwner owner = VoiceOwner::Free;
         u32 player = 0;             //< owning player when owner = Player
-        bool sounding = false;
-        u32 phase = 0;              //< envelope phase / loop state (VOICE_STATUS bits 16-17)
         FmParams fm;                //< FM voices: the patch copy
+        SampleVoice sample;         //< sample voices: playback state
+
+        bool sounding() const { return sample.sounding(); }
+        u32 phase() const { return sample.loopState(); }
     };
 
     struct Player
@@ -134,7 +137,9 @@ private:
     void freeVoice(u32 v);
     void pushFrame(i16 left, i16 right);
 
-    bool writeVoice(u32 v, u32 reg, u32 value);
+    bool writeVoice(u32 v, u32 reg, u32 value, const Memory& mem);
+    void keyOn(u32 v, const Memory& mem);
+    void mix(const Memory& mem, i32& left, i32& right);
     bool writePlayer(u32 n, u32 reg, u32 value, const Memory& mem, u32& event);
     void writeVoiceSet(Voice& voice, u32 v, u32 value);
     void playerCommand(u32 n, u32 command, const Memory& mem, u32& event);

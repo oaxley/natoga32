@@ -241,6 +241,12 @@ if(TARGET vc_n32mpu AND TARGET vc_n32asm)
     set_tests_properties(n32mpu_sample_disasm PROPERTIES PASS_REGULAR_EXPRESSION "fmac f0, f1, f2  x:\\(r0\\)\\+, f1  y:\\(r4\\)\\+, f2")
 endif()
 
+# the audio note table must match tools/n32notetab (10 3.7, 3.8)
+if(TARGET vc_n32notetab)
+    add_test(NAME note_table_up_to_date
+        COMMAND ${CMAKE_BINARY_DIR}/n32notetab -check -root ${PROJECT_SOURCE_DIR})
+endif()
+
 # the MPU sin table and its vectors must match tools/n32sintab (11 3.5.1)
 if(TARGET vc_n32sintab)
     add_test(NAME mpu_sin_table_up_to_date
