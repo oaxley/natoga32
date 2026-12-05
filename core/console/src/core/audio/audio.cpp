@@ -24,9 +24,6 @@ namespace vc {
 
 namespace {
 
-// largest value of each operator field of VOICE_SET (10 3.4, 3.7): waveform, MUL, DT, TL, AR, D1R, D2R, D1L, RR, KS, AM
-constexpr std::array<u32, FmParams::OP_FIELDS> FM_OP_MAX = { 3, 15, 7, 127, 31, 31, 31, 15, 15, 3, 1 };
-
 // voice-wide parameters of VOICE_SET: id 0x40 + i
 constexpr u32 FM_SET_ALGORITHM = 0x40;
 constexpr std::array<u32, 5> FM_VOICE_MAX = { 12, 7, 7, 7, 3 };     // algorithm, feedback, LFO speed, PMS, AMS
@@ -84,6 +81,7 @@ void Audio::reset()
     out_head_ = 0;
     out_count_ = 0;
     samples_ = 0;
+    fm_clock_ = FmClockGen{};
 }
 
 
@@ -107,8 +105,11 @@ u32 Audio::freeMask() const
 
 void Audio::freeVoice(u32 v)
 {
-    // the sound stops at once (no release phase), the block goes back to its reset values (10 3.2)
+    // the sound stops at once (no release phase), the block goes back to its reset values (10 3.2);
+    // the FM LFO keeps running, like the chip-wide LFO of the YM2612
+    const u32 lfo = voices_[v].fm.lfoCounter();
     voices_[v] = Voice{};
+    voices_[v].fm.setLfoCounter(lfo);
 }
 
 
@@ -325,7 +326,12 @@ bool Audio::writeVoice(u32 v, u32 reg, u32 value, const Memory& mem)
                 setError(AUDIO_ERR_VALUE, v);
             } else {
                 voice.note = value;
-                voice.sample.setNote(value);                // at the next sample, even while it sounds
+                // at the next sample, even while it sounds
+                if (isFmVoice(v)) {
+                    voice.fm.setNote(value);
+                } else {
+                    voice.sample.setNote(value);
+                }
             }
             return true;
 
@@ -359,8 +365,15 @@ bool Audio::writeVoice(u32 v, u32 reg, u32 value, const Memory& mem)
                     keyOn(v, mem);
                     return true;
                 case VOICE_KEY_OFF:
-                    // a sample voice with no volume macro: cut (10 3.8; macros come in step 8)
+                    // FM: release; a sample voice with no volume macro: cut (10 3.7, 3.8; macros in step 8)
+                    if (isFmVoice(v)) {
+                        voice.fm.keyOff();
+                    } else {
+                        voice.sample.cut();
+                    }
+                    return true;
                 case VOICE_KEY_CUT:
+                    voice.fm.cut();
                     voice.sample.cut();
                     return true;
                 default:
@@ -398,7 +411,8 @@ void Audio::writeVoiceSet(Voice& voice, u32 v, u32 value)
             setError(AUDIO_ERR_VALUE, v);
             return;
         }
-        voice.fm.op[op][field] = static_cast<u8>(field_value);
+        voice.fm.params().op[op][field] = static_cast<u8>(field_value);
+        voice.fm.update();                                  // on the sounding note at once
         return;
     }
 
@@ -407,8 +421,10 @@ void Audio::writeVoiceSet(Voice& voice, u32 v, u32 value)
         setError(AUDIO_ERR_VALUE, v);
         return;
     }
-    u8* const fields[] = { &voice.fm.algorithm, &voice.fm.feedback, &voice.fm.lfo_speed, &voice.fm.pms, &voice.fm.ams };
+    FmParams& fm = voice.fm.params();
+    u8* const fields[] = { &fm.algorithm, &fm.feedback, &fm.lfo_speed, &fm.pms, &fm.ams };
     *fields[index] = static_cast<u8>(field_value);
+    voice.fm.update();
 }
 
 void Audio::keyOn(u32 v, const Memory& mem)
@@ -416,12 +432,14 @@ void Audio::keyOn(u32 v, const Memory& mem)
     // read and check the instrument; a refused key on leaves the voice silent (10 3.4)
     Voice& voice = voices_[v];
     if (isFmVoice(v)) {
-        // FM patches come in step 7: a sample on an FM voice is code 7, anything else stays silent
-        if (static_cast<u64>(voice.instr) + 4 > AUDIO_RAM_SIZE) {
-            setError(AUDIO_ERR_RANGE, v);
-        } else if (audioRead32(mem, voice.instr) == SAMPLE_MAGIC) {
-            setError(AUDIO_ERR_KIND, v);
+        FmParams params;
+        const u32 code = readFmPatch(mem, voice.instr, params);
+        if (code != AUDIO_ERR_OK) {
+            voice.fm.cut();
+            setError(code, v);
+            return;
         }
+        voice.fm.keyOn(params, voice.note);
         return;
     }
     SampleHeader header;
@@ -543,17 +561,19 @@ void Audio::mix(const Memory& mem, i32& left, i32& right)
 {
     i64 dry_left = 0;
     i64 dry_right = 0;
+    const FmClock clock = fm_clock_.next();
     for (u32 v = 0; v < AUDIO_VOICES; v++) {
         Voice& voice = voices_[v];
-        if (!voice.sounding()) {
-            continue;
-        }
-        // a paused player's voices are silent and stay where they are (10 3.5)
-        if (voice.owner == VoiceOwner::Player && players_[voice.player].state == PlayerState::Paused) {
+        // a paused player's voices are silent and stay where they are (10 3.5); the FM LFOs always run
+        const bool paused = voice.owner == VoiceOwner::Player && players_[voice.player].state == PlayerState::Paused;
+        if (!voice.sounding() || paused) {
+            if (isFmVoice(v)) {
+                voice.fm.clockLfo(clock.ticks);
+            }
             continue;
         }
         // a muted voice still plays (its position moves), it is only left out of the mix
-        const i32 raw = voice.sample.next(mem);
+        const i32 raw = isFmVoice(v) ? voice.fm.next(clock) : voice.sample.next(mem);
         const bool muted = (mute_ & (isFmVoice(v) ? AUDIO_MUTE_FM : AUDIO_MUTE_SAMPLE)) != 0;
         if (muted) {
             continue;

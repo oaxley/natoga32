@@ -20,6 +20,7 @@
 // program-specific headers
 #include "vc/types.h"
 #include "core/constants.h"
+#include "core/audio/fm_voice.h"
 #include "core/audio/player.h"
 #include "core/audio/sample_voice.h"
 
@@ -36,18 +37,6 @@ inline bool isFmVoice(u32 v) { return v < AUDIO_FM_VOICES; }
 
 // owner of a voice (VOICE_STATUS bits 8-9, 10 3.2)
 enum class VoiceOwner : u32 { Free = 0, Game = 1, Player = 2 };
-
-// settings of an FM patch that VOICE_SET can change (10 3.4, 3.7)
-struct FmParams
-{
-    static constexpr u32 OP_FIELDS = 11;    //< waveform, MUL, DT, TL, AR, D1R, D2R, D1L, RR, KS, AM
-    std::array<std::array<u8, OP_FIELDS>, 4> op{};
-    u8 algorithm = 0;
-    u8 feedback = 0;
-    u8 lfo_speed = 0;
-    u8 pms = 0;
-    u8 ams = 0;
-};
 
 class Audio
 {
@@ -100,11 +89,12 @@ private:
         // state
         VoiceOwner owner = VoiceOwner::Free;
         u32 player = 0;             //< owning player when owner = Player
-        FmParams fm;                //< FM voices: the patch copy
+        FmVoice fm;                 //< FM voices: patch copy, operators, LFO
         SampleVoice sample;         //< sample voices: playback state
 
-        bool sounding() const { return sample.sounding(); }
-        u32 phase() const { return sample.loopState(); }
+        // only one of the two ever sounds: FM on voices 0-7, sample on 8-23
+        bool sounding() const { return fm.sounding() || sample.sounding(); }
+        u32 phase() const { return fm.sounding() ? fm.envelopePhase() : sample.loopState(); }
     };
 
     struct Player
@@ -141,6 +131,7 @@ private:
     size_t out_head_ = 0;           //< oldest frame
     size_t out_count_ = 0;
     u64 samples_ = 0;
+    FmClockGen fm_clock_;           //< the virtual YM2612 clock of the FM envelopes and LFOs
 
     void setError(u32 code, u32 voice = 0xFF) { error_ = code | voice << 8; }
     u32 freeMask() const;
