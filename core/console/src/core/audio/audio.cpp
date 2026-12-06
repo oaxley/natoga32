@@ -33,6 +33,7 @@ constexpr u32 VOICE_NOTE_MASK = 0x7F;               //< bits 0-6; bits 7-15 must
 constexpr u32 VOICE_VOLUME_MAX = 64;
 constexpr u32 VOICE_PAN_MAX = 256;
 constexpr u32 VOICE_FLAGS_MASK = 0x1;               //< bit 0 = echo send
+constexpr u32 VOICE_FLAG_ECHO = 0x1;
 constexpr u32 PLAY_VOLUME_MAX = 256;
 constexpr u32 ECHO_FEEDBACK_MIN = static_cast<u32>(-128);
 constexpr i32 ECHO_FEEDBACK_MAX = 127;
@@ -597,10 +598,12 @@ u32 Audio::step(Memory& mem)
 }
 
 // one output sample, integer only; shifts round toward minus infinity (10 3.3, decision 21)
-void Audio::mix(const Memory& mem, i32& left, i32& right)
+void Audio::mix(Memory& mem, i32& left, i32& right)
 {
     i64 dry_left = 0;
     i64 dry_right = 0;
+    i64 echo_left = 0;                  //< the echo input: voices with the echo send flag
+    i64 echo_right = 0;
     const FmClock clock = fm_clock_.next();
     for (u32 v = 0; v < AUDIO_VOICES; v++) {
         Voice& voice = voices_[v];
@@ -638,12 +641,40 @@ void Audio::mix(const Memory& mem, i32& left, i32& right)
         // pan law with full level at the centre (decision 34)
         const i64 gain_left = std::min<i64>(256, 2 * (256 - static_cast<i64>(voice.pan)));
         const i64 gain_right = std::min<i64>(256, 2 * static_cast<i64>(voice.pan));
-        dry_left += (value * gain_left) >> 8;
-        dry_right += (value * gain_right) >> 8;
+        const i64 out_left = (value * gain_left) >> 8;
+        const i64 out_right = (value * gain_right) >> 8;
+        dry_left += out_left;
+        dry_right += out_right;
+        if (voice.flags & VOICE_FLAG_ECHO) {
+            echo_left += out_left;
+            echo_right += out_right;
+        }
     }
-    // echo (step 9), then master and clip
+    echo(mem, echo_left, echo_right, dry_left, dry_right);
+    // master and clip
     left = static_cast<i32>(std::clamp<i64>((dry_left * master_) >> 8, -32768, 32767));
     right = static_cast<i32>(std::clamp<i64>((dry_right * master_) >> 8, -32768, 32767));
+}
+
+void Audio::echo(Memory& mem, i64 in_left, i64 in_right, i64& left, i64& right)
+{
+    // one stereo delay line in Audio RAM (10 3.10): read the frame, add it wet, store input + feedback
+    if (echo_length_ == 0) {
+        return;
+    }
+    const u32 at = MMAP_AUDIO_RAM + echo_offset_ + 4 * echo_pos_;
+    const i64 e_left = static_cast<i16>(mem.read16(at));
+    const i64 e_right = static_cast<i16>(mem.read16(at + 2));
+    if ((mute_ & AUDIO_MUTE_ECHO) == 0) {
+        left += (e_left * echo_wet_) >> 8;
+        right += (e_right * echo_wet_) >> 8;
+    }
+    const auto clip16 = [](i64 v) { return static_cast<u16>(static_cast<i16>(std::clamp<i64>(v, -32768, 32767))); };
+    mem.write16(at, clip16(in_left + ((e_left * echo_feedback_) >> 7)));
+    mem.write16(at + 2, clip16(in_right + ((e_right * echo_feedback_) >> 7)));
+    if (++echo_pos_ == echo_length_ / 4) {
+        echo_pos_ = 0;
+    }
 }
 
 void Audio::pushFrame(i16 left, i16 right)

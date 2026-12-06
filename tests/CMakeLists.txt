@@ -49,6 +49,7 @@ add_executable(vctests
     libvc/test_audio_fm_ymfm.cpp
     libvc/test_audio_macro.cpp
     libvc/test_audio_fm_track.cpp
+    libvc/test_audio_echo.cpp
     libvc/test_audio_mod.cpp
     libvc/test_cpu/video_io.cpp
     libvc/test_cpu/dma.cpp

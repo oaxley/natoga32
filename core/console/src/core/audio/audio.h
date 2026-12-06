@@ -153,7 +153,8 @@ private:
 
     bool writeVoice(u32 v, u32 reg, u32 value, const Memory& mem);
     void keyOn(u32 v, const Memory& mem);
-    void mix(const Memory& mem, i32& left, i32& right);
+    void mix(Memory& mem, i32& left, i32& right);     //< writes the echo buffer (10 3.10)
+    void echo(Memory& mem, i64 in_left, i64 in_right, i64& left, i64& right);
     bool writePlayer(u32 n, u32 reg, u32 value, const Memory& mem, u32& event);
     void writeVoiceSet(Voice& voice, u32 v, u32 value);
     void playerCommand(u32 n, u32 command, const Memory& mem, u32& event);
