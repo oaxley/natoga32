@@ -21,7 +21,7 @@ The build puts `rombios.sys` next to `vchost`, see [Building](../overview/buildi
 ## Command line
 
 ```text
-vchost [--help] [--version] [--debug] [--debug-port PORT] [--rombios FILENAME] [--superscalar] [--frames N] [file]
+vchost [--help] [--version] [--debug] [--debug-port PORT] [--rombios FILENAME] [--superscalar] [--no-audio] [--frames N] [file]
 ```
 
 | Option | Default | Meaning |
@@ -29,6 +29,7 @@ vchost [--help] [--version] [--debug] [--debug-port PORT] [--rombios FILENAME] [
 | `file` | none | Cartridge file (`.n32`). At most one. See [Cartridge](#cartridge) |
 | `--rombios FILENAME` | `rombios.sys` in the directory of the executable | Boot ROM file |
 | `--superscalar` | off | Opens a 1280 x 768 window: the display is scaled x2 |
+| `--no-audio` | off | Opens no audio device. See [Sound](#sound) |
 | `--frames N` | `0` | `N > 0`: run N frames without a window, then exit. `0`: open a window. `N < 0` is an error |
 | `--debug` | off | Accepted, no effect yet |
 | `--debug-port PORT` | `2600` | Accepted, no effect yet |
@@ -153,6 +154,19 @@ The headless mode does not wait: it runs as fast as the machine allows.
 
 In a window, the host does not check the state of the console after a frame.
 If the console goes to the Error state, the window stays open and no message is printed.
+
+## Sound
+
+In a window, the host opens the default audio device through SDL3: a stream of signed 16-bit stereo at 48 kHz.
+After each frame, it pushes the 800 frames of sound the console made with `vc_getAudioSamples`. SDL plays them from its own thread.
+
+- If the stream runs empty, SDL plays silence.
+- If more than 4 frames of sound (3,200 stereo frames, about 67 ms) are queued, the host clears the queue before it pushes: the sound catches up with the picture.
+- `R` (reset) clears the queue too.
+- With no audio device, or a device that does not start, the host prints `No audio output (<reason>), running silent` (or `Audio device did not start`) and runs without sound.
+- `--no-audio` opens no device. The console still makes its samples.
+
+The headless mode opens no audio device. The console still makes the samples, the same as in a window.
 
 ## Frame pacing
 

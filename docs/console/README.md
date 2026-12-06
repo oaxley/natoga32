@@ -13,11 +13,11 @@ This page describes the NATOGA32 console as a program sees it, and links to the 
 | DMA | Copies cartridge assets and memory blocks alongside the CPU, 4 bytes per cycle per channel, with an end event. |
 | Inputs | 4 controllers, a keyboard, a mouse and 2 light guns, latched once per frame at vblank. |
 | MPU | A maths coprocessor with 32-bit floats and its own program, running alongside the CPU. |
+| Audio chip | 8 FM voices and 16 sample voices, 4 track players and an echo, mixed to stereo 48 kHz. The host plays the sound. |
 
 There is no operating system. The boot ROM runs first, and a program talks to the hardware by reading and writing memory and CSR registers.
 
 With every video layer off, a program draws Framebuffer A itself, as the boot ROM does.
-The Audio RAM of the map is reserved, not implemented.
 
 ## The CPU
 
@@ -55,6 +55,11 @@ See the [libvc C API](libvc-api.md) for the functions, and [vchost](../host/vcho
 
 The DMA has 4 channels. Channel 0 copies a part of a cartridge asset into memory, channel 3 copies memory to memory.
 A copy runs alongside the CPU and ends with the event `HW_DMAn`. See [DMA](dma.md).
+
+## The audio chip
+
+The audio chip plays tracks (MOD, FM or mixed) on 4 players, and sound effects on the voices the program claims.
+The program loads its data into Audio RAM with the DMA, then writes commands to the chip. A track end raises `HW_AUDIOn`. See [Audio](audio.md).
 
 ## The inputs
 
