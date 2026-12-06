@@ -83,7 +83,12 @@ u32 readFmPatch(const Memory& mem, u32 offset, FmParams& params)
             return AUDIO_ERR_DATA;
         }
     }
-    // the macros after +0x3C are read and checked with them (step 8)
+    // the macros after +0x3C are read and checked with the patch (10 3.9)
+    u32 end = 0;
+    const u32 code = readMacros(mem, offset + FM_PATCH_SIZE, p.macros, true, p.macro_set, end);
+    if (code != AUDIO_ERR_OK) {
+        return code;
+    }
     params = p;
     return AUDIO_ERR_OK;
 }
@@ -112,8 +117,10 @@ FmClock FmClockGen::next()
 void FmVoice::keyOn(const FmParams& params, u32 note_reg)
 {
     params_ = params;
-    pitch_ = FmPitch::fromNote(static_cast<i32>(noteOf(note_reg)) * 128 + fineOf(note_reg));
-    update();
+    note_pitch_ = static_cast<i32>(noteOf(note_reg)) * 128 + fineOf(note_reg);
+    macro_pitch_ = 0;
+    macro_tl_ = { -1, -1, -1, -1 };
+    setPitch();
     for (FmOperator& op : ops_) {
         op.keyOn();
     }
@@ -137,14 +144,35 @@ void FmVoice::cut()
 
 void FmVoice::setNote(u32 note_reg)
 {
-    pitch_ = FmPitch::fromNote(static_cast<i32>(noteOf(note_reg)) * 128 + fineOf(note_reg));
+    note_pitch_ = static_cast<i32>(noteOf(note_reg)) * 128 + fineOf(note_reg);
+    setPitch();
+}
+
+void FmVoice::setMacros(i32 pitch128, const std::array<i32, 4>& tl)
+{
+    if (pitch128 == macro_pitch_ && tl == macro_tl_) {
+        return;
+    }
+    macro_pitch_ = pitch128;
+    macro_tl_ = tl;
+    setPitch();
+}
+
+void FmVoice::setPitch()
+{
+    pitch_ = FmPitch::fromNote(note_pitch_ + macro_pitch_);
     update();
 }
 
 void FmVoice::update()
 {
+    // a TL macro replaces the operator's TL (10 3.9)
     for (u32 k = 0; k < 4; k++) {
-        ops_[k].configure(params_.op[k], pitch_);
+        FmOpParams op = params_.op[k];
+        if (macro_tl_[k] >= 0) {
+            op[FM_TL] = static_cast<u8>(macro_tl_[k]);
+        }
+        ops_[k].configure(op, pitch_);
     }
 }
 

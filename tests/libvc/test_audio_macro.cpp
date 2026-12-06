@@ -1,5 +1,8 @@
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <vector>
 
 #include "core/audio/audio.h"
@@ -231,5 +234,204 @@ TEST_CASE("Macro runner: pitch, arpeggio, TL values (10 3.9)", "[audio][macro]")
         CHECK( !r.output().has_volume );
         CHECK( r.output().volume == 64 );
         CHECK( r.output().pitch128 == 0 );
+    }
+}
+
+
+//----- macros on game voices: one step per 960 samples from the key on (10 3.9, decision 41)
+
+#include "core/audio/fm_voice.h"
+
+namespace {
+
+constexpr u32 VOICE(u32 v, u32 reg) { return AUDIO_VOICE_BASE + v * AUDIO_VOICE_SIZE + reg; }
+constexpr u32 SV = AUDIO_FM_VOICES;                 //< the first sample voice
+constexpr u32 STEP = 960;
+
+void wr(Audio& a, Memory& mem, u32 offset, u32 value) {
+    u32 event = 0;
+    REQUIRE( a.writeRegister(offset, 4, value, mem, event) );
+}
+
+// a 16-bit N32S at AT, 48 kHz at note 48, followed by `macros`
+void putSample(Memory& mem, const std::vector<i32>& frames, u32 loop_length, u32 macro_count,
+               const std::vector<u8>& macros) {
+    const u32 at = MMAP_AUDIO_RAM + AT;
+    mem.write32(at, SAMPLE_MAGIC);
+    const u8 head[] = { 1, 1, 64, 48 };
+    for (u32 i = 0; i < 4; i++) {
+        mem.write8(at + 4 + i, head[i]);
+    }
+    mem.write32(at + 8, AUDIO_SAMPLE_RATE);
+    mem.write32(at + 0x0C, static_cast<u32>(frames.size()));
+    mem.write32(at + 0x10, 0);
+    mem.write32(at + 0x14, loop_length);
+    mem.write8(at + 0x18, static_cast<u8>(macro_count));
+    for (u32 i = 0x19; i < 0x20; i++) {
+        mem.write8(at + i, 0);
+    }
+    for (size_t i = 0; i < frames.size(); i++) {
+        mem.write16(at + 0x20 + 2 * static_cast<u32>(i), static_cast<u16>(frames[i]));
+    }
+    put(mem, (AT + 0x20 + 2 * static_cast<u32>(frames.size()) + 3) & ~3u, macros);
+}
+
+struct Game {
+    Memory mem;
+    Audio a;
+
+    Game() { wr(a, mem, AUDIO_CLAIM, 0xFF'FFFF); }
+
+    void keyOn(u32 v, u32 note = 48) {
+        wr(a, mem, VOICE(v, VOICE_INSTR), AT);
+        wr(a, mem, VOICE(v, VOICE_NOTE), note);
+        wr(a, mem, VOICE(v, VOICE_KEY), VOICE_KEY_ON);
+    }
+
+    // the left channel of n samples (centre pan, full master: the voice value)
+    std::vector<i32> run(u32 n) {
+        std::vector<i32> out;
+        std::array<i16, 2> frame{};
+        for (u32 i = 0; i < n; i++) {
+            a.step(mem);
+            a.takeSamples(frame.data(), 1);
+            out.push_back(frame[0]);
+        }
+        return out;
+    }
+};
+
+// a constant 8000 that loops forever
+const std::vector<i32> FLAT(16, 8000);
+
+bool all(const std::vector<i32>& s, size_t from, size_t to, i32 value) {
+    for (size_t i = from; i < to; i++) {
+        if (s[i] != value) {
+            UNSCOPED_INFO("sample " << i << " = " << s[i] << ", expected " << value);
+            return false;
+        }
+    }
+    return true;
+}
+
+i32 peak(const std::vector<i32>& s, size_t from, size_t to) {
+    i32 m = 0;
+    for (size_t i = from; i < to; i++) {
+        m = std::max(m, std::abs(s[i]));
+    }
+    return m;
+}
+
+} // namespace
+
+TEST_CASE("Macros on a game sample voice (10 3.9, decision 41)", "[audio][macro]") {
+    Game g;
+
+    SECTION("volume macro steps every 960 samples from the key on") {
+        putSample(g.mem, FLAT, 16, 1, macroBytes(MACRO_VOLUME, { 64, 32, 16 }));
+        g.keyOn(SV);
+        const auto s = g.run(4 * STEP);
+        CHECK( all(s, 0, STEP, 8000) );
+        CHECK( all(s, STEP, 2 * STEP, 4000) );
+        CHECK( all(s, 2 * STEP, 4 * STEP, 2000) );
+    }
+    SECTION("the macro multiplies VOICE_VOLUME") {
+        putSample(g.mem, FLAT, 16, 1, macroBytes(MACRO_VOLUME, { 64, 32, 16 }));
+        wr(g.a, g.mem, VOICE(SV, VOICE_VOLUME), 32);
+        g.keyOn(SV);
+        const auto s = g.run(3 * STEP);
+        CHECK( all(s, 0, STEP, 4000) );
+        CHECK( all(s, STEP, 2 * STEP, 2000) );
+        CHECK( all(s, 2 * STEP, 3 * STEP, 1000) );
+    }
+    SECTION("key off runs the release part of a volume macro with a release point") {
+        putSample(g.mem, FLAT, 16, 1, macroBytes(MACRO_VOLUME, { 64, 48, 0 }, MACRO_NONE, 1));
+        g.keyOn(SV);
+        auto s = g.run(3000);
+        CHECK( all(s, 0, STEP, 8000) );
+        CHECK( all(s, STEP, 3000, 6000) );
+        wr(g.a, g.mem, VOICE(SV, VOICE_KEY), VOICE_KEY_OFF);
+        s = g.run(3 * STEP);                        // samples 3000-5879; steps at 3840 and 4800
+        CHECK( all(s, 0, 4800 - 3000, 6000) );
+        CHECK( all(s, 4800 - 3000, 3 * STEP, 0) );
+    }
+    SECTION("key off without a release point cuts") {
+        putSample(g.mem, FLAT, 16, 1, macroBytes(MACRO_VOLUME, { 64, 48 }));
+        g.keyOn(SV);
+        g.run(100);
+        wr(g.a, g.mem, VOICE(SV, VOICE_KEY), VOICE_KEY_OFF);
+        CHECK( all(g.run(10), 0, 10, 0) );
+    }
+    SECTION("arpeggio macro: one octave up doubles the step") {
+        std::vector<i32> ramp(4000);
+        for (size_t i = 0; i < ramp.size(); i++) {
+            ramp[i] = static_cast<i32>(i);
+        }
+        putSample(g.mem, ramp, 0, 1, macroBytes(MACRO_ARPEGGIO, { 0, 12 }));
+        g.keyOn(SV);
+        const auto s = g.run(STEP + 3);
+        CHECK( s[STEP - 1] == static_cast<i32>(STEP - 1) );
+        CHECK( s[STEP] == static_cast<i32>(STEP) );
+        CHECK( s[STEP + 1] == static_cast<i32>(STEP + 2) );
+        CHECK( s[STEP + 2] == static_cast<i32>(STEP + 4) );
+    }
+    SECTION("a key on after a cut restarts the macro") {
+        putSample(g.mem, FLAT, 16, 1, macroBytes(MACRO_VOLUME, { 64, 32, 16 }));
+        g.keyOn(SV);
+        g.run(1500);
+        wr(g.a, g.mem, VOICE(SV, VOICE_KEY), VOICE_KEY_CUT);
+        g.keyOn(SV);
+        const auto s = g.run(STEP + 1);
+        CHECK( all(s, 0, STEP, 8000) );
+        CHECK( s[STEP] == 4000 );
+    }
+    SECTION("a bad macro refuses the key on (code 2)") {
+        putSample(g.mem, FLAT, 16, 1, macroBytes(MACRO_TL1, { 0 }));
+        g.keyOn(SV);
+        u32 error = 0;
+        REQUIRE( g.a.readRegister(AUDIO_ERROR, 4, error) );
+        CHECK( error == (AUDIO_ERR_DATA | SV << 8) );
+        CHECK( all(g.run(10), 0, 10, 0) );
+    }
+}
+
+TEST_CASE("Macros on a game FM voice (10 3.9)", "[audio][macro]") {
+    Game g;
+    // algorithm 12, operator 1 alone at full level, then a TL macro on operator 1
+    const u32 base = MMAP_AUDIO_RAM + AT;
+    g.mem.write32(base, FM_PATCH_MAGIC);
+    const u8 header[] = { 1, 12, 0, 0, 0, 0, 1, 0 };
+    for (u32 i = 0; i < 8; i++) {
+        g.mem.write8(base + 4 + i, header[i]);
+    }
+    for (u32 k = 0; k < 4; k++) {
+        const u8 op[12] = { 0, 1, 0, static_cast<u8>(k == 0 ? 0 : 127), 31, 0, 0, 0, 15, 0, 0, 0 };
+        for (u32 f = 0; f < 12; f++) {
+            g.mem.write8(base + FM_PATCH_HEADER_SIZE + k * FM_PATCH_OP_SIZE + f, op[f]);
+        }
+    }
+
+    SECTION("TL macro on operator 1") {
+        put(g.mem, AT + FM_PATCH_SIZE, macroBytes(MACRO_TL1, { 0, 127 }));
+        g.keyOn(0, 57);
+        const auto s = g.run(2 * STEP);
+        CHECK( peak(s, 0, STEP) == 8168 << 2 );
+        CHECK( peak(s, STEP, 2 * STEP) == 0 );
+    }
+    SECTION("key off: release of the operators and of the macros") {
+        put(g.mem, AT + FM_PATCH_SIZE, macroBytes(MACRO_VOLUME, { 64, 0 }, MACRO_NONE, 0));
+        g.keyOn(0, 57);
+        auto s = g.run(2 * STEP);
+        CHECK( peak(s, 0, 2 * STEP) == 8168 << 2 );   // held at the release point
+        wr(g.a, g.mem, VOICE(0, VOICE_KEY), VOICE_KEY_OFF);
+        s = g.run(3 * STEP);                         // samples 1920-4799; steps at 2880 (64 again), 3840 (0)
+        CHECK( peak(s, 3840 - 1920, 3 * STEP) == 0 );
+    }
+    SECTION("a bad macro refuses the key on (code 2)") {
+        put(g.mem, AT + FM_PATCH_SIZE, macroBytes(7, { 0 }));
+        g.keyOn(0, 57);
+        u32 error = 0;
+        REQUIRE( g.a.readRegister(AUDIO_ERROR, 4, error) );
+        CHECK( error == AUDIO_ERR_DATA );
     }
 }

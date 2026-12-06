@@ -35,6 +35,7 @@ constexpr u32 MACRO_COUNT_MAX = 4;
 constexpr u32 MACRO_LENGTH_MAX = 64;
 constexpr u32 MACRO_NONE = 255;                     //< no loop / no release point
 constexpr u32 MACRO_VOLUME_MAX = 64;
+constexpr u32 MACRO_STEP_SAMPLES = 960;             //< one step of a game voice's macros (50 Hz)
 
 /// One macro as stored (10 3.9)
 struct MacroDef

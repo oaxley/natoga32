@@ -15,6 +15,7 @@
 
 // program-specific headers
 #include "vc/types.h"
+#include "core/audio/macro.h"
 
 
 namespace vc {
@@ -39,10 +40,11 @@ struct SampleHeader
     u32 loop_length = 0;        //< 0 = no loop
     u32 macros = 0;
     i32 finetune = 0;           //< -8..7, 1/8 semitone
+    MacroSet macro_set;         //< the macros after the data, 4-byte aligned (10 3.9)
 };
 
 /// Read and check the sample header at `offset` (10 3.6, 3.8): AUDIO_ERR_OK, RANGE (header or data
-/// past Audio RAM), DATA (magic, version, field) or KIND (an FM patch)
+/// or macros past Audio RAM), DATA (magic, version, field, macro) or KIND (an FM patch)
 u32 readSampleHeader(const Memory& mem, u32 offset, SampleHeader& header);
 
 /// Output-sample step in frames, 32.32 fixed point, for a pitch of `cents128` 1/128 semitones above
@@ -65,6 +67,9 @@ public:
     /// New VOICE_NOTE value: takes effect at the next sample
     void setNote(u32 note_reg);
 
+    /// Macro pitch offset in 1/128 semitones, on top of VOICE_NOTE (10 3.9); reset by keyOn
+    void setMacroPitch(i32 pitch128);
+
     /// Step set directly, 32.32 frames per output sample (track player: periods, slides)
     void setStep(u64 step) { step_ = step; }
 
@@ -82,6 +87,8 @@ private:
     bool wrapped_ = false;
     u64 position_ = 0;          //< 32.32 frames
     u64 step_ = 0;
+    u32 note_reg_ = 0;
+    i32 macro_pitch_ = 0;
 
     i32 frame(const Memory& mem, u32 index) const;
 };

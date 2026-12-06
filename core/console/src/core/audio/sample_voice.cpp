@@ -70,10 +70,21 @@ u32 readSampleHeader(const Memory& mem, u32 offset, SampleHeader& header)
         || h.finetune < -8 || h.finetune > 7 || !reserved_zero) {
         return AUDIO_ERR_DATA;
     }
-    // the data must be inside Audio RAM (macros are checked with them, step 8)
+    // the data must be inside Audio RAM, then the macros after them, 4-byte aligned (10 3.9)
     const u64 data_end = static_cast<u64>(offset) + SAMPLE_HEADER_SIZE + static_cast<u64>(h.length) * (h.format + 1);
     if (data_end > AUDIO_RAM_SIZE) {
         return AUDIO_ERR_RANGE;
+    }
+    if (h.macros > 0) {
+        const u64 macros_at = (data_end + 3) & ~u64{3};
+        if (macros_at >= AUDIO_RAM_SIZE) {
+            return AUDIO_ERR_RANGE;
+        }
+        u32 end = 0;
+        const u32 code = readMacros(mem, static_cast<u32>(macros_at), h.macros, false, h.macro_set, end);
+        if (code != AUDIO_ERR_OK) {
+            return code;
+        }
     }
     header = h;
     return AUDIO_ERR_OK;
@@ -114,6 +125,7 @@ void SampleVoice::keyOn(const SampleHeader& header, u32 note_reg)
     position_ = 0;
     wrapped_ = false;
     sounding_ = header.length > 0;
+    macro_pitch_ = 0;
     setNote(note_reg);
 }
 
@@ -128,10 +140,19 @@ void SampleVoice::keyOnAt(const SampleHeader& header, u32 frame)
 
 void SampleVoice::setNote(u32 note_reg)
 {
-    // pitch mode 0: the sample finetune adds finetune x 16 to the fine tune (10 3.8)
+    // pitch mode 0: the sample finetune adds finetune x 16 to the fine tune (10 3.8); the macros add theirs
+    note_reg_ = note_reg;
     const i32 cents128 = (static_cast<i32>(noteOf(note_reg)) - static_cast<i32>(header_.base_note)) * 128
-                       + fineOf(note_reg) + header_.finetune * 16;
+                       + fineOf(note_reg) + header_.finetune * 16 + macro_pitch_;
     step_ = samplePitchStep(header_.rate, cents128);
+}
+
+void SampleVoice::setMacroPitch(i32 pitch128)
+{
+    if (pitch128 != macro_pitch_) {
+        macro_pitch_ = pitch128;
+        setNote(note_reg_);
+    }
 }
 
 i32 SampleVoice::frame(const Memory& mem, u32 index) const

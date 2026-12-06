@@ -91,6 +91,8 @@ private:
         u32 player = 0;             //< owning player when owner = Player
         FmVoice fm;                 //< FM voices: patch copy, operators, LFO
         SampleVoice sample;         //< sample voices: playback state
+        MacroRunner macros;         //< the instrument's macros (10 3.9)
+        u32 macro_samples = 0;      //< game voice: samples since the last macro step
 
         // only one of the two ever sounds: FM on voices 0-7, sample on 8-23
         bool sounding() const { return fm.sounding() || sample.sounding(); }
@@ -137,6 +139,8 @@ private:
     u32 freeMask() const;
     u32 ownedMask(VoiceOwner owner) const;
     void freeVoice(u32 v);
+    void startMacros(Voice& voice, u32 v, const MacroSet& set);
+    void applyMacros(Voice& voice, u32 v);
     void pushFrame(i16 left, i16 right);
 
     bool writeVoice(u32 v, u32 reg, u32 value, const Memory& mem);

@@ -365,16 +365,21 @@ bool Audio::writeVoice(u32 v, u32 reg, u32 value, const Memory& mem)
                     keyOn(v, mem);
                     return true;
                 case VOICE_KEY_OFF:
-                    // FM: release; a sample voice with no volume macro: cut (10 3.7, 3.8; macros in step 8)
+                    // FM: release; a sample voice: cut, unless a volume macro has a release point (10 3.8, 3.9)
                     if (isFmVoice(v)) {
                         voice.fm.keyOff();
+                        voice.macros.release();
+                    } else if (voice.macros.hasReleasingVolume()) {
+                        voice.macros.release();
                     } else {
                         voice.sample.cut();
+                        voice.macros.clear();
                     }
                     return true;
                 case VOICE_KEY_CUT:
                     voice.fm.cut();
                     voice.sample.cut();
+                    voice.macros.clear();
                     return true;
                 default:
                     setError(AUDIO_ERR_VALUE, v);
@@ -436,20 +441,42 @@ void Audio::keyOn(u32 v, const Memory& mem)
         const u32 code = readFmPatch(mem, voice.instr, params);
         if (code != AUDIO_ERR_OK) {
             voice.fm.cut();
+            voice.macros.clear();
             setError(code, v);
             return;
         }
         voice.fm.keyOn(params, voice.note);
+        startMacros(voice, v, params.macro_set);
         return;
     }
     SampleHeader header;
     const u32 code = readSampleHeader(mem, voice.instr, header);
     if (code != AUDIO_ERR_OK) {
         voice.sample.cut();
+        voice.macros.clear();
         setError(code, v);
         return;
     }
     voice.sample.keyOn(header, voice.note);
+    startMacros(voice, v, header.macro_set);
+}
+
+void Audio::startMacros(Voice& voice, u32 v, const MacroSet& set)
+{
+    // the first value at key on, then one step per 960 samples from it (10 3.9)
+    voice.macros.start(set);
+    voice.macro_samples = 0;
+    applyMacros(voice, v);
+}
+
+void Audio::applyMacros(Voice& voice, u32 v)
+{
+    const MacroOutput& out = voice.macros.output();
+    if (isFmVoice(v)) {
+        voice.fm.setMacros(out.pitch128, out.tl);
+    } else {
+        voice.sample.setMacroPitch(out.pitch128);
+    }
 }
 
 bool Audio::writePlayer(u32 n, u32 reg, u32 value, const Memory& mem, u32& event)
@@ -572,13 +599,22 @@ void Audio::mix(const Memory& mem, i32& left, i32& right)
             }
             continue;
         }
+        // a game voice's macros step every 960 samples from its key on (10 3.9)
+        if (voice.owner == VoiceOwner::Game && ++voice.macro_samples > MACRO_STEP_SAMPLES) {
+            voice.macro_samples = 1;
+            voice.macros.step();
+            applyMacros(voice, v);
+        }
         // a muted voice still plays (its position moves), it is only left out of the mix
         const i32 raw = isFmVoice(v) ? voice.fm.next(clock) : voice.sample.next(mem);
         const bool muted = (mute_ & (isFmVoice(v) ? AUDIO_MUTE_FM : AUDIO_MUTE_SAMPLE)) != 0;
         if (muted) {
             continue;
         }
-        i64 value = (static_cast<i64>(raw) * voice.volume) >> 6;
+        // a volume macro multiplies the voice volume (decision 41)
+        const MacroOutput& macro = voice.macros.output();
+        const i64 volume = macro.has_volume ? (static_cast<i64>(voice.volume) * macro.volume) >> 6 : voice.volume;
+        i64 value = (static_cast<i64>(raw) * volume) >> 6;
         if (voice.owner == VoiceOwner::Player) {
             value = (value * players_[voice.player].volume) >> 8;
         }
