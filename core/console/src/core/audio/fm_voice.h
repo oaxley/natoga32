@@ -74,8 +74,14 @@ private:
 class FmVoice
 {
 public:
-    /// Copy the patch and start the 4 envelopes from the attack (restart if it sounds)
-    void keyOn(const FmParams& params, u32 note_reg);
+    /// Copy the patch and start the 4 envelopes from the attack (restart if it sounds). The pitch
+    /// (`pitch128` in 1/128 semitones) and the first macro output are set before the envelopes start:
+    /// the attack rate includes key scaling (10 3.7, 3.9)
+    void keyOn(const FmParams& params, i32 pitch128, i32 macro_pitch128 = 0,
+               const std::array<i32, 4>& macro_tl = { -1, -1, -1, -1 });
+
+    /// VOICE_NOTE value as 1/128 semitones
+    static i32 notePitch128(u32 note_reg);
 
     /// Release phase of the 4 envelopes
     void keyOff();

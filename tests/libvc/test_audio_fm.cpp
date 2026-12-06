@@ -326,7 +326,7 @@ TEST_CASE("Audio FM: envelope times match the YM2612 within 0.1 % (10 3.7)", "[a
 
         FmVoice voice;
         FmClockGen clock;
-        voice.keyOn(patch(12, { p, mute(), mute(), mute() }), A4);
+        voice.keyOn(patch(12, { p, mute(), mute(), mute() }), FmVoice::notePitch128(A4));
         u64 samples = 0;
         while (voice.op(0).active() && samples < 50'000'000) {
             voice.next(clock.next());

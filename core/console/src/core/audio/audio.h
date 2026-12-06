@@ -74,6 +74,9 @@ public:
     /// Channel c of player n's track (debug and tests)
     const TrackChannel& trackChannel(u32 n, u32 c) const { return players_[n].song.channels[c]; }
 
+    /// The macros of voice v (debug and tests)
+    const MacroRunner& voiceMacros(u32 v) const { return voices_[v].macros; }
+
 private:
     enum class PlayerState : u32 { Stopped = 0, Playing = 1, Paused = 2 };
 

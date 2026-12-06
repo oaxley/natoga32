@@ -774,11 +774,14 @@ void Audio::applyChannel(TrackChannel& ch, const TrackState& song)
         if (ch.key_off) {
             voice.fm.keyOff();
         }
-        if (ch.trigger && ch.has_patch) {
-            voice.fm.keyOn(ch.patch, 0);
+        // the macros first, then a key on at the final pitch: the attack rate includes key scaling
+        const bool started = ch.trigger && ch.has_patch;
+        stepChannelMacros(ch, voice, started, ch.patch.macro_set);
+        const MacroOutput& out = voice.macros.output();
+        if (started) {
+            voice.fm.keyOn(ch.patch, fmPitch(song.info, ch.out_pitch), out.pitch128, out.tl);
             ch.patch_changed = false;
         }
-        stepChannelMacros(ch, voice, ch.trigger && ch.has_patch, ch.patch.macro_set);
         if (ch.patch_changed) {
             voice.fm.params() = ch.patch;
             voice.fm.update();
@@ -804,6 +807,10 @@ void Audio::applyChannel(TrackChannel& ch, const TrackState& song)
                 voice.sample.keyOnAt(ch.header, ch.header.loop_start);
             } else {
                 voice.sample.cut();
+            }
+            // a trigger that plays nothing leaves no macros of the previous note running
+            if (!voice.sample.sounding()) {
+                voice.macros.clear();
             }
         }
         stepChannelMacros(ch, voice, ch.trigger && ch.has_header && voice.sample.sounding(), ch.header.macro_set);

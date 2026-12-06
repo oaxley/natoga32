@@ -154,7 +154,7 @@ Compare compareVoice(const FmParams& p, u32 note, u32 samples, u32 key_off) {
 
     FmVoice voice;
     FmClockGen clock;
-    voice.keyOn(p, note);
+    voice.keyOn(p, FmVoice::notePitch128(note));
     std::vector<double> ours;
     for (u32 i = 0; i < samples; i++) {
         if (i == key_off) {

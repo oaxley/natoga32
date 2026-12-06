@@ -114,12 +114,17 @@ FmClock FmClockGen::next()
 }
 
 
-void FmVoice::keyOn(const FmParams& params, u32 note_reg)
+i32 FmVoice::notePitch128(u32 note_reg)
+{
+    return static_cast<i32>(noteOf(note_reg)) * 128 + fineOf(note_reg);
+}
+
+void FmVoice::keyOn(const FmParams& params, i32 pitch128, i32 macro_pitch128, const std::array<i32, 4>& macro_tl)
 {
     params_ = params;
-    note_pitch_ = static_cast<i32>(noteOf(note_reg)) * 128 + fineOf(note_reg);
-    macro_pitch_ = 0;
-    macro_tl_ = { -1, -1, -1, -1 };
+    note_pitch_ = pitch128;
+    macro_pitch_ = macro_pitch128;
+    macro_tl_ = macro_tl;
     setPitch();
     for (FmOperator& op : ops_) {
         op.keyOn();

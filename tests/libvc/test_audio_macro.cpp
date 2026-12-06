@@ -420,12 +420,15 @@ TEST_CASE("Macros on a game FM voice (10 3.9)", "[audio][macro]") {
     }
     SECTION("key off: release of the operators and of the macros") {
         put(g.mem, AT + FM_PATCH_SIZE, macroBytes(MACRO_VOLUME, { 64, 0 }, MACRO_NONE, 0));
+        g.mem.write8(base + FM_PATCH_HEADER_SIZE + FM_RR, 0);   // operator 1: a very slow release
         g.keyOn(0, 57);
         auto s = g.run(2 * STEP);
         CHECK( peak(s, 0, 2 * STEP) == 8168 << 2 );   // held at the release point
         wr(g.a, g.mem, VOICE(0, VOICE_KEY), VOICE_KEY_OFF);
-        s = g.run(3 * STEP);                         // samples 1920-4799; steps at 2880 (64 again), 3840 (0)
-        CHECK( peak(s, 3840 - 1920, 3 * STEP) == 0 );
+        // samples 1920-4799: the operator still sounds, only the macro release (value 0) silences it
+        s = g.run(3 * STEP);
+        CHECK( peak(s, 0, STEP) > 8000 << 2 );
+        CHECK( peak(s, STEP, 3 * STEP) == 0 );
     }
     SECTION("a bad macro refuses the key on (code 2)") {
         put(g.mem, AT + FM_PATCH_SIZE, macroBytes(7, { 0 }));

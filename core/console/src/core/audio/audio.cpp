@@ -445,8 +445,10 @@ void Audio::keyOn(u32 v, const Memory& mem)
             setError(code, v);
             return;
         }
-        voice.fm.keyOn(params, voice.note);
+        // the macros first: their first value is part of the pitch the attack rate sees
         startMacros(voice, v, params.macro_set);
+        const MacroOutput& out = voice.macros.output();
+        voice.fm.keyOn(params, FmVoice::notePitch128(voice.note), out.pitch128, out.tl);
         return;
     }
     SampleHeader header;

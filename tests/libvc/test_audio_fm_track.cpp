@@ -92,8 +92,8 @@ i32 peak(const std::vector<i32>& s, size_t from = 0, size_t to = SIZE_MAX) {
 struct GameFm {
     Memory mem;
     Audio a;
-    explicit GameFm(const FmParams& p, u32 note) {
-        const auto bytes = fmInstrument(p).raw;
+    explicit GameFm(const FmParams& p, u32 note, const std::vector<u8>& macros = {}, u32 macro_count = 0) {
+        const auto bytes = fmInstrument(p, macro_count, macros).raw;
         for (size_t i = 0; i < bytes.size(); i++) {
             mem.write8(MMAP_AUDIO_RAM + PATCH_AT + static_cast<u32>(i), bytes[i]);
         }
@@ -507,4 +507,112 @@ TEST_CASE("Track macros: pitch on samples and FM (10 3.9)", "[audio][fmtrack][ma
         CHECK( peak(outputs(a, mem, TICK)) == 8168 << 2 );
         CHECK( peak(outputs(a, mem, TICK)) == 0 );
     }
+}
+
+
+//----- review of step 8: an FM key on at its final pitch (the attack rate includes key scaling)
+
+TEST_CASE("FM key on uses the final pitch (10 3.9, review)", "[audio][fmtrack]") {
+    // AR 28-30 with KS 3: rate >= 62 (instant attack) only at a high key code
+    auto patch = [](u8 ar) {
+        FmParams p = single();
+        p.op[0][FM_AR] = ar;
+        p.op[0][FM_KS] = 3;
+        return p;
+    };
+    SECTION("a track channel sounds as a game voice") {
+        for (u8 ar : { 28, 29, 30 }) {
+            CAPTURE(static_cast<u32>(ar));
+            Memory mem;
+            Audio a;
+            TrackBuilder t = fmTrack(patch(ar), 4);
+            t.speed = 6;
+            t.patterns[0][0][0] = { 85, 1 };            // note 84
+            t.write(mem, TRACK_AT);
+            REQUIRE( play(a, mem) == 0 );
+            const auto got = outputs(a, mem, 2 * TICK);
+            GameFm g(patch(ar), 84);
+            const auto want = outputs(g.a, g.mem, 2 * TICK);
+            CHECK( peak(want) > 8168 );
+            CHECK( got == want );
+        }
+    }
+    SECTION("a game voice keys on with its first arpeggio value") {
+        for (u8 ar : { 28, 29, 30 }) {
+            CAPTURE(static_cast<u32>(ar));
+            GameFm g(patch(ar), 0, macro(MACRO_ARPEGGIO, { 84 }), 1);
+            GameFm h(patch(ar), 84);
+            const auto want = outputs(h.a, h.mem, TICK);
+            CHECK( peak(want) > 8168 );
+            CHECK( outputs(g.a, g.mem, TICK) == want );
+        }
+    }
+}
+
+TEST_CASE("Track macros: cut then a new note, pitch macro (10 3.9, review)", "[audio][fmtrack][macro]") {
+    SECTION("a cut cell, then a note: the macro starts from its first value") {
+        Memory mem;
+        Audio a;
+        TrackBuilder t = macroTrack(macro(MACRO_VOLUME, { 64, 32 }), 1, 4);
+        t.patterns[0][1][0] = { CELL_NOTE_CUT };
+        t.patterns[0][2][0] = { 49 };
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        CHECK( perTick(a, mem, 4) == std::vector<i32>{ 8000, 0, 8000, 4000 } );
+    }
+    SECTION("pitch macro on an FM channel: 16 x 1/16 semitone = one semitone") {
+        Memory mem;
+        Audio a;
+        TrackBuilder t = fmTrack(single(), 1);
+        t.speed = 2;
+        t.samples[0] = fmInstrument(single(), 1, macro(MACRO_PITCH, { 0, 16 }));
+        t.patterns[0][0][0] = { A4_CELL, 1 };
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        const auto got = outputs(a, mem, 2 * TICK);
+
+        GameFm g(single(), A4_CELL - 1);
+        auto want = outputs(g.a, g.mem, TICK);
+        wr(g.a, g.mem, VOICE(0, VOICE_NOTE), A4_CELL);
+        const auto rest = outputs(g.a, g.mem, TICK);
+        want.insert(want.end(), rest.begin(), rest.end());
+        CHECK( got == want );
+    }
+}
+
+TEST_CASE("scaleStep and periodPitch128 at their limits (10 3.9, review)", "[audio][fmtrack]") {
+    constexpr u64 STEP_LIMIT = u64{1} << 48;
+    CHECK( scaleStep(12345, 0) == 12345 );
+    CHECK( scaleStep(u64{1} << 32, 1536) == u64{1} << 33 );
+    CHECK( scaleStep(u64{1} << 32, -1536) == u64{1} << 31 );
+    CHECK( scaleStep(STEP_LIMIT, 96 * 128 * 2) == STEP_LIMIT );
+    CHECK( scaleStep(1, -96 * 128 * 2) == 0 );
+    CHECK( scaleStep(u64{1} << 33, 96 * 128 * 2) == STEP_LIMIT );          // 2^49 clamped
+    CHECK( scaleStep(u64{1} << 20, 96 * 128 * 2) == u64{1} << 36 );
+    // 36 x 128 + 1536 log2(856 / p): 12186.8 at 28, 0 at 6848
+    CHECK( periodPitch128(6848) == 0 );
+    CHECK( std::abs(periodPitch128(28) - 12187) <= 1 );
+    CHECK( periodPitch128(1) == periodPitch128(28) );
+    CHECK( periodPitch128(100000) == 0 );
+}
+
+TEST_CASE("Track macros: a trigger that plays nothing clears the macros (review)", "[audio][fmtrack][macro]") {
+    Memory mem;
+    Audio a;
+    // a 2-frame sample with no loop and a looped volume macro; row 1: 9xx past the end, no sound
+    TrackBuilder t;
+    t.speed = 1;
+    BuiltSample s;
+    s.frames = { 8000, 8000 };
+    s.macro_count = 1;
+    s.macros = macro(MACRO_VOLUME, { 64, 0 }, MACRO_NONE, 0);
+    t.samples.push_back(s);
+    t.pattern(0, 3);
+    t.patterns[0][0][0] = { 49, 1 };
+    t.patterns[0][1][0] = { 49, 0, CELL_VOLUME_NONE, 0x9, 1 };
+    t.write(mem, TRACK_AT);
+    REQUIRE( play(a, mem) == 0 );
+    outputs(a, mem, TICK);
+    outputs(a, mem, TICK);
+    CHECK( !a.voiceMacros(AUDIO_FM_VOICES).hasReleasingVolume() );
 }
