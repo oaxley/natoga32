@@ -499,3 +499,70 @@ func TestPackChecksFmPatch(t *testing.T) {
 		t.Errorf("bad patch: %v", err)
 	}
 }
+
+// macroBytes lays out one macro (10 3.9): target, length, loop, release, values, padded to 4
+func macroBytes(target, loop, release uint8, values ...int8) []byte {
+	b := []byte{target, uint8(len(values)), loop, release}
+	for _, v := range values {
+		b = append(b, uint8(v))
+	}
+	for len(b)%4 != 0 {
+		b = append(b, 0)
+	}
+	return b
+}
+
+// fmPatchWithMacros is a valid patch followed by `macros`, the macro count set
+func fmPatchWithMacros(macros ...[]byte) []byte {
+	p := fmPatch()
+	p[0x0A] = uint8(len(macros))
+	for _, m := range macros {
+		p = append(p, m...)
+	}
+	return p
+}
+
+func TestCheckFmPatchMacros(t *testing.T) {
+	long := make([]int8, 64)
+	for i := range long {
+		long[i] = 127
+	}
+	valid := fmPatchWithMacros(macroBytes(6, 63, 63, long...), macroBytes(0, 255, 255, 0, 64),
+		macroBytes(1, 0, 2, -128, 127, 0), macroBytes(2, 255, 255, -5, 4, 3, 2, 1))
+	if err := checkFmPatch(valid); err != nil {
+		t.Fatalf("4 valid macros: %v", err)
+	}
+	if err := checkFmPatch(fmPatch()); err != nil {
+		t.Fatalf("no macros: %v", err)
+	}
+
+	bad := []struct {
+		macro []byte
+		want  string
+	}{
+		{macroBytes(7, 255, 255, 1), "macro 1 target 7"},
+		{[]byte{2, 0, 255, 255}, "macro 1 length 0"},
+		{macroBytes(2, 255, 255, make([]int8, 65)...), "macro 1 length 65"},
+		{macroBytes(2, 2, 255, 1, 2), "macro 1 loop 2"},
+		{macroBytes(2, 255, 2, 1, 2), "macro 1 release 2"},
+		{macroBytes(0, 255, 255, 65), "macro 1 volume value 65"},
+		{macroBytes(0, 255, 255, -1), "macro 1 volume value -1"},
+		{macroBytes(4, 255, 255, -128), "macro 1 TL value -128"},
+	}
+	for _, c := range bad {
+		if err := checkFmPatch(fmPatchWithMacros(c.macro)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("% X: got %v, want %q", c.macro, err, c.want)
+		}
+	}
+	// the second macro starts past the payload end
+	short := fmPatchWithMacros(macroBytes(2, 255, 255, 1))
+	short[0x0A] = 2
+	if err := checkFmPatch(short); err == nil || !strings.Contains(err.Error(), "macro 2 past the end") {
+		t.Errorf("missing macro: %v", err)
+	}
+	// the values of a macro cut short
+	cut := fmPatchWithMacros(macroBytes(2, 255, 255, 1, 2, 3, 4, 5))
+	if err := checkFmPatch(cut[:len(cut)-4]); err == nil || !strings.Contains(err.Error(), "macro 1 past the end") {
+		t.Errorf("cut macro: %v", err)
+	}
+}
