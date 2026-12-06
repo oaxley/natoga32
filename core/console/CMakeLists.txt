@@ -8,6 +8,7 @@ set(VC_SOURCES
     src/core/audio/audio.cpp
     src/core/audio/fm_operator.cpp
     src/core/audio/fm_voice.cpp
+    src/core/audio/macro.cpp
     src/core/audio/player.cpp
     src/core/audio/sample_voice.cpp
     src/core/audio/track.cpp
