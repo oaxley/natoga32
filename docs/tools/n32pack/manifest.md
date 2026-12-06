@@ -56,7 +56,7 @@ Each element of `assets` is an object:
 | Field | Type | Required | Default | Rule |
 |-------|------|----------|---------|------|
 | `name` | string | yes | | `[A-Z][A-Z0-9_]*`, unique in the manifest. It becomes `ASSET_<name>` in `assets.inc`. |
-| `type` | string | yes | | One of the 14 asset chunk types: `TILS` `TMAP` `TPAL` `TMAT` `SPRS` `SOAM` `SPAL` `SMAT` `FNTS` `FPAL` `ATRK` `AIFM` `APCM` `MPUC`. An `ATRK` asset made from a `.mod` file is converted to an `N32T` track; an `APCM` asset made from a mono 8 or 16-bit `.wav` file is converted to an `N32S` sample. Other files are copied as they are. |
+| `type` | string | yes | | One of the 14 asset chunk types: `TILS` `TMAP` `TPAL` `TMAT` `SPRS` `SOAM` `SPAL` `SMAT` `FNTS` `FPAL` `ATRK` `AIFM` `APCM` `MPUC`. An `ATRK` asset made from a `.mod` file is converted to an `N32T` track; an `APCM` asset made from a mono 8 or 16-bit `.wav` file is converted to an `N32S` sample. An `AIFM` asset must be an `N32F` FM patch: `n32pack` checks its magic, version and every field range, then copies it as it is. Other files are copied as they are. |
 | `slot` | integer | no | `0` | 0 to 65535 (u16). |
 | `format` | integer | no | `0` | 0 to 255 (u8). |
 | `count` | integer | no | `0` | 0 to 65535 (u16). |

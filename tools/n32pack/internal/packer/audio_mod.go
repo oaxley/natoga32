@@ -270,9 +270,11 @@ func hasExt(name, ext string) bool {
 }
 
 // convertAudio converts the payload of an audio asset (10 decision 9): an ATRK from a .mod file becomes N32T,
-// an APCM from a .wav file becomes N32S; any other file is copied as it is
+// an APCM from a .wav file becomes N32S; an AIFM must be an N32F patch; any other file is copied as it is
 func convertAudio(a Asset, payload []byte) ([]byte, error) {
 	switch {
+	case a.Type == "AIFM":
+		return payload, checkFmPatch(payload)
 	case a.Type == "ATRK" && isModFile(a.File):
 		return convertMod(payload, a.Pan)
 	case a.Type == "APCM" && isWavFile(a.File):

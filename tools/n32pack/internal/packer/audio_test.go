@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -407,5 +408,94 @@ func TestModEffectsGolden(t *testing.T) {
 	}
 	if !bytes.Equal(golden, track) {
 		t.Errorf("%s differs from the converter's output (run go test -update)", path)
+	}
+}
+
+// fmPatch is a valid N32F patch (10 3.7): algorithm 4, feedback 3, 4 operators at full level
+func fmPatch() []byte {
+	b := make([]byte, 0x3C)
+	copy(b, "N32F")
+	b[4] = 1
+	b[5], b[6] = 4, 3
+	for k := 0; k < 4; k++ {
+		copy(b[0x0C+k*12:], []byte{0, 1, 0, 0, 31, 0, 0, 0, 15, 0, 0, 0})
+	}
+	return b
+}
+
+func TestCheckFmPatch(t *testing.T) {
+	if err := checkFmPatch(fmPatch()); err != nil {
+		t.Fatalf("valid patch: %v", err)
+	}
+	// the largest value of every field is accepted
+	top := fmPatch()
+	copy(top[5:], []byte{12, 7, 7, 7, 3, 0})
+	for k := 0; k < 4; k++ {
+		copy(top[0x0C+k*12:], []byte{3, 15, 7, 127, 31, 31, 31, 15, 15, 3, 1, 0})
+	}
+	if err := checkFmPatch(top); err != nil {
+		t.Errorf("largest values: %v", err)
+	}
+
+	bad := []struct {
+		at    int
+		value uint8
+		want  string
+	}{
+		{0, 'X', "not an N32F patch"},
+		{4, 2, "version 2"},
+		{5, 13, "algorithm 13"},
+		{6, 8, "feedback 8"},
+		{7, 8, "LFO speed 8"},
+		{8, 8, "vibrato depth 8"},
+		{9, 4, "tremolo depth 4"},
+		{0x0A, 5, "macro count 5"},
+		{0x0B, 1, "reserved byte 0x0B"},
+	}
+	fields := []string{"waveform", "MUL", "DT", "TL", "AR", "D1R", "D2R", "D1L", "RR", "KS", "AM"}
+	max := []uint8{3, 15, 7, 127, 31, 31, 31, 15, 15, 3, 1}
+	for k := 0; k < 4; k++ {
+		for f := range fields {
+			bad = append(bad, struct {
+				at    int
+				value uint8
+				want  string
+			}{0x0C + k*12 + f, max[f] + 1, fmt.Sprintf("operator %d %s %d", k+1, fields[f], max[f]+1)})
+		}
+		bad = append(bad, struct {
+			at    int
+			value uint8
+			want  string
+		}{0x0C + k*12 + 11, 1, fmt.Sprintf("operator %d reserved byte", k+1)})
+	}
+	for _, c := range bad {
+		p := fmPatch()
+		p[c.at] = c.value
+		if err := checkFmPatch(p); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("byte 0x%02X = %d: got %v, want %q", c.at, c.value, err, c.want)
+		}
+	}
+	if err := checkFmPatch(fmPatch()[:0x3B]); err == nil || !strings.Contains(err.Error(), "shorter than the 60-byte header") {
+		t.Errorf("short patch: %v", err)
+	}
+	if err := checkFmPatch(append(fmPatch(), make([]byte, audioRAMSize)...)); err == nil || !strings.Contains(err.Error(), "larger than Audio RAM") {
+		t.Errorf("huge patch: %v", err)
+	}
+}
+
+func TestPackChecksFmPatch(t *testing.T) {
+	patch := fmPatch()
+	m := packDir(t, map[string][]byte{"game.rscv": testRscv(), "bell.n32f": patch, "bad.n32f": []byte("N32X")})
+	m.Assets = []Asset{{Name: "BELL", Type: "AIFM", File: "bell.n32f"}}
+	cart, err := pack(m, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(cart, patch) {
+		t.Error("cartridge lacks the patch, copied as it is")
+	}
+	m.Assets = []Asset{{Name: "BAD", Type: "AIFM", File: "bad.n32f"}}
+	if _, err := pack(m, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)); err == nil || !strings.Contains(err.Error(), `asset "BAD": bad.n32f: `) {
+		t.Errorf("bad patch: %v", err)
 	}
 }
