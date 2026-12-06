@@ -148,6 +148,14 @@ void FmVoice::setNote(u32 note_reg)
     setPitch();
 }
 
+void FmVoice::setPitch128(i32 pitch128)
+{
+    if (pitch128 != note_pitch_) {
+        note_pitch_ = pitch128;
+        setPitch();
+    }
+}
+
 void FmVoice::setMacros(i32 pitch128, const std::array<i32, 4>& tl)
 {
     if (pitch128 == macro_pitch_ && tl == macro_tl_) {

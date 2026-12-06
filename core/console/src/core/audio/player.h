@@ -24,6 +24,7 @@
 // program-specific headers
 #include "vc/types.h"
 #include "core/constants.h"
+#include "core/audio/fm_voice.h"
 #include "core/audio/sample_voice.h"
 #include "core/audio/track.h"
 
@@ -45,6 +46,9 @@ struct TrackChannel
     u32 start = 0;                  //< first frame played at a trigger (9xx moves it)
     u32 remaining = 0;              //< frames from `start` to the end, for 9xx
     bool past_end = false;          //< a 9xx went past the end: a trigger plays the loop only
+    bool has_patch = false;         //< FM channels: `patch` holds a checked N32F patch
+    FmParams patch;                 //< the channel's copy: effects 0x10-0x18 change it until the next
+                                    //< instrument number (10 3.9)
 
     // the row being played (PT n_note, n_cmd)
     u32 note = 0;                   //< cell note: 0 none, 1-96, 97 off, 98 cut
@@ -76,7 +80,9 @@ struct TrackChannel
     bool trigger = false;           //< restart the sample from `trigger_start`
     u32 trigger_start = 0;
     bool trigger_past_end = false;
-    bool cut = false;               //< silence the voice (note off / cut cell)
+    bool cut = false;               //< silence the voice (cut cell)
+    bool key_off = false;           //< note-off cell: FM release, a sample is cut (10 3.9)
+    bool patch_changed = false;     //< `patch` changed: send it to the FM voice
     bool pan_set = false;           //< 8xx
     u32 pan = 0;
 };
@@ -121,6 +127,9 @@ void replayRow(TrackChannel& ch, TrackState& song, const TrackCell& cell);
 
 /// A tick with no row read: ticks 1+ of a row and the repeated tick 0s of a pattern delay
 void replayTick(TrackChannel& ch, TrackState& song);
+
+/// FM pitch in 1/128 semitones for the period-like pitch `pitch` (pitch mode of `info`)
+i32 fmPitch(const TrackInfo& info, i32 pitch);
 
 /// Step of the voice for the period-like pitch `pitch` (pitch mode of `info`, sample `header`)
 u64 replayStep(const TrackInfo& info, const SampleHeader& header, i32 pitch);

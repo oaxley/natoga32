@@ -86,6 +86,9 @@ public:
     /// New VOICE_NOTE value: takes effect at the next sample
     void setNote(u32 note_reg);
 
+    /// Pitch in 1/128 semitones (track channels: the period-like pitch converted, 10 3.9)
+    void setPitch128(i32 pitch128);
+
     /// Macro output (10 3.9): pitch offset in 1/128 semitones, TL of operators 1-4 (-1 = the patch's);
     /// reset by keyOn
     void setMacros(i32 pitch128, const std::array<i32, 4>& tl);

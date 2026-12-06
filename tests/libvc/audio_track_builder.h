@@ -14,9 +14,12 @@
 #pragma once
 
 // standard library headers
+#include <algorithm>
+#include <iterator>
 #include <vector>
 
 // program-specific headers
+#include "core/audio/fm_voice.h"
 #include "core/audio/sample_voice.h"
 #include "core/audio/track.h"
 #include "core/constants.h"
@@ -35,6 +38,9 @@ struct BuiltSample
     u32 loop_length = 0;
     i32 finetune = 0;
     u32 magic = SAMPLE_MAGIC;
+    u32 macro_count = 0;
+    std::vector<u8> macros;         //< written after the data, 4-byte aligned
+    std::vector<u8> raw;            //< when set: the instrument as is (an N32F patch), the rest ignored
 };
 
 struct BuiltCell
@@ -122,6 +128,14 @@ struct TrackBuilder
         instrument_data.clear();
         for (size_t i = 0; i < samples.size(); i++) {
             const BuiltSample& s = samples[i];
+            if (!s.raw.empty()) {
+                const u32 at = grow(s.raw.size());
+                instrument_data.push_back(at);
+                put32(instrument_offset + 4 * static_cast<u32>(i), at);
+                std::copy(s.raw.begin(), s.raw.end(), out.begin() + at);
+                align();
+                continue;
+            }
             const u32 at = grow(SAMPLE_HEADER_SIZE + s.frames.size() * (s.format + 1));
             instrument_data.push_back(at);
             put32(instrument_offset + 4 * static_cast<u32>(i), at);
@@ -134,6 +148,7 @@ struct TrackBuilder
             put32(at + 0x0C, static_cast<u32>(s.frames.size()));
             put32(at + 0x10, s.loop_start);
             put32(at + 0x14, s.loop_length);
+            put8(at + 0x18, s.macro_count);
             put8(at + 0x19, static_cast<u32>(s.finetune));
             for (size_t f = 0; f < s.frames.size(); f++) {
                 if (s.format == 0) {
@@ -142,6 +157,8 @@ struct TrackBuilder
                     put16(at + SAMPLE_HEADER_SIZE + 2 * static_cast<u32>(f), static_cast<u16>(s.frames[f]));
                 }
             }
+            align();
+            out.insert(out.end(), s.macros.begin(), s.macros.end());
             align();
         }
 
@@ -172,6 +189,26 @@ struct TrackBuilder
         return static_cast<u32>(data.size());
     }
 };
+
+/// An N32F patch (10 3.7) followed by `macros` (`macro_count` of them), as a track instrument
+inline BuiltSample fmInstrument(const FmParams& p, u32 macro_count = 0, const std::vector<u8>& macros = {})
+{
+    BuiltSample s;
+    s.raw.assign(FM_PATCH_SIZE, 0);
+    const u32 magic = FM_PATCH_MAGIC;
+    for (u32 i = 0; i < 4; i++) {
+        s.raw[i] = static_cast<u8>(magic >> (8 * i));
+    }
+    const u8 header[] = { 1, p.algorithm, p.feedback, p.lfo_speed, p.pms, p.ams, static_cast<u8>(macro_count), 0 };
+    std::copy(std::begin(header), std::end(header), s.raw.begin() + 4);
+    for (u32 k = 0; k < 4; k++) {
+        for (u32 f = 0; f < FM_OP_FIELDS; f++) {
+            s.raw[FM_PATCH_HEADER_SIZE + k * FM_PATCH_OP_SIZE + f] = p.op[k][f];
+        }
+    }
+    s.raw.insert(s.raw.end(), macros.begin(), macros.end());
+    return s;
+}
 
 /// A constant 16-bit looped sample at 48 kHz, base note 48
 inline BuiltSample constantSample(i16 value, size_t frames = 64)

@@ -20,6 +20,9 @@
 // program-specific headers
 #include "core/audio/track.h"
 #include "core/audio/audio.h"
+#include "core/audio/note_table.h"
+#include "core/audio/fm_voice.h"
+#include "core/audio/macro.h"
 #include "core/audio/sample_voice.h"
 #include "core/memory.h"
 
@@ -155,20 +158,36 @@ u32 checkTrack(const Memory& mem, u32 offset, TrackInfo& out)
     // instruments of the right kind for the channels that use them, wholly inside the track
     for (u32 i = 1; i <= info.instruments; i++) {
         const u32 at = trackInstrument(mem, info, i);
+        // the header, the data and the macros (10 3.9) all inside the track
         if (used_by_sample[i]) {
             SampleHeader header;
             if (readSampleHeader(mem, at, header) != AUDIO_ERR_OK) {
                 return AUDIO_ERR_DATA;
             }
-            const u64 end = static_cast<u64>(at - offset) + SAMPLE_HEADER_SIZE
-                          + static_cast<u64>(header.length) * (header.format + 1);
+            u64 end = static_cast<u64>(at - offset) + SAMPLE_HEADER_SIZE
+                    + static_cast<u64>(header.length) * (header.format + 1);
+            if (header.macros > 0) {
+                MacroSet set;
+                u32 macros_end = 0;
+                const u32 macros_at = (at + SAMPLE_HEADER_SIZE + header.length * (header.format + 1) + 3) & ~3u;
+                readMacros(mem, macros_at, header.macros, false, set, macros_end);
+                end = macros_end - offset;
+            }
             if (end > info.length) {
                 return AUDIO_ERR_DATA;
             }
         }
-        // the FM patch check comes with the FM voices (step 7): the magic only for now
-        if (used_by_fm[i] && audioRead32(mem, at) != FM_PATCH_MAGIC) {
-            return AUDIO_ERR_DATA;
+        if (used_by_fm[i]) {
+            FmParams params;
+            if (readFmPatch(mem, at, params) != AUDIO_ERR_OK) {
+                return AUDIO_ERR_DATA;
+            }
+            MacroSet set;
+            u32 end = 0;
+            readMacros(mem, at + FM_PATCH_SIZE, params.macros, true, set, end);
+            if (static_cast<u64>(end) - offset > info.length) {
+                return AUDIO_ERR_DATA;
+            }
         }
     }
 
@@ -225,6 +244,29 @@ u32 notePeriod(u32 note, i32 finetune)
 u64 periodStep(u32 period)
 {
     return (PAL_CLOCK << 32) / (static_cast<u64>(period) * AUDIO_SAMPLE_RATE);
+}
+
+i32 periodPitch128(u32 period)
+{
+    // x = 856 / period as 24.40; normalised to [2^31, 2^32) it is 2^q x NOTE_PITCH[r] / 2^31
+    constexpr u32 C1_PERIOD = 856;
+    constexpr u32 X_SHIFT = 40;
+    period = std::clamp(period, PERIOD_MIN, PERIOD_MAX);
+    u64 x = (static_cast<u64>(C1_PERIOD) << X_SHIFT) / period;
+    i32 q = static_cast<i32>(NOTE_PITCH_SHIFT) - static_cast<i32>(X_SHIFT);   //< octaves above C-1
+    while (x >= (u64{1} << (NOTE_PITCH_SHIFT + 1))) {          // periods <= 6848: x >= 2^37, shifts right only
+        x >>= 1;
+        ++q;
+    }
+    // the last table step at or below x, then the nearer of it and the next (2^32 past the table)
+    const auto it = std::upper_bound(NOTE_PITCH.begin(), NOTE_PITCH.end(), static_cast<u32>(x));
+    i32 r = static_cast<i32>(it - NOTE_PITCH.begin()) - 1;
+    const u64 below = NOTE_PITCH[static_cast<size_t>(r)];
+    const u64 above = r + 1 < NOTE_STEPS_PER_OCTAVE ? NOTE_PITCH[static_cast<size_t>(r + 1)] : u64{1} << 32;
+    if (above - x < x - below) {
+        ++r;
+    }
+    return static_cast<i32>(PT_FIRST_NOTE) * 128 + q * NOTE_STEPS_PER_OCTAVE + r;
 }
 
 } // namespace vc

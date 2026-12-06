@@ -89,4 +89,8 @@ u32 notePeriod(u32 note, i32 finetune);
 /// Output-sample step in frames, 32.32, of an Amiga period: 3546895 / period Hz (PAL)
 u64 periodStep(u32 period);
 
+/// Pitch of the Amiga period `period` in 1/128 semitones for an FM channel: 36 x 128 + 1536 x log2(856 /
+/// period), the nearest step of the note table (10 3.9 pitch mode 1)
+i32 periodPitch128(u32 period);
+
 } // namespace vc

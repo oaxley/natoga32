@@ -18,6 +18,7 @@
 
 // standard library headers
 #include <algorithm>
+#include <array>
 
 // program-specific headers
 #include "core/audio/audio.h"
@@ -46,6 +47,17 @@ constexpr u32 FX_PATTERN_BREAK = 0xD;
 constexpr u32 FX_EXTENDED = 0xE;
 constexpr u32 FX_SET_SPEED = 0xF;
 constexpr u32 FX_MARKER = 0x1F;
+
+// FM extensions, on FM channels only (10 3.9)
+constexpr u32 FX_FM_TL1 = 0x10;
+constexpr u32 FX_FM_TL4 = 0x13;
+constexpr u32 FX_FM_FEEDBACK = 0x14;
+constexpr u32 FX_FM_ALGORITHM = 0x15;
+constexpr u32 FX_FM_LFO_SPEED = 0x16;
+constexpr u32 FX_FM_PMS = 0x17;
+constexpr u32 FX_FM_AMS = 0x18;
+constexpr u32 FM_TL_MAX = 127;
+constexpr std::array<u32, 5> FM_FIELD_MAX = { 7, 12, 7, 7, 3 };     // 0x14-0x18
 
 // Exy
 constexpr u32 EX_FINE_PORTA_UP = 0x1;
@@ -112,6 +124,29 @@ u32 noteAtOrAbove(const TrackState& song, i32 pitch, i32 finetune)
 i32 signedNibble(u32 x) { return static_cast<i32>(x & 0xF) - ((x & 8) ? 16 : 0); }
 
 bool hasNote(const TrackChannel& ch) { return ch.note >= 1 && ch.note <= 96; }
+
+// effects 0x10-0x18: the channel's patch copy; a value out of range, or a sample channel, does nothing
+void fmEffect(TrackChannel& ch)
+{
+    if (ch.sample_channel || !ch.has_patch) {
+        return;
+    }
+    if (ch.effect <= FX_FM_TL4) {
+        if (ch.param <= FM_TL_MAX) {
+            ch.patch.op[ch.effect - FX_FM_TL1][FM_TL] = static_cast<u8>(ch.param);
+            ch.patch_changed = true;
+        }
+        return;
+    }
+    const u32 index = ch.effect - FX_FM_FEEDBACK;
+    if (ch.param > FM_FIELD_MAX[index]) {
+        return;
+    }
+    u8* const fields[] = { &ch.patch.feedback, &ch.patch.algorithm, &ch.patch.lfo_speed, &ch.patch.pms,
+                           &ch.patch.ams };
+    *fields[index] = static_cast<u8>(ch.param);
+    ch.patch_changed = true;
+}
 
 void volumeSlide(TrackChannel& ch)
 {
@@ -342,6 +377,17 @@ void moreEffects(TrackChannel& ch, TrackState& song)
             song.has_marker = true;
             song.marker = ch.param;
             break;
+        case FX_FM_TL1:
+        case FX_FM_TL1 + 1:
+        case FX_FM_TL1 + 2:
+        case FX_FM_TL4:
+        case FX_FM_FEEDBACK:
+        case FX_FM_ALGORITHM:
+        case FX_FM_LFO_SPEED:
+        case FX_FM_PMS:
+        case FX_FM_AMS:
+            fmEffect(ch);
+            break;
         default:
             break;
     }
@@ -398,8 +444,10 @@ void replayRow(TrackChannel& ch, TrackState& song, const TrackCell& cell)
             setPeriod(ch, song);
         }
     } else {
-        // key off or cut: a sample with no volume macro is cut (macros: 10 step 8)
-        if (ch.note == CELL_NOTE_OFF || ch.note == CELL_NOTE_CUT) {
+        // note off: FM release, a sample cut unless its volume macro has a release point; cut (10 3.9)
+        if (ch.note == CELL_NOTE_OFF) {
+            ch.key_off = true;
+        } else if (ch.note == CELL_NOTE_CUT) {
             ch.cut = true;
         }
         moreEffects(ch, song);
@@ -454,6 +502,15 @@ void replayTick(TrackChannel& ch, TrackState& song)
     if (ch.effect != FX_TREMOLO) {
         ch.out_volume = ch.volume;
     }
+}
+
+i32 fmPitch(const TrackInfo& info, i32 pitch)
+{
+    // mode 1: the period's frequency on the note scale; mode 0: the pitch itself (10 3.9)
+    if (info.pitch_mode == PITCH_MODE_AMIGA) {
+        return periodPitch128(static_cast<u32>(std::clamp(pitch, PERIOD_LOW, PERIOD_HIGH)));
+    }
+    return -std::clamp(pitch, SEMI_LOW, SEMI_HIGH);
 }
 
 u64 replayStep(const TrackInfo& info, const SampleHeader& header, i32 pitch)
@@ -653,6 +710,16 @@ void Audio::playRow(u32 n, const Memory& mem)
         const TrackCell cell = trackCell(mem, info, pattern, song.row, c);
         TrackChannel& ch = song.channels[c];
 
+        // an FM instrument: the channel's patch copy, volume 64 (10 3.9)
+        if (!ch.sample_channel && cell.instrument != 0) {
+            FmParams params;
+            if (readFmPatch(mem, trackInstrument(mem, info, cell.instrument), params) == AUDIO_ERR_OK) {
+                ch.patch = params;
+                ch.has_patch = true;
+                ch.patch_changed = true;
+                ch.volume = static_cast<i32>(VOICE_VOLUME_RESET);
+            }
+        }
         // an instrument loads its sample, volume and finetune, without a retrigger (playVoice)
         if (ch.sample_channel && cell.instrument != 0) {
             SampleHeader header;
@@ -682,10 +749,30 @@ void Audio::playRow(u32 n, const Memory& mem)
 
 void Audio::applyChannel(TrackChannel& ch, const TrackState& song)
 {
-    // FM channels play from 10 step 8; their flow effects act already
-    if (ch.sample_channel) {
-        Voice& voice = voices_[ch.voice];
+    Voice& voice = voices_[ch.voice];
+    if (!ch.sample_channel) {
+        // FM: cut, release, trigger with the channel's patch, then patch changes and the pitch (10 3.9)
         if (ch.cut) {
+            voice.fm.cut();
+        }
+        if (ch.key_off) {
+            voice.fm.keyOff();
+        }
+        if (ch.trigger && ch.has_patch) {
+            voice.fm.keyOn(ch.patch, 0);
+            ch.patch_changed = false;
+        }
+        if (ch.patch_changed) {
+            voice.fm.params() = ch.patch;
+            voice.fm.update();
+        }
+        voice.fm.setPitch128(fmPitch(song.info, ch.out_pitch));
+        if (ch.pan_set) {
+            voice.pan = ch.pan;
+        }
+        voice.volume = static_cast<u32>(ch.out_volume);
+    } else {
+        if (ch.cut || ch.key_off) {
             voice.sample.cut();
         }
         if (ch.trigger && ch.has_header) {
@@ -708,6 +795,8 @@ void Audio::applyChannel(TrackChannel& ch, const TrackState& song)
     }
     ch.trigger = false;
     ch.cut = false;
+    ch.key_off = false;
+    ch.patch_changed = false;
     ch.pan_set = false;
 }
 
