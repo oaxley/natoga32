@@ -354,6 +354,32 @@ TEST_CASE("Macros on a game sample voice (10 3.9, decision 41)", "[audio][macro]
         s = g.run(3 * STEP);                        // samples 3000-5879; steps at 3840 and 4800
         CHECK( all(s, 0, 4800 - 3000, 6000) );
         CHECK( all(s, 4800 - 3000, 3 * STEP, 0) );
+        // the release ended at 0: the voice stops (10 3.9)
+        u32 status = 0;
+        REQUIRE( g.a.readRegister(VOICE(SV, VOICE_STATUS), 4, status) );
+        CHECK( (status & 1) == 0 );
+    }
+    SECTION("a release that ends above 0, or loops, keeps the voice") {
+        for (const auto& m : { macroBytes(MACRO_VOLUME, { 64, 48, 8 }, MACRO_NONE, 1),
+                               macroBytes(MACRO_VOLUME, { 64, 48, 0, 32 }, 2, 1) }) {
+            Game h;
+            putSample(h.mem, FLAT, 16, 1, m);
+            h.keyOn(SV);
+            h.run(STEP);
+            wr(h.a, h.mem, VOICE(SV, VOICE_KEY), VOICE_KEY_OFF);
+            h.run(6 * STEP);
+            u32 status = 0;
+            REQUIRE( h.a.readRegister(VOICE(SV, VOICE_STATUS), 4, status) );
+            CHECK( (status & 1) == 1 );
+        }
+    }
+    SECTION("held, a volume macro that reaches 0 keeps the voice") {
+        putSample(g.mem, FLAT, 16, 1, macroBytes(MACRO_VOLUME, { 64, 0 }, MACRO_NONE, 1));
+        g.keyOn(SV);
+        g.run(4 * STEP);
+        u32 status = 0;
+        REQUIRE( g.a.readRegister(VOICE(SV, VOICE_STATUS), 4, status) );
+        CHECK( (status & 1) == 1 );
     }
     SECTION("key off without a release point cuts") {
         putSample(g.mem, FLAT, 16, 1, macroBytes(MACRO_VOLUME, { 64, 48 }));
@@ -429,6 +455,16 @@ TEST_CASE("Macros on a game FM voice (10 3.9)", "[audio][macro]") {
         s = g.run(3 * STEP);
         CHECK( peak(s, 0, STEP) > 8000 << 2 );
         CHECK( peak(s, STEP, 3 * STEP) == 0 );
+    }
+    SECTION("a refused key on, then a good one: the macros start fresh") {
+        put(g.mem, AT + FM_PATCH_SIZE, macroBytes(7, { 0 }));
+        g.keyOn(0, 57);
+        CHECK( peak(g.run(10), 0, 10) == 0 );
+        put(g.mem, AT + FM_PATCH_SIZE, macroBytes(MACRO_TL1, { 127, 0 }));
+        g.keyOn(0, 57);
+        const auto s = g.run(2 * STEP);
+        CHECK( peak(s, 0, STEP) == 0 );
+        CHECK( peak(s, STEP, 2 * STEP) == 8168 << 2 );
     }
     SECTION("a bad macro refuses the key on (code 2)") {
         put(g.mem, AT + FM_PATCH_SIZE, macroBytes(7, { 0 }));

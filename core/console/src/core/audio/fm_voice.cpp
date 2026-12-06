@@ -84,8 +84,7 @@ u32 readFmPatch(const Memory& mem, u32 offset, FmParams& params)
         }
     }
     // the macros after +0x3C are read and checked with the patch (10 3.9)
-    u32 end = 0;
-    const u32 code = readMacros(mem, offset + FM_PATCH_SIZE, p.macros, true, p.macro_set, end);
+    const u32 code = readMacros(mem, offset + FM_PATCH_SIZE, p.macros, true, p.macro_set, p.end);
     if (code != AUDIO_ERR_OK) {
         return code;
     }

@@ -164,16 +164,7 @@ u32 checkTrack(const Memory& mem, u32 offset, TrackInfo& out)
             if (readSampleHeader(mem, at, header) != AUDIO_ERR_OK) {
                 return AUDIO_ERR_DATA;
             }
-            u64 end = static_cast<u64>(at - offset) + SAMPLE_HEADER_SIZE
-                    + static_cast<u64>(header.length) * (header.format + 1);
-            if (header.macros > 0) {
-                MacroSet set;
-                u32 macros_end = 0;
-                const u32 macros_at = (at + SAMPLE_HEADER_SIZE + header.length * (header.format + 1) + 3) & ~3u;
-                readMacros(mem, macros_at, header.macros, false, set, macros_end);
-                end = macros_end - offset;
-            }
-            if (end > info.length) {
+            if (header.end - offset > info.length) {          // the instrument starts in the track: end > offset
                 return AUDIO_ERR_DATA;
             }
         }
@@ -182,10 +173,7 @@ u32 checkTrack(const Memory& mem, u32 offset, TrackInfo& out)
             if (readFmPatch(mem, at, params) != AUDIO_ERR_OK) {
                 return AUDIO_ERR_DATA;
             }
-            MacroSet set;
-            u32 end = 0;
-            readMacros(mem, at + FM_PATCH_SIZE, params.macros, true, set, end);
-            if (static_cast<u64>(end) - offset > info.length) {
+            if (params.end - offset > info.length) {
                 return AUDIO_ERR_DATA;
             }
         }

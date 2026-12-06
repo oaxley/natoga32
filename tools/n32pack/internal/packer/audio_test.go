@@ -566,3 +566,18 @@ func TestCheckFmPatchMacros(t *testing.T) {
 		t.Errorf("cut macro: %v", err)
 	}
 }
+
+func TestCheckMacrosSample(t *testing.T) {
+	// a sample's macros: volume, arpeggio, pitch only (no TL)
+	data := append(macroBytes(0, 255, 0, 64, 0), macroBytes(2, 0, 255, -3)...)
+	size, err := checkMacros(data, 2, false)
+	if err != nil || size != len(data) {
+		t.Fatalf("2 valid sample macros: size %d, %v", size, err)
+	}
+	if _, err := checkMacros(macroBytes(3, 255, 255, 0), 1, false); err == nil || !strings.Contains(err.Error(), "macro 1 target 3, at most 2") {
+		t.Errorf("TL on a sample: %v", err)
+	}
+	if _, err := checkMacros(macroBytes(3, 255, 255, 0), 1, true); err != nil {
+		t.Errorf("TL on an FM patch: %v", err)
+	}
+}

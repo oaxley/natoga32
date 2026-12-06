@@ -45,6 +45,7 @@ struct FmParams
     u8 ams = 0;
     u8 macros = 0;
     MacroSet macro_set;                 //< the macros after +0x3C (10 3.9)
+    u32 end = 0;                        //< Audio RAM offset just past the patch and its macros
 };
 
 /// Read and check the N32F patch at `offset` (10 3.6, 3.7): AUDIO_ERR_OK, RANGE (past Audio RAM), DATA

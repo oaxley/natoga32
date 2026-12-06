@@ -77,6 +77,9 @@ public:
     /// The macros of voice v (debug and tests)
     const MacroRunner& voiceMacros(u32 v) const { return voices_[v].macros; }
 
+    /// The step of sample voice v, 32.32 frames per output sample (debug and tests)
+    u64 voiceStep(u32 v) const { return voices_[v].sample.step(); }
+
 private:
     enum class PlayerState : u32 { Stopped = 0, Playing = 1, Paused = 2 };
 
@@ -144,6 +147,7 @@ private:
     void freeVoice(u32 v);
     void startMacros(Voice& voice, u32 v, const MacroSet& set);
     void applyMacros(Voice& voice, u32 v);
+    void stopVoice(Voice& voice, u32 v);
     void stepChannelMacros(TrackChannel& ch, Voice& voice, bool started, const MacroSet& set);
     void pushFrame(i16 left, i16 right);
 

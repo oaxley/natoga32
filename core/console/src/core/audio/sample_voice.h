@@ -41,6 +41,7 @@ struct SampleHeader
     u32 macros = 0;
     i32 finetune = 0;           //< -8..7, 1/8 semitone
     MacroSet macro_set;         //< the macros after the data, 4-byte aligned (10 3.9)
+    u32 end = 0;                //< Audio RAM offset just past the sample: data, then macros if any
 };
 
 /// Read and check the sample header at `offset` (10 3.6, 3.8): AUDIO_ERR_OK, RANGE (header or data
@@ -76,6 +77,7 @@ public:
 
     /// Step set directly, 32.32 frames per output sample (track player: periods, slides)
     void setStep(u64 step) { step_ = step; }
+    u64 step() const { return step_; }
 
     bool sounding() const { return sounding_; }
 

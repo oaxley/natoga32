@@ -85,11 +85,16 @@ public:
     /// A volume macro with a release point: key off runs it instead of cutting a sample
     bool hasReleasingVolume() const;
 
+    /// Released, and a volume macro with a release point has played to its end and holds 0: the voice
+    /// is silent for good and stops (10 3.9)
+    bool releaseEnded() const;
+
     const MacroOutput& output() const { return output_; }
 
 private:
     MacroSet set_;
     std::array<u32, MACRO_COUNT_MAX> pos_{};
+    std::array<u32, MACRO_COUNT_MAX> taken_{};      //< position of the last value taken
     bool released_ = false;
     i32 arpeggio_ = 0;
     i32 pitch_ = 0;

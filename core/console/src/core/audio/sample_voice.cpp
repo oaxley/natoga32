@@ -75,13 +75,13 @@ u32 readSampleHeader(const Memory& mem, u32 offset, SampleHeader& header)
     if (data_end > AUDIO_RAM_SIZE) {
         return AUDIO_ERR_RANGE;
     }
+    h.end = static_cast<u32>(data_end);
     if (h.macros > 0) {
         const u64 macros_at = (data_end + 3) & ~u64{3};
         if (macros_at >= AUDIO_RAM_SIZE) {
             return AUDIO_ERR_RANGE;
         }
-        u32 end = 0;
-        const u32 code = readMacros(mem, static_cast<u32>(macros_at), h.macros, false, h.macro_set, end);
+        const u32 code = readMacros(mem, static_cast<u32>(macros_at), h.macros, false, h.macro_set, h.end);
         if (code != AUDIO_ERR_OK) {
             return code;
         }

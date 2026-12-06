@@ -471,6 +471,17 @@ void Audio::startMacros(Voice& voice, u32 v, const MacroSet& set)
     applyMacros(voice, v);
 }
 
+void Audio::stopVoice(Voice& voice, u32 v)
+{
+    // silent for good: a volume macro released to 0 (10 3.9)
+    if (isFmVoice(v)) {
+        voice.fm.cut();
+    } else {
+        voice.sample.cut();
+    }
+    voice.macros.clear();
+}
+
 void Audio::applyMacros(Voice& voice, u32 v)
 {
     const MacroOutput& out = voice.macros.output();
@@ -606,6 +617,10 @@ void Audio::mix(const Memory& mem, i32& left, i32& right)
             voice.macro_samples = 1;
             voice.macros.step();
             applyMacros(voice, v);
+            if (voice.macros.releaseEnded()) {
+                stopVoice(voice, v);
+                continue;
+            }
         }
         // a muted voice still plays (its position moves), it is only left out of the mix
         const i32 raw = isFmVoice(v) ? voice.fm.next(clock) : voice.sample.next(mem);

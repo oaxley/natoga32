@@ -616,3 +616,89 @@ TEST_CASE("Track macros: a trigger that plays nothing clears the macros (review)
     outputs(a, mem, TICK);
     CHECK( !a.voiceMacros(AUDIO_FM_VOICES).hasReleasingVolume() );
 }
+
+TEST_CASE("Track macros: retrigger, delay, note off with E9x (10 3.9, review)", "[audio][fmtrack][macro]") {
+    Memory mem;
+    Audio a;
+
+    SECTION("E9x restarts the macro at each retrigger") {
+        TrackBuilder t = macroTrack(macro(MACRO_VOLUME, { 64, 48, 32 }), 4, 1);
+        t.patterns[0][0][0].effect = 0xE;
+        t.patterns[0][0][0].param = 0x92;                // retrigger every 2 ticks
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        CHECK( perTick(a, mem, 4) == std::vector<i32>{ 8000, 6000, 8000, 6000 } );
+    }
+    SECTION("EDx: the old macro steps until the delayed note restarts it") {
+        TrackBuilder t = macroTrack(macro(MACRO_VOLUME, { 64, 48, 32, 16 }), 4, 2);
+        t.patterns[0][1][0] = { 49, 0, CELL_VOLUME_NONE, 0xE, 0xD2 };
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        CHECK( perTick(a, mem, 8) == std::vector<i32>{ 8000, 6000, 4000, 2000, 2000, 2000, 8000, 6000 } );
+    }
+    SECTION("FM: note off with E9x on the same row is not undone at tick 0") {
+        FmParams p = single();
+        p.op[0][FM_RR] = 15;                             // a fast release
+        TrackBuilder t = fmTrack(p, 3);
+        t.speed = 6;
+        t.patterns[0][0][0] = { A4_CELL, 1 };
+        t.patterns[0][1][0] = { CELL_NOTE_OFF, 0, CELL_VOLUME_NONE, 0xE, 0x99 };  // E99: no later retrigger
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        outputs(a, mem, 6 * TICK + 1);                   // row 1, tick 0 has run
+        CHECK( ((rd(a, VOICE(0, VOICE_STATUS)) >> 16) & 3) == 3 );
+        const auto rest = outputs(a, mem, 5 * TICK - 1);  // the rest of row 1: released, never retriggered
+        CHECK( peak(rest, 4 * TICK) == 0 );
+    }
+    SECTION("a sample released to 0 by its volume macro stops") {
+        TrackBuilder t = macroTrack(macro(MACRO_VOLUME, { 64, 48, 0 }, MACRO_NONE, 1), 1, 5);
+        t.patterns[0][2][0] = { CELL_NOTE_OFF };
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        perTick(a, mem, 3);
+        CHECK( (rd(a, VOICE(AUDIO_FM_VOICES, VOICE_STATUS)) & 1) == 1 );
+        perTick(a, mem, 1);
+        CHECK( (rd(a, VOICE(AUDIO_FM_VOICES, VOICE_STATUS)) & 1) == 0 );
+    }
+}
+
+TEST_CASE("Track macros: sample pitch macro in both modes (10 3.9, review)", "[audio][fmtrack][macro]") {
+    // a ramp sample; the macro adds +16 (one semitone) at tick 1. Mode 0 must sound exactly as a game
+    // voice whose note goes up a semitone; mode 1 as the period of the semitone above (scaled step).
+    BuiltSample ramp;
+    for (i32 i = 0; i < 30000; i++) {
+        ramp.frames.push_back(static_cast<i16>(i));
+    }
+    ramp.rate = 8363;                                    // a rate where the two roundings differ
+    ramp.macro_count = 1;
+    ramp.macros = macro(MACRO_PITCH, { 0, 16 }, 1);      // +1 semitone per tick from tick 1 (loop)
+    SECTION("mode 0: exactly the cents of the note plus the macro") {
+        Memory mem;
+        Audio a;
+        TrackBuilder t;
+        t.speed = 1;
+        t.samples.push_back(ramp);
+        t.pattern(0, 4);
+        t.patterns[0][0][0] = { 49, 1 };
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        outputs(a, mem, TICK + 1);                       // tick 1 has run: macro +16
+        const SampleHeader& h = a.trackChannel(0, 0).header;
+        CHECK( a.voiceStep(AUDIO_FM_VOICES) == samplePitchStep(h.rate, (48 - static_cast<i32>(h.base_note)) * 128 + 128) );
+        CHECK( a.voiceStep(AUDIO_FM_VOICES) != scaleStep(samplePitchStep(h.rate, 0), 128) );   // the test bites
+    }
+    SECTION("mode 1: the period's step raised by the macro") {
+        Memory mem;
+        Audio a;
+        TrackBuilder t;
+        t.pitch_mode = PITCH_MODE_AMIGA;
+        t.speed = 1;
+        t.samples.push_back(ramp);
+        t.pattern(0, 4);
+        t.patterns[0][0][0] = { 37, 1 };                 // period 856
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        outputs(a, mem, TICK + 1);
+        CHECK( a.voiceStep(AUDIO_FM_VOICES) == scaleStep(periodStep(856), 128) );
+    }
+}

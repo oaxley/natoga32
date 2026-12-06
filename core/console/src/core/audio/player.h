@@ -131,7 +131,9 @@ void replayTick(TrackChannel& ch, TrackState& song);
 /// FM pitch in 1/128 semitones for the period-like pitch `pitch` (pitch mode of `info`)
 i32 fmPitch(const TrackInfo& info, i32 pitch);
 
-/// Step of the voice for the period-like pitch `pitch` (pitch mode of `info`, sample `header`)
-u64 replayStep(const TrackInfo& info, const SampleHeader& header, i32 pitch);
+/// Step of the voice for the period-like pitch `pitch` (pitch mode of `info`, sample `header`), raised by
+/// the macro pitch `macro128` (1/128 semitones). Mode 0 adds it to the note, as a game voice does; mode 1
+/// scales the period's step (10 3.9)
+u64 replayStep(const TrackInfo& info, const SampleHeader& header, i32 pitch, i32 macro128 = 0);
 
 } // namespace vc

@@ -291,7 +291,9 @@ void extended(TrackChannel& ch, TrackState& song)
             break;
         case EX_TREMOLO_WAVE:   ch.wave_control = (x << 4) | (ch.wave_control & 0xF); break;
         case EX_RETRIGGER:
-            if (x > 0 && !(song.tick == 0 && hasNote(ch)) && song.tick % x == 0) {
+            // tick 0 retriggers only on a row with no note; a note-off or cut cell counts as a note, so
+            // its release or cut is not undone at once (10 3.9, review of step 8)
+            if (x > 0 && !(song.tick == 0 && ch.note != 0) && song.tick % x == 0) {
                 doRetrigger(ch);
             }
             break;
@@ -513,14 +515,14 @@ i32 fmPitch(const TrackInfo& info, i32 pitch)
     return -std::clamp(pitch, SEMI_LOW, SEMI_HIGH);
 }
 
-u64 replayStep(const TrackInfo& info, const SampleHeader& header, i32 pitch)
+u64 replayStep(const TrackInfo& info, const SampleHeader& header, i32 pitch, i32 macro128)
 {
     // pitch mode 1: 3546895 / period Hz whatever the sample rate; mode 0: note table (10 3.9)
     if (info.pitch_mode == PITCH_MODE_AMIGA) {
-        return periodStep(static_cast<u32>(std::clamp(pitch, PERIOD_LOW, PERIOD_HIGH)));
+        return scaleStep(periodStep(static_cast<u32>(std::clamp(pitch, PERIOD_LOW, PERIOD_HIGH))), macro128);
     }
     const i32 cents = -std::clamp(pitch, SEMI_LOW, SEMI_HIGH) - static_cast<i32>(header.base_note) * 128;
-    return samplePitchStep(header.rate, cents);
+    return samplePitchStep(header.rate, cents + macro128);
 }
 
 
@@ -816,13 +818,15 @@ void Audio::applyChannel(TrackChannel& ch, const TrackState& song)
         stepChannelMacros(ch, voice, ch.trigger && ch.has_header && voice.sample.sounding(), ch.header.macro_set);
         if (ch.has_header) {
             // the macro pitch on top of the channel's (both modes, 10 3.9)
-            voice.sample.setStep(scaleStep(replayStep(song.info, ch.header, ch.out_pitch),
-                                           voice.macros.output().pitch128));
+            voice.sample.setStep(replayStep(song.info, ch.header, ch.out_pitch, voice.macros.output().pitch128));
         }
         if (ch.pan_set) {
             voice.pan = ch.pan;
         }
         voice.volume = static_cast<u32>(ch.out_volume);
+    }
+    if (voice.macros.releaseEnded()) {
+        stopVoice(voice, ch.voice);
     }
     ch.trigger = false;
     ch.cut = false;

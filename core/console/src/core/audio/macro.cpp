@@ -88,6 +88,7 @@ void MacroRunner::start(const MacroSet& set)
 {
     set_ = set;
     pos_ = {};
+    taken_ = {};
     released_ = false;
     arpeggio_ = 0;
     pitch_ = 0;
@@ -114,6 +115,23 @@ bool MacroRunner::hasReleasingVolume() const
     return false;
 }
 
+bool MacroRunner::releaseEnded() const
+{
+    if (!released_) {
+        return false;
+    }
+    for (u32 m = 0; m < set_.count; m++) {
+        const MacroDef& def = set_.defs[m];
+        // the last value taken and no loop after the release point: the macro holds that value
+        const bool loops = def.loop != MACRO_NONE && def.loop >= def.release;
+        if (def.target == MACRO_VOLUME && def.release != MACRO_NONE && !loops
+            && taken_[m] == def.length - 1u && def.values[def.length - 1] == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void MacroRunner::step()
 {
     for (u32 m = 0; m < set_.count; m++) {
@@ -126,6 +144,7 @@ void MacroRunner::step()
         if (released_ && has_release && pos < def.release) {
             pos = def.release;
         }
+        taken_[m] = pos;
         const i32 value = def.values[pos++];
         if (!released_ && has_release && pos > def.release) {
             pos = has_loop && def.loop < def.release ? def.loop : pos - 1;
