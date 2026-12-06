@@ -9,6 +9,22 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Catch2)
 
+# ymfm (BSD-3-Clause), the reference for the FM voices (10 decision 18); tests only. The repository
+# has no CMakeLists.txt: the OPN sources are built here.
+FetchContent_Declare(
+    ymfm
+    GIT_REPOSITORY https://github.com/aaronsgiles/ymfm.git
+    GIT_TAG        81aec25ccbb98f4873a255f7551ac4dadac59b4a
+)
+FetchContent_MakeAvailable(ymfm)
+add_library(ymfm_oracle STATIC
+    ${ymfm_SOURCE_DIR}/src/ymfm_opn.cpp
+    ${ymfm_SOURCE_DIR}/src/ymfm_adpcm.cpp
+    ${ymfm_SOURCE_DIR}/src/ymfm_ssg.cpp
+)
+target_include_directories(ymfm_oracle SYSTEM PUBLIC ${ymfm_SOURCE_DIR}/src)
+target_compile_options(ymfm_oracle PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
+
 # create the Virtual Console tests binary
 add_executable(vctests
     libvc/test_memmap.cpp
@@ -30,6 +46,7 @@ add_executable(vctests
     libvc/test_audio_player.cpp
     libvc/test_audio_effects.cpp
     libvc/test_audio_fm.cpp
+    libvc/test_audio_fm_ymfm.cpp
     libvc/test_audio_mod.cpp
     libvc/test_cpu/video_io.cpp
     libvc/test_cpu/dma.cpp
@@ -63,7 +80,7 @@ add_executable(vctests
 )
 
 # link targets
-target_link_libraries(vctests PRIVATE vc Catch2::Catch2WithMain)
+target_link_libraries(vctests PRIVATE vc Catch2::Catch2WithMain ymfm_oracle)
 
 # include directories
 target_include_directories(vctests
