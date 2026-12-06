@@ -747,6 +747,22 @@ void Audio::playRow(u32 n, const Memory& mem)
     }
 }
 
+void Audio::stepChannelMacros(TrackChannel& ch, Voice& voice, bool started, const MacroSet& set)
+{
+    // a trigger starts the macros (first value); every other tick is one step; key off: release
+    if (ch.cut) {
+        voice.macros.clear();
+    }
+    if (started) {
+        voice.macros.start(set);
+        return;
+    }
+    if (ch.key_off) {
+        voice.macros.release();
+    }
+    voice.macros.step();
+}
+
 void Audio::applyChannel(TrackChannel& ch, const TrackState& song)
 {
     Voice& voice = voices_[ch.voice];
@@ -762,18 +778,23 @@ void Audio::applyChannel(TrackChannel& ch, const TrackState& song)
             voice.fm.keyOn(ch.patch, 0);
             ch.patch_changed = false;
         }
+        stepChannelMacros(ch, voice, ch.trigger && ch.has_patch, ch.patch.macro_set);
         if (ch.patch_changed) {
             voice.fm.params() = ch.patch;
             voice.fm.update();
         }
         voice.fm.setPitch128(fmPitch(song.info, ch.out_pitch));
+        voice.fm.setMacros(voice.macros.output().pitch128, voice.macros.output().tl);
         if (ch.pan_set) {
             voice.pan = ch.pan;
         }
         voice.volume = static_cast<u32>(ch.out_volume);
     } else {
-        if (ch.cut || ch.key_off) {
+        // note off: a volume macro with a release point runs it, else a cut (10 3.9)
+        const bool releases = ch.key_off && !ch.cut && voice.macros.hasReleasingVolume();
+        if (ch.cut || (ch.key_off && !releases)) {
             voice.sample.cut();
+            voice.macros.clear();
         }
         if (ch.trigger && ch.has_header) {
             // a 9xx past the end: the loop only, or nothing without a loop (10 3.9)
@@ -785,8 +806,11 @@ void Audio::applyChannel(TrackChannel& ch, const TrackState& song)
                 voice.sample.cut();
             }
         }
+        stepChannelMacros(ch, voice, ch.trigger && ch.has_header && voice.sample.sounding(), ch.header.macro_set);
         if (ch.has_header) {
-            voice.sample.setStep(replayStep(song.info, ch.header, ch.out_pitch));
+            // the macro pitch on top of the channel's (both modes, 10 3.9)
+            voice.sample.setStep(scaleStep(replayStep(song.info, ch.header, ch.out_pitch),
+                                           voice.macros.output().pitch128));
         }
         if (ch.pan_set) {
             voice.pan = ch.pan;

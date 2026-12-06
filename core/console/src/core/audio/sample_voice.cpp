@@ -119,6 +119,30 @@ u64 samplePitchStep(u32 rate, i32 cents128)
     return step > STEP_MAX ? STEP_MAX : step;
 }
 
+u64 scaleStep(u64 step, i32 cents128)
+{
+    if (cents128 == 0) {
+        return step;
+    }
+    i32 q = cents128 / NOTE_STEPS_PER_OCTAVE;
+    i32 r = cents128 % NOTE_STEPS_PER_OCTAVE;
+    if (r < 0) {
+        r += NOTE_STEPS_PER_OCTAVE;
+        q -= 1;
+    }
+    // step x NOTE_PITCH[r] / 2^31 in two 64-bit parts (step <= 2^48: high < 2^32, low < 2^16)
+    const u64 ratio = NOTE_PITCH[static_cast<size_t>(r)];
+    const u64 high = step >> 16;
+    const u64 low = step & 0xFFFF;
+    u64 scaled = ((high * ratio) >> 15) + ((low * ratio) >> 31);
+    if (q < 0) {
+        scaled = -q > 63 ? 0 : scaled >> -q;
+    } else {
+        scaled = q > 16 || scaled > (STEP_MAX >> q) ? STEP_MAX : scaled << q;
+    }
+    return scaled > STEP_MAX ? STEP_MAX : scaled;
+}
+
 void SampleVoice::keyOn(const SampleHeader& header, u32 note_reg)
 {
     header_ = header;

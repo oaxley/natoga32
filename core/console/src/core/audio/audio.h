@@ -141,6 +141,7 @@ private:
     void freeVoice(u32 v);
     void startMacros(Voice& voice, u32 v, const MacroSet& set);
     void applyMacros(Voice& voice, u32 v);
+    void stepChannelMacros(TrackChannel& ch, Voice& voice, bool started, const MacroSet& set);
     void pushFrame(i16 left, i16 right);
 
     bool writeVoice(u32 v, u32 reg, u32 value, const Memory& mem);

@@ -358,3 +358,153 @@ TEST_CASE("FM track: the check at play (10 3.9)", "[audio][fmtrack]") {
         CHECK( right[100] == 4000 );
     }
 }
+
+
+//----- macros on track channels: one step per tick (10 3.9, decision 41)
+
+namespace {
+
+std::vector<u8> macro(u32 target, std::vector<i32> values, u32 loop = MACRO_NONE, u32 release = MACRO_NONE) {
+    std::vector<u8> b = { static_cast<u8>(target), static_cast<u8>(values.size()), static_cast<u8>(loop),
+                          static_cast<u8>(release) };
+    for (i32 v : values) {
+        b.push_back(static_cast<u8>(v));
+    }
+    while (b.size() % 4) {
+        b.push_back(0);
+    }
+    return b;
+}
+
+// one sample channel, a constant 8000 with `macros`, speed `speed`, `rows` rows; row 0 plays the note
+TrackBuilder macroTrack(const std::vector<u8>& macros, u32 speed, u32 rows) {
+    TrackBuilder t;
+    t.speed = speed;
+    t.samples.push_back(constantSample(8000));
+    t.samples[0].macro_count = 1;
+    t.samples[0].macros = macros;
+    t.pattern(0, rows);
+    t.patterns[0][0][0] = { 49, 1 };
+    return t;
+}
+
+// the value in the middle of each of `count` ticks
+std::vector<i32> perTick(Audio& a, Memory& mem, size_t count) {
+    std::vector<i32> out;
+    for (size_t t = 0; t < count; t++) {
+        out.push_back(outputs(a, mem, TICK)[TICK / 2]);
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("Track macros: volume, one step per tick (10 3.9, decision 41)", "[audio][fmtrack][macro]") {
+    Memory mem;
+    Audio a;
+
+    SECTION("volume macro steps per tick, not per row") {
+        macroTrack(macro(MACRO_VOLUME, { 64, 32 }), 3, 2).write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        CHECK( perTick(a, mem, 4) == std::vector<i32>{ 8000, 4000, 4000, 4000 } );
+    }
+    SECTION("the channel volume times the macro") {
+        TrackBuilder t = macroTrack(macro(MACRO_VOLUME, { 64, 32 }), 1, 2);
+        t.patterns[0][0][0].effect = 0xC;
+        t.patterns[0][0][0].param = 32;
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        CHECK( perTick(a, mem, 2) == std::vector<i32>{ 4000, 2000 } );
+    }
+    SECTION("a new note restarts the macro") {
+        TrackBuilder t = macroTrack(macro(MACRO_VOLUME, { 64, 32 }), 1, 3);
+        t.patterns[0][2][0] = { 49 };
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        CHECK( perTick(a, mem, 3) == std::vector<i32>{ 8000, 4000, 8000 } );
+    }
+    SECTION("pattern delay ticks step the macro") {
+        TrackBuilder t = macroTrack(macro(MACRO_VOLUME, { 64, 48, 32, 16 }), 1, 2);
+        t.patterns[0][0][0].effect = 0xE;
+        t.patterns[0][0][0].param = 0xE2;
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        CHECK( perTick(a, mem, 4) == std::vector<i32>{ 8000, 6000, 4000, 2000 } );
+    }
+    SECTION("note off runs the release of a volume macro with a release point") {
+        TrackBuilder t = macroTrack(macro(MACRO_VOLUME, { 64, 48, 0 }, MACRO_NONE, 1), 1, 5);
+        t.patterns[0][2][0] = { CELL_NOTE_OFF };
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        CHECK( perTick(a, mem, 5) == std::vector<i32>{ 8000, 6000, 6000, 0, 0 } );
+    }
+    SECTION("note off without a release point cuts") {
+        TrackBuilder t = macroTrack(macro(MACRO_VOLUME, { 64, 48 }), 1, 4);
+        t.patterns[0][2][0] = { CELL_NOTE_OFF };
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        CHECK( perTick(a, mem, 3) == std::vector<i32>{ 8000, 6000, 0 } );
+    }
+}
+
+TEST_CASE("Track macros: pitch on samples and FM (10 3.9)", "[audio][fmtrack][macro]") {
+    SECTION("arpeggio on a sample, both pitch modes: an octave doubles the step") {
+        for (u32 mode = 0; mode < 2; mode++) {
+            Memory mem;
+            Audio a;
+            TrackBuilder t;
+            t.pitch_mode = mode;
+            t.speed = 2;
+            BuiltSample ramp;
+            for (i32 i = 0; i < 8000; i++) {
+                ramp.frames.push_back(static_cast<i16>(i));
+            }
+            ramp.macro_count = 1;
+            ramp.macros = macro(MACRO_ARPEGGIO, { 0, 12 });
+            t.samples.push_back(ramp);
+            t.pattern(0, 1);
+            t.patterns[0][0][0] = { mode == 0 ? 49u : 73u, 1 };              // 1 frame / sample, period 107
+            t.write(mem, TRACK_AT);
+            REQUIRE( play(a, mem) == 0 );
+            const auto s = outputs(a, mem, 2 * TICK);
+            CAPTURE(mode);
+            // the advance over each tick (the first sample of a tick plays the previous position)
+            const i32 first = s[TICK - 1] - s[1];
+            const i32 second = s[2 * TICK - 1] - s[TICK + 1];
+            CHECK( first > 500 );
+            CHECK( std::abs(second - 2 * first) <= 4 );
+        }
+    }
+    SECTION("arpeggio on an FM channel: the note of each tick") {
+        Memory mem;
+        Audio a;
+        TrackBuilder t = fmTrack(single(), 1);
+        t.speed = 3;
+        t.samples[0] = fmInstrument(single(), 1, macro(MACRO_ARPEGGIO, { 0, 7 }, 0));
+        t.patterns[0][0][0] = { A4_CELL, 1 };
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        const auto got = outputs(a, mem, 3 * TICK);
+
+        GameFm g(single(), A4_CELL - 1);
+        auto want = outputs(g.a, g.mem, TICK);
+        for (u32 note : { A4_CELL - 1 + 7, A4_CELL - 1 }) {
+            wr(g.a, g.mem, VOICE(0, VOICE_NOTE), note);
+            const auto more = outputs(g.a, g.mem, TICK);
+            want.insert(want.end(), more.begin(), more.end());
+        }
+        CHECK( got == want );
+    }
+    SECTION("TL macro on an FM channel") {
+        Memory mem;
+        Audio a;
+        TrackBuilder t = fmTrack(single(), 1);
+        t.speed = 2;
+        t.samples[0] = fmInstrument(single(), 1, macro(MACRO_TL1, { 0, 127 }));
+        t.patterns[0][0][0] = { A4_CELL, 1 };
+        t.write(mem, TRACK_AT);
+        REQUIRE( play(a, mem) == 0 );
+        CHECK( peak(outputs(a, mem, TICK)) == 8168 << 2 );
+        CHECK( peak(outputs(a, mem, TICK)) == 0 );
+    }
+}

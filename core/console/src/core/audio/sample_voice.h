@@ -51,6 +51,10 @@ u32 readSampleHeader(const Memory& mem, u32 offset, SampleHeader& header);
 /// the base note at `rate` Hz: rate x 2^(cents128 / 1536) / 48000, rounded down (10 3.8)
 u64 samplePitchStep(u32 rate, i32 cents128);
 
+/// `step` raised by `cents128` 1/128 semitones (track macros on a period step), rounded down, at most
+/// 65,536 frames per sample
+u64 scaleStep(u64 step, i32 cents128);
+
 class SampleVoice
 {
 public:
