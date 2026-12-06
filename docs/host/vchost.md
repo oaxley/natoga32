@@ -168,6 +168,29 @@ After each frame, it pushes the 800 frames of sound the console made with `vc_ge
 
 The headless mode opens no audio device. The console still makes the samples, the same as in a window.
 
+### Testing the sound
+
+The build makes a second test ROM next to `vchost`, `audio.sys` (source `rom/tests/audio.s`). It plays the first `ATRK` asset of the cartridge, so it needs a cartridge made from a `.mod` file.
+`rom/tests/music.json` and `rom/tests/music.s` are a template: copy them next to a `.mod` file named `music.mod`, then:
+
+```bash
+build/n32asm music.s -f rscv -o music.rscv
+build/n32pack -o music.n32 music.json
+build/core/host/vchost --rombios build/core/host/audio.sys music.n32
+```
+
+The ROM copies the track into Audio RAM with DMA channel 0 and plays it on player 0 at a third of the volume (85), so a 4-channel MOD never clips. It shows the player and chip registers in hex each frame.
+
+| Key | Action |
+|-----|--------|
+| `Space` | Pause, resume, or play again when the track has ended |
+| `Enter` | Play again from order 0 |
+| `1` to `8` (number row) | Play C-4 to C-5 on FM voice 7, which the ROM claims, while the key is held |
+| `E` | Echo output on or off. Only the FM notes send to the echo: a player's voices cannot |
+| `M` | Mute the sample voices (the music), to hear the FM voice alone |
+
+The keys are key positions, so they are the same on every layout. A red message names the problem when the cartridge is missing, has no `ATRK` asset, or the copy fails.
+
 ## Frame pacing
 
 The console runs 60 frames per second (300,000 cycles of the 18 MHz clock per frame).

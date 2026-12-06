@@ -77,3 +77,19 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(inputs_rom ALL DEPENDS ${VC_INPUTS_ROM_FILE})
+
+# audio test ROM: plays the first ATRK asset of a cartridge (10); run it with
+# vchost --rombios audio.sys music.n32 (template: rom/tests/music.json)
+set(VC_AUDIO_ROM_FILE ${CMAKE_BINARY_DIR}/core/host/audio.sys)
+set(VC_AUDIO_ROM_FILE ${VC_AUDIO_ROM_FILE} PARENT_SCOPE)
+set(VC_AUDIO_ROM_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/tests/audio.s)
+add_custom_command(
+    OUTPUT ${VC_AUDIO_ROM_FILE}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/core/host
+    COMMAND ${VC_N32ASM_EXECUTABLE} ${VC_AUDIO_ROM_SOURCE} -f rom -o ${VC_AUDIO_ROM_FILE} -I ${VC_ROM_INCLUDE_DIR} -B ${VC_ROM_ASSET_DIR}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    DEPENDS vc_n32asm ${VC_N32ASM_EXECUTABLE} ${VC_AUDIO_ROM_SOURCE} ${VC_ROM_HW_INC} ${VC_ROM_FONT}
+    COMMENT "Assembling the audio test ROM"
+    VERBATIM
+)
+add_custom_target(audio_rom ALL DEPENDS ${VC_AUDIO_ROM_FILE})

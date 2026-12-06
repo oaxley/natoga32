@@ -1,0 +1,8 @@
+{
+    "name": "Music",
+    "regions": ["americas", "europe", "asia"],
+    "rscv": "music.rscv",
+    "assets": [
+        { "name": "MUSIC", "type": "ATRK", "file": "music.mod" }
+    ]
+}
