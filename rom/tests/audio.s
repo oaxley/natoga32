@@ -121,6 +121,8 @@
 .equ HID_W,             26
 .equ HID_Y,             28
 .equ SFX_KEYS,          (1 << HID_Q) | (1 << HID_W) | (1 << HID_J) | (1 << HID_T) | (1 << HID_Y) | (1 << HID_U) | (1 << HID_I)
+.equ SFX_FM_KEYS,       (1 << HID_Q) | (1 << HID_W) | (1 << HID_J) | (1 << HID_I)
+.equ SFX_SAMPLE_MASK,   0x00700000      ; sample voices 20-22, given to a track of 13-16 sample channels
 .equ COIN_NOTE,         72              ; C-6
 .equ LASER_NOTE,        84              ; C-7
 .equ EFFECT_NOTE,       48              ; C-4: the samples at their own rate
@@ -141,6 +143,7 @@
 .equ WAH_ON,            16              ; 1 while I is held
 .equ WAH_TL,            20
 .equ WAH_DIR,           24
+.equ KEY_MASK,          28              ; the effect keys that play: SFX_KEYS, or SFX_FM_KEYS
 .equ HID_M,             16
 .equ HID_ENTER,         40
 .equ HID_SPACE,         44
@@ -305,7 +308,27 @@ set_volume:
     sw t0, P0_VOLUME(s0)
     li t0, TRACK_OFFSET
     sw t0, P0_TRACK(s0)
+    li t0, SFX_STATE
+    li t1, SFX_KEYS
+    sw t1, KEY_MASK(t0)
+    la s4, help_5                       ; the help line of the sample effects
     call play_from_start
+
+    ; a track of 13-16 sample channels needs our sample voices: give them up, play again, and the
+    ; sample effects stay off (their keys do nothing)
+    lw t0, P0_STATUS(s0)
+    srli t0, t0, 8
+    andi t0, t0, 0xFF
+    li t1, AUDIO_ERR_VOICES
+    bne t0, t1, played
+    li t0, SFX_SAMPLE_MASK
+    sw t0, AUDIO_RELEASE(s0)
+    li t0, SFX_STATE
+    li t1, SFX_FM_KEYS
+    sw t1, KEY_MASK(t0)
+    la s4, help_5_off
+    call play_from_start
+played:
 
     ; help lines
     la a0, help_1
@@ -328,10 +351,14 @@ set_volume:
     li a2, HELP_Y + 3 * LINE_STEP
     li a3, COLOR_HELP
     call draw_text
-    la a0, help_5
+    mv a0, s4
     li a1, LABEL_X
     li a2, HELP_Y + 4 * LINE_STEP
     li a3, COLOR_HELP
+    la t0, help_5
+    beq s4, t0, help_5_colour
+    li a3, COLOR_ERROR
+help_5_colour:
     call draw_text
     la a0, help_6
     li a1, LABEL_X
@@ -522,7 +549,8 @@ show_loop:
 
 sfx_keys:
     lw t0, KEY_HELD0(s1)
-    li t1, SFX_KEYS
+    li t1, SFX_STATE
+    lw t1, KEY_MASK(t1)
     and t0, t0, t1
     not t1, s4
     and t2, t0, t1                      ; t2 = pressed this frame
@@ -1011,7 +1039,7 @@ sfx_wah:
     .byte 0, 1, 0, 127, 31, 0, 0, 0, 15, 0, 0, 0
 sfx_wah_end:
 
-; explosion (T, sample 20): looped noise, held at full volume; the key off fades it out
+; explosion (T, sample 20): looped noise, held at volume 60; the key off fades it out
 .align 2
 sfx_boom:
     .ascii "N32S"
@@ -1021,7 +1049,7 @@ sfx_boom:
     .byte 1, 0, 0, 0, 0, 0, 0, 0        ; 1 macro, finetune, reserved
 sfx_boom_end:
 sfx_boom_macros:
-    .byte 0, 17, 255, 1                 ; volume: 64 while held (release point 1), then 60 -> 0
+    .byte 0, 17, 255, 1                 ; volume: 64, then 60 while held (release point 1), then 56 -> 0
     .byte 64, 60, 56, 52, 48, 44, 40, 36, 32, 28, 24, 20, 16, 12, 8, 4, 0
     .byte 0, 0, 0
 sfx_boom_macros_end:
@@ -1084,6 +1112,7 @@ help_2:         .string "1-8 FM NOTES C-4 TO C-5"
 help_3:         .string "E ECHO ON FM NOTES  M MUTE SAMPLES"
 help_4:         .string "Q COIN  W LASER  J JUMP  I WAH"
 help_5:         .string "T BOOM  Y ENGINE  U PAN SWEEP"
+help_5_off:     .string "T Y U OFF: THE TRACK USES 13+ SAMPLES"
 help_6:         .string "ESC QUIT"
 
 msg_no_cart:    .string "NO VALID CARTRIDGE"

@@ -23,6 +23,7 @@
 #include "core/memory.h"
 #include "core/constants.h"
 #include "cartridge_builder.h"
+#include "audio_track_builder.h"
 
 using namespace vc;
 
@@ -65,13 +66,12 @@ std::vector<u8> readAudioRom()
 }
 
 // a cartridge with one ATRK asset: the 8-byte asset header, then the N32T track
-std::vector<u8> musicCartridge()
+std::vector<u8> musicCartridge(std::vector<u8> track = readFile(VC_MOD_EFFECTS_PATH))
 {
     std::vector<u8> asset(8, 0);
-    const std::vector<u8> track = readFile(VC_MOD_EFFECTS_PATH);
     REQUIRE( !track.empty() );
     asset.insert(asset.end(), track.begin(), track.end());
-    test::CartBuilder b;
+    ::test::CartBuilder b;
     b.chunks.push_back({ "ATRK", asset, 0 });
     return b.build();
 }
@@ -234,7 +234,7 @@ TEST_CASE("Audio test ROM: sound-effect voices", "[rom][audio]") {
         hold(c, HID_T, false);
     }
 
-    SECTION("J: jump, the code slides the note of FM 6 up for 15 frames, then a key off") {
+    SECTION("J: jump, the code slides the note of FM 6 up for 14 frames, then a key off") {
         press(c, HID_J, 2);
         REQUIRE( sounding(c, FM_COIN) );
         u32 last = voiceReg(c, FM_COIN, VOICE_NOTE) >> 16;
@@ -312,11 +312,44 @@ TEST_CASE("Audio test ROM: sound-effect voices", "[rom][audio]") {
     SECTION("J released at once, U pressed twice: nothing stuck") {
         press(c, HID_J, 1);
         press(c, HID_U, 2);
+        REQUIRE( sounding(c, FM_COIN) );
+        REQUIRE( sounding(c, S_PAN) );
         frames(c, 10);
         press(c, HID_U, 2);
         frames(c, 140);
         REQUIRE_FALSE( sounding(c, FM_COIN) );
         REQUIRE_FALSE( sounding(c, S_PAN) );
+    }
+
+    SECTION("I held, W pressed, I released: the laser keeps FM 5") {
+        hold(c, HID_I, true);
+        frames(c, 4);
+        press(c, HID_W, 2);
+        hold(c, HID_I, false);
+        frames(c, 2);
+        REQUIRE( sounding(c, FM_LASER) );
+        REQUIRE( ((voiceReg(c, FM_LASER, VOICE_STATUS) >> 16) & 3) != 3 );  // not in release: the wah left it
+        REQUIRE( voiceReg(c, FM_LASER, VOICE_NOTE) == 84 );         // the laser's note
+    }
+
+    SECTION("J sliding, Q pressed: the coin takes FM 6, the slide stops") {
+        press(c, HID_J, 2);
+        frames(c, 3);
+        REQUIRE( (voiceReg(c, FM_COIN, VOICE_NOTE) >> 16) > 0 );   // sliding
+        press(c, HID_Q, 2);
+        frames(c, 15);
+        REQUIRE( voiceReg(c, FM_COIN, VOICE_NOTE) == 72 );          // the coin's note, fine tune 0
+        REQUIRE( sounding(c, FM_COIN) );
+    }
+
+    SECTION("Q and W together: both FM effects sound") {
+        hold(c, HID_Q, true);
+        hold(c, HID_W, true);
+        frames(c, 3);
+        REQUIRE( sounding(c, FM_COIN) );
+        REQUIRE( sounding(c, FM_LASER) );
+        hold(c, HID_Q, false);
+        hold(c, HID_W, false);
     }
 
     // in every section: no error, and the music kept its voices
@@ -327,4 +360,45 @@ TEST_CASE("Audio test ROM: sound-effect voices", "[rom][audio]") {
     if ((reg(c, AUDIO_PLAYER_BASE + PLAY_STATUS) & 3) == 1) {       // still playing (the track is short)
         REQUIRE( voices == play_voices );
     }
+}
+
+TEST_CASE("Audio test ROM: a 16-channel track takes the sample-effect voices", "[rom][audio]") {
+    const auto rom = readAudioRom();
+    if (rom.empty()) {
+        SKIP("audio test ROM not built (audio_rom target unavailable)");
+    }
+    // 16 sample channels, each holding a looped note
+    vc::test::TrackBuilder t;
+    t.sample_channels = 16;
+    vc::test::BuiltSample sample;
+    sample.frames.assign(64, 40);
+    sample.loop_length = 64;
+    t.samples.push_back(sample);
+    auto& rows = t.pattern(0, 64);
+    for (u32 ch = 0; ch < 16; ++ch) {
+        rows[0][ch] = vc::test::BuiltCell{ 49, 1 };
+    }
+    Console c;
+    REQUIRE( c.initialize() );
+    REQUIRE( c.loadROM(rom.data(), rom.size()) );
+    const auto cart = musicCartridge(t.bytes());
+    REQUIRE( c.loadCartridge(cart.data(), cart.size()) );
+    c.reset();
+    c.resume();
+    c.getInput().setKeyboardConnected(true);
+    frames(c, 10);
+    REQUIRE( c.getState() == ConsoleState::Running );
+    REQUIRE( (reg(c, AUDIO_PLAYER_BASE + PLAY_STATUS) & 3) == 1 );     // playing
+    REQUIRE( reg(c, AUDIO_PLAYER_BASE + PLAY_VOICES) == 0x00FF'FF00 ); // every sample voice
+    REQUIRE( (reg(c, AUDIO_CLAIM) & 0x00FF'FF00) == 0 );               // the ROM gave its samples up
+    REQUIRE( (reg(c, AUDIO_CLAIM) & 0xE0) == 0xE0 );                    // it keeps FM 5-7
+
+    // the sample effects do nothing; the FM ones still play
+    press(c, HID_T, 2);
+    press(c, HID_Y, 2);
+    press(c, HID_U, 2);
+    press(c, HID_Q, 2);
+    REQUIRE( sounding(c, FM_COIN) );
+    REQUIRE( reg(c, AUDIO_ERROR) == 0 );
+    REQUIRE( reg(c, AUDIO_PLAYER_BASE + PLAY_VOICES) == 0x00FF'FF00 );
 }
