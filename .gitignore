@@ -21,3 +21,4 @@ __pycache__/
 
 # go test binaries
 tools/n32asm/n32asm_test
+.superpowers/

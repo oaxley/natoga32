@@ -51,6 +51,7 @@ add_executable(vctests
     libvc/test_audio_fm_track.cpp
     libvc/test_audio_echo.cpp
     libvc/test_audio_mod.cpp
+    libvc/test_audio_rom.cpp
     libvc/test_cpu/video_io.cpp
     libvc/test_cpu/dma.cpp
     libvc/test_cpu/mpu.cpp
@@ -104,6 +105,10 @@ target_compile_definitions(vctests PRIVATE
 if(TARGET rombios)
     target_compile_definitions(vctests PRIVATE VC_ROMBIOS_PATH="${VC_ROMBIOS_FILE}")
     add_dependencies(vctests rombios)
+endif()
+if(TARGET audio_rom)
+    target_compile_definitions(vctests PRIVATE VC_AUDIO_ROM_PATH="${VC_AUDIO_ROM_FILE}")
+    add_dependencies(vctests audio_rom)
 endif()
 if(TARGET inputs_rom)
     target_compile_definitions(vctests PRIVATE VC_INPUTS_ROM_PATH="${VC_INPUTS_ROM_FILE}")

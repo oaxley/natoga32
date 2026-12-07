@@ -68,7 +68,33 @@
 .equ ECHO_WET_VALUE,    160             ; wet 160 / 256
 
 .equ FM_VOICE,          7
-.equ FM_MASK,           0x80            ; 1 << FM_VOICE
+.equ VOICE_MASK,        0x007000E0      ; ours: FM 5, 6, 7 and sample voices 20, 21, 22
+
+; sound effects (keys Q W R T Y U I): their voices and where they sit in Audio RAM
+.equ SFX_LASER_VOICE,   5               ; FM: laser (W), wah (I)
+.equ SFX_COIN_VOICE,    6               ; FM: coin (Q), jump (R)
+.equ SFX_BOOM_VOICE,    20              ; sample: explosion (T)
+.equ SFX_ENGINE_VOICE,  21              ; sample: engine (Y)
+.equ SFX_PAN_VOICE,     22              ; sample: pan sweep (U)
+.equ SFX_COIN_OFFSET,   0xF0100         ; FM patches with their macros
+.equ SFX_LASER_OFFSET,  0xF0200
+.equ SFX_JUMP_OFFSET,   0xF0300
+.equ SFX_WAH_OFFSET,    0xF0400
+.equ SFX_BOOM_OFFSET,   0xF1000         ; samples: N32S header, then frames made at start, then macros
+.equ SFX_ENGINE_OFFSET, 0xF4000
+.equ SFX_PAN_OFFSET,    0xF5000
+.equ N32S_FRAMES,       0x20            ; the frames follow the 32-byte N32S header
+.equ BOOM_FRAMES,       8000            ; noise, 0.5 s at 16 kHz
+.equ WAVE_FRAMES,       32              ; one cycle of a saw (engine) or a square (pan)
+.equ LFSR_TAPS,         0xB400          ; 16-bit Galois LFSR, maximal length
+; the group of each effect voice, as an absolute address: the groups past voice 15 are out of
+; reach of a sw immediate from the start of the audio page
+.equ AUDIO_REGS,        IO_BASE + IO_SLOT_AUDIO * IO_SLOT_SIZE
+.equ V_LASER,           AUDIO_REGS + AUDIO_VOICE_BASE + SFX_LASER_VOICE * AUDIO_VOICE_SIZE
+.equ V_COIN,            AUDIO_REGS + AUDIO_VOICE_BASE + SFX_COIN_VOICE * AUDIO_VOICE_SIZE
+.equ V_BOOM,            AUDIO_REGS + AUDIO_VOICE_BASE + SFX_BOOM_VOICE * AUDIO_VOICE_SIZE
+.equ V_ENGINE,          AUDIO_REGS + AUDIO_VOICE_BASE + SFX_ENGINE_VOICE * AUDIO_VOICE_SIZE
+.equ V_PAN,             AUDIO_REGS + AUDIO_VOICE_BASE + SFX_PAN_VOICE * AUDIO_VOICE_SIZE
 .equ PLAY_VOLUME_SUM,   340             ; PLAY_VOLUME = 340 / channels: 85 for 4, 56 for 6, 42 for 8;
                                         ; a 4-channel MOD at 85 cannot clip, more channels get less each
 .equ TRACK_FM_CHANNELS, 6               ; N32T header: FM channels, then sample channels (bytes)
@@ -125,6 +151,7 @@
 
 .org 0x100
 _start:
+    li sp, STACK_TOP
     la t0, trap_handler
     csrw CSR_MTVEC, t0
 
@@ -190,20 +217,28 @@ copied:
     la a0, msg_dma
     bnez t0, fatal
 
-    ; the FM patch, word by word from the ROM
-    la t0, fm_patch
-    la t1, fm_patch_end
-    li t2, MMAP_AUDIO_RAM + PATCH_OFFSET
-copy_patch:
-    lw t3, 0(t0)
-    sw t3, 0(t2)
-    addi t0, t0, 4
-    addi t2, t2, 4
-    bltu t0, t1, copy_patch
+    ; the FM patch of keys 1-8, word by word from the ROM
+    la a0, fm_patch
+    la a1, fm_patch_end
+    li a2, MMAP_AUDIO_RAM + PATCH_OFFSET
+    call copy_words
 
-    ; FM voice 7: ours, with the patch and the echo send
-    li t0, FM_MASK
+    call load_effects
+
+    ; our voices: FM 7 for keys 1-8, the others for the sound effects (claimed once, as a game does)
+    li t0, VOICE_MASK
     sw t0, AUDIO_CLAIM(s0)
+    li t0, V_BOOM
+    li t1, SFX_BOOM_OFFSET
+    sw t1, VOICE_INSTR(t0)
+    li t0, V_ENGINE
+    li t1, SFX_ENGINE_OFFSET
+    sw t1, VOICE_INSTR(t0)
+    li t0, V_PAN
+    li t1, SFX_PAN_OFFSET
+    sw t1, VOICE_INSTR(t0)
+
+    ; FM voice 7: the patch and the echo send
     li t0, PATCH_OFFSET
     sw t0, FM_INSTR(s0)
     li t0, FM_VOLUME_VALUE
@@ -419,6 +454,103 @@ show_loop:
     bne s8, s9, show_loop
     j main_loop
 
+;----- copy_words(a0 = source, a1 = end, a2 = destination): word by word, a1 - a0 a multiple of 4
+
+copy_words:
+    lw t0, 0(a0)
+    sw t0, 0(a2)
+    addi a0, a0, 4
+    addi a2, a2, 4
+    bltu a0, a1, copy_words
+    ret
+
+;----- load_effects: the patches and samples of the sound effects into Audio RAM
+
+load_effects:
+    addi sp, sp, -4
+    sw ra, 0(sp)
+
+    ; FM patches, with their macros
+    la a0, sfx_coin
+    la a1, sfx_coin_end
+    li a2, MMAP_AUDIO_RAM + SFX_COIN_OFFSET
+    call copy_words
+    la a0, sfx_laser
+    la a1, sfx_laser_end
+    li a2, MMAP_AUDIO_RAM + SFX_LASER_OFFSET
+    call copy_words
+    la a0, sfx_jump
+    la a1, sfx_jump_end
+    li a2, MMAP_AUDIO_RAM + SFX_JUMP_OFFSET
+    call copy_words
+    la a0, sfx_wah
+    la a1, sfx_wah_end
+    li a2, MMAP_AUDIO_RAM + SFX_WAH_OFFSET
+    call copy_words
+
+    ; explosion: header, BOOM_FRAMES of noise from the LFSR, then its volume macro
+    la a0, sfx_boom
+    la a1, sfx_boom_end
+    li a2, MMAP_AUDIO_RAM + SFX_BOOM_OFFSET
+    call copy_words
+    li t1, MMAP_AUDIO_RAM + SFX_BOOM_OFFSET + N32S_FRAMES
+    li t2, BOOM_FRAMES
+    li t3, 1                            ; LFSR state, never 0
+    li t4, LFSR_TAPS
+load_noise:
+    andi t5, t3, 1
+    srli t3, t3, 1
+    beqz t5, load_noise_store
+    xor t3, t3, t4
+load_noise_store:
+    sb t3, 0(t1)
+    addi t1, t1, 1
+    addi t2, t2, -1
+    bnez t2, load_noise
+    la a0, sfx_boom_macros
+    la a1, sfx_boom_macros_end
+    li a2, MMAP_AUDIO_RAM + SFX_BOOM_OFFSET + N32S_FRAMES + BOOM_FRAMES
+    call copy_words
+
+    ; engine: header, one saw cycle (-128 to 120 by 8)
+    la a0, sfx_engine
+    la a1, sfx_engine_end
+    li a2, MMAP_AUDIO_RAM + SFX_ENGINE_OFFSET
+    call copy_words
+    li t1, MMAP_AUDIO_RAM + SFX_ENGINE_OFFSET + N32S_FRAMES
+    li t2, 0
+    li t3, WAVE_FRAMES
+load_saw:
+    slli t4, t2, 3
+    addi t4, t4, -128
+    add t5, t1, t2
+    sb t4, 0(t5)
+    addi t2, t2, 1
+    bltu t2, t3, load_saw
+
+    ; pan sweep: header, one square cycle (+96 then -96)
+    la a0, sfx_pan
+    la a1, sfx_pan_end
+    li a2, MMAP_AUDIO_RAM + SFX_PAN_OFFSET
+    call copy_words
+    li t1, MMAP_AUDIO_RAM + SFX_PAN_OFFSET + N32S_FRAMES
+    li t2, 0
+    li t3, WAVE_FRAMES
+load_square:
+    li t4, 96
+    srli t5, t3, 1
+    bltu t2, t5, load_square_store
+    li t4, -96
+load_square_store:
+    add t5, t1, t2
+    sb t4, 0(t5)
+    addi t2, t2, 1
+    bltu t2, t3, load_square
+
+    lw ra, 0(sp)
+    addi sp, sp, 4
+    ret
+
 ;----- play_from_start: player 0 plays its track from order 0 (uses t0)
 
 play_from_start:
@@ -565,6 +697,108 @@ fm_patch:
     .byte 0, 1, 0, 16, 31,  4, 2, 3, 6, 1, 0, 0     ; operator 3: carrier
     .byte 0, 1, 0, 28, 31, 10, 3, 6, 8, 1, 0, 0     ; operator 4: body modulator, feedback
 fm_patch_end:
+
+; Sound effects (keys Q W R T Y U I). Macros (10 3.9): target (0 volume, 1 arpeggio, 2 pitch,
+; 3-6 TL of operator 1-4), length, loop point, release point (255 = none), values; padded to 4 bytes
+
+; coin (Q, FM 6): a bright bell, arpeggio 0 -> +7 -> +12 and a volume fall to silence
+.align 2
+sfx_coin:
+    .ascii "N32F"
+    .byte 1, 6, 0                       ; version, algorithm 6 (2->1, 4->3; 1 and 3 out), feedback
+    .byte 0, 0, 0                       ; LFO speed, vibrato depth, tremolo depth
+    .byte 2, 0                          ; 2 macros, reserved
+    ; waveform, MUL, DT, TL, AR, D1R, D2R, D1L, RR, KS, AM, reserved
+    .byte 0, 2, 0, 0, 31, 6, 4, 4, 10, 1, 0, 0      ; operator 1: carrier
+    .byte 0, 6, 0, 36, 31, 10, 6, 8, 10, 1, 0, 0    ; operator 2: modulator, the shine
+    .byte 0, 4, 0, 18, 31, 8, 6, 6, 10, 1, 0, 0     ; operator 3: carrier, an octave up
+    .byte 0, 1, 0, 127, 31, 0, 0, 0, 15, 0, 0, 0    ; operator 4: off
+    .byte 1, 6, 255, 255, 0, 0, 7, 7, 12, 12, 0, 0  ; arpeggio: 2 steps each, holds +12
+    .byte 0, 16, 255, 255                           ; volume: falls to 0 in 0.32 s, holds
+    .byte 64, 60, 56, 52, 48, 44, 40, 36, 32, 28, 24, 18, 12, 8, 4, 0
+sfx_coin_end:
+
+; laser (W, FM 5): pitch macro diving 24 semitones, the modulator fading out (TL macro), then silence
+.align 2
+sfx_laser:
+    .ascii "N32F"
+    .byte 1, 6, 0
+    .byte 0, 0, 0
+    .byte 3, 0
+    .byte 3, 1, 0, 0, 31, 2, 2, 2, 12, 0, 0, 0      ; operator 1: carrier, saw
+    .byte 0, 3, 0, 20, 31, 0, 0, 0, 12, 0, 0, 0     ; operator 2: modulator, TL from the macro
+    .byte 0, 1, 0, 127, 31, 0, 0, 0, 15, 0, 0, 0    ; operator 3: off
+    .byte 0, 1, 0, 127, 31, 0, 0, 0, 15, 0, 0, 0    ; operator 4: off
+    .byte 2, 17, 255, 255                           ; pitch: -1.5 semitones a step, 16 steps, then stays
+    .byte -24, -24, -24, -24, -24, -24, -24, -24, -24, -24, -24, -24, -24, -24, -24, -24, 0
+    .byte 0, 0, 0
+    .byte 4, 16, 255, 255                           ; TL of operator 2: 20 -> 80
+    .byte 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80
+    .byte 0, 18, 255, 255                           ; volume: falls to 0 in 0.36 s, holds
+    .byte 64, 64, 60, 56, 52, 48, 44, 40, 36, 32, 28, 24, 20, 16, 12, 8, 4, 0
+    .byte 0, 0
+sfx_laser_end:
+
+; jump (R, FM 6): a plain square; the code slides the note up
+.align 2
+sfx_jump:
+    .ascii "N32F"
+    .byte 1, 12, 0                      ; algorithm 12: every operator out
+    .byte 0, 0, 0
+    .byte 0, 0
+    .byte 1, 1, 0, 16, 31, 0, 0, 0, 12, 0, 0, 0     ; operator 1: square
+    .byte 0, 1, 0, 127, 31, 0, 0, 0, 15, 0, 0, 0    ; operators 2-4: off
+    .byte 0, 1, 0, 127, 31, 0, 0, 0, 15, 0, 0, 0
+    .byte 0, 1, 0, 127, 31, 0, 0, 0, 15, 0, 0, 0
+sfx_jump_end:
+
+; wah (I, FM 5): a held tone; the code sweeps the TL of operator 2 with VOICE_SET
+.align 2
+sfx_wah:
+    .ascii "N32F"
+    .byte 1, 6, 0
+    .byte 0, 0, 0
+    .byte 0, 0
+    .byte 0, 1, 0, 0, 31, 0, 0, 0, 8, 0, 0, 0       ; operator 1: carrier, held
+    .byte 0, 1, 0, 60, 31, 0, 0, 0, 8, 0, 0, 0      ; operator 2: modulator, swept 0-60
+    .byte 0, 1, 0, 127, 31, 0, 0, 0, 15, 0, 0, 0    ; operators 3-4: off
+    .byte 0, 1, 0, 127, 31, 0, 0, 0, 15, 0, 0, 0
+sfx_wah_end:
+
+; explosion (T, sample 20): looped noise, held at full volume; the key off fades it out
+.align 2
+sfx_boom:
+    .ascii "N32S"
+    .byte 1, 0, 64, 48                  ; version, signed 8-bit, volume, base note C-4
+    .word 16000, BOOM_FRAMES            ; rate at the base note, length
+    .word 0, BOOM_FRAMES                ; loop: the whole sample
+    .byte 1, 0, 0, 0, 0, 0, 0, 0        ; 1 macro, finetune, reserved
+sfx_boom_end:
+sfx_boom_macros:
+    .byte 0, 17, 255, 1                 ; volume: 64 while held (release point 1), then 60 -> 0
+    .byte 64, 60, 56, 52, 48, 44, 40, 36, 32, 28, 24, 20, 16, 12, 8, 4, 0
+    .byte 0, 0, 0
+sfx_boom_macros_end:
+
+; engine (Y, sample 21): a looped saw cycle, C-4 at its base note; no macro, so a key off cuts it
+.align 2
+sfx_engine:
+    .ascii "N32S"
+    .byte 1, 0, 48, 48
+    .word 8372, WAVE_FRAMES             ; 32 frames x 261.6 Hz
+    .word 0, WAVE_FRAMES
+    .byte 0, 0, 0, 0, 0, 0, 0, 0
+sfx_engine_end:
+
+; pan sweep (U, sample 22): a looped square cycle
+.align 2
+sfx_pan:
+    .ascii "N32S"
+    .byte 1, 0, 48, 48
+    .word 8372, WAVE_FRAMES
+    .word 0, WAVE_FRAMES
+    .byte 0, 0, 0, 0, 0, 0, 0, 0
+sfx_pan_end:
 
 ; keys 1-8: C-4 D-4 E-4 F-4 G-4 A-4 B-4 C-5
 fm_notes:
