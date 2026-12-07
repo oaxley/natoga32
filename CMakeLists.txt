@@ -16,6 +16,9 @@ if(MSVC)
     add_compile_options(/W4)
 else()
     add_compile_options(-Wall -Wextra -pedantic)
+    # -Og keeps the code debuggable and lets a Debug vchost run the console in real time
+    # (at -O0 it runs at about 0.7x, so the sound has gaps)
+    add_compile_options($<$<CONFIG:Debug>:-Og>)
 endif()
 
 # Add third-party libraries (only when the directory provides a CMakeLists.txt)
