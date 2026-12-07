@@ -298,7 +298,7 @@ An unknown effect, or an FM effect on a sample channel, does nothing.
 ### Pitch modes
 
 - **Mode 0, semitones.** Slides and vibrato work in 1/128 semitone. The `xx` of `1xx`, `2xx` and `3xx` counts 1/16 semitone per tick.
-- **Mode 1, Amiga periods.** Slides and vibrato work on periods, as in ProTracker. Period `p` plays at `3546895 / p` Hz, whatever the base note and rate of the sample. Notes use the ProTracker 2.3D period tables, one per finetune; ProTracker C-1 (period 856) is note 36. Periods are kept between 28 and 6848. FM channels turn a period into a pitch the same way.
+- **Mode 1, Amiga periods.** Slides and vibrato work on periods, as in ProTracker. Period `p` plays at `3546895 / p` Hz, whatever the base note and rate of the sample. 3,546,895 Hz is the clock of a PAL Amiga, as ProTracker 2.3D uses: players built on the NTSC clock (3,579,545 Hz) play the same MOD about 16 cents (0.9 %) higher. Notes use the ProTracker 2.3D period tables, one per finetune; ProTracker C-1 (period 856) is note 36. Periods are kept between 28 and 6848. FM channels turn a period into a pitch the same way.
 
 ### FM channels
 

@@ -88,7 +88,7 @@ n32pack converts or checks them by type and by file extension (in any case):
 **`.mod` to `N32T`.**
 
 - The file must be a 31-instrument MOD with the signature `M.K.`, `M!K!`, `4CHN`, `FLT4`, `6CHN` or `8CHN`. Any other is refused: `MOD signature "…" not supported`.
-- The track uses the Amiga period mode, with 4, 6 or 8 sample channels, no FM channel, and patterns of 64 rows. Only the patterns the song plays are kept.
+- The track uses the Amiga period mode (PAL clock, 3,546,895 Hz, as ProTracker 2.3D: see the pitch modes in the [audio page](../../console/audio.md)), with 4, 6 or 8 sample channels, no FM channel, and patterns of 64 rows. Only the patterns the song plays are kept.
 - Each instrument becomes an 8-bit `N32S` sample with its volume, finetune and loop. A loop of 2 words or less becomes no loop; a loop past the end is cut to the end. A truncated sample reads as silence past the end of the file.
 - The `Dxx` parameter, decimal in ProTracker, is stored in binary. `E8x` becomes the marker effect `0x1F`.
 - The channels are panned left, right, right, left (repeated for 6 and 8 channels). The `pan` field gives the level: `"soft"` (64 / 192, the default) or `"amiga"` (0 / 256).
