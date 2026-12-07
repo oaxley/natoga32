@@ -180,7 +180,9 @@ build/n32pack -o music.n32 music.json
 build/core/host/vchost --rombios build/core/host/audio.sys music.n32
 ```
 
-The ROM copies the track into Audio RAM with DMA channel 0 and plays it on player 0 at a volume of 340 divided by the number of channels: 85 for a 4-channel MOD, 56 for 6 channels, 42 for 8, as a MOD tracker lowers its master volume with more channels. A 4-channel MOD never clips at 85. It shows the player and chip registers in hex each frame.
+The ROM copies the track into Audio RAM with DMA channel 0 and plays it on player 0 at a volume of 340 divided by the number of channels: 85 for a 4-channel MOD, 56 for 6 channels, 42 for 8, as a MOD tracker lowers its master volume with more channels. A 4-channel MOD never clips at 85. It shows the player and chip registers in hex each frame, and the mask of the voices sounding (`SOUNDING`, bit n = voice n).
+
+The ROM claims FM voices 5 to 7 and sample voices 20 to 22 once at start, as a game claims its sound-effect voices; a player never takes them, so the effects play over the music. Their patches and samples sit in Audio RAM from `0xF_0100`; the sample frames are made by the ROM at start (noise from an LFSR, one cycle of a saw and of a square). `Q` and `R` share FM voice 6, `W` and `I` share FM voice 5: the last key pressed takes the voice.
 
 | Key | Action |
 |-----|--------|
@@ -188,7 +190,14 @@ The ROM copies the track into Audio RAM with DMA channel 0 and plays it on playe
 | `Enter` | Play again from order 0 |
 | `1` to `8` (number row) | Play C-4 to C-5 on FM voice 7, which the ROM claims, while the key is held |
 | `E` | Echo output on or off. Only the FM notes send to the echo: a player's voices cannot |
-| `M` | Mute the sample voices (the music), to hear the FM voice alone |
+| `M` | Mute the sample voices (the music and the sample effects), to hear the FM voices alone |
+| `Q` | Coin, on FM voice 6: an arpeggio macro (+7, then +12 semitones) and a volume macro that falls to silence |
+| `W` | Laser, on FM voice 5: a pitch macro that dives 24 semitones and a TL macro that fades the modulator |
+| `R` | Jump, on FM voice 6: the ROM slides `VOICE_NOTE` up (fine tune +8/128 semitone a frame for 15 frames), then keys off |
+| `T` | Explosion, on sample voice 20: looped noise while held; at the release its volume macro fades it out and the voice stops |
+| `Y` | Engine, on sample voice 21: a looped saw cycle while held; the key off cuts it (no volume macro) |
+| `U` | Pan sweep, on sample voice 22: the ROM moves `VOICE_PAN` from 0 to 256 in 64 frames, then keys off |
+| `I` | Wah, on FM voice 5 while held: the ROM sweeps the TL of operator 2 between 0 and 60 with `VOICE_SET` |
 
 The keys are key positions, so they are the same on every layout. A red message names the problem when the cartridge is missing, has no `ATRK` asset, or the copy fails.
 

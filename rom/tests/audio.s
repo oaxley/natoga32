@@ -20,14 +20,19 @@
 ; - the FM voice sends to the echo: E turns the echo output on and off
 ;   (the voices of a player cannot send to the echo, only the program's);
 ; - SPACE pauses and resumes, ENTER plays the track again from order 0,
-;   M mutes the sample voices (the music) to hear the FM voice alone;
+;   M mutes the sample voices (the music and the sample effects);
+; - sound effects on the program's voices, over the music, as a game plays
+;   them: Q coin (arpeggio macro), W laser (pitch and TL macros), R jump (the
+;   code slides the note), T explosion (noise, fades out at the release),
+;   Y engine (looped, while held), U pan sweep, I wah (VOICE_SET while held);
 ; - each frame, the player and chip registers in hex.
 ;
 ; Audio RAM: track at 0x0_0000, echo buffer at 0xE_0000 (64 KiB), FM patch at
-; 0xF_0000. A track larger than 0xE_0000 bytes is refused.
+; 0xF_0000, sound effects from 0xF_0100. A track larger than 0xE_0000 bytes is
+; refused.
 ;
-; Every routine is a leaf that only uses a0-a7 and t0-t6, so main keeps its
-; state in s0-s11 and no stack is needed.
+; Routines use a0-a7 and t0-t6 (load_effects saves ra on the stack), so main
+; keeps its state in s0-s11.
 
 ;----- Constants
 
@@ -54,7 +59,7 @@
 .equ VALUE_WIDTH,       128             ; 8 glyphs of 16 pixels
 .equ LINE_STEP,         20
 .equ FIRST_LINE_Y,      8
-.equ HELP_Y,            290
+.equ HELP_Y,            250
 .equ MESSAGE_Y,         8
 
 ; Audio RAM layout (offsets)
@@ -323,6 +328,16 @@ set_volume:
     li a2, HELP_Y + 3 * LINE_STEP
     li a3, COLOR_HELP
     call draw_text
+    la a0, help_5
+    li a1, LABEL_X
+    li a2, HELP_Y + 4 * LINE_STEP
+    li a3, COLOR_HELP
+    call draw_text
+    la a0, help_6
+    li a1, LABEL_X
+    li a2, HELP_Y + 5 * LINE_STEP
+    li a3, COLOR_HELP
+    call draw_text
 
     li s5, NO_NOTE                      ; FM key held at the previous frame (0-7)
     li s6, 0                            ; keys held at the previous frame: bit 0 E, 1 M, 2 ENTER, 3 SPACE
@@ -456,6 +471,20 @@ show:
     sw t1, 32(t0)
     sw s2, 36(t0)                       ; asset id
     sw s3, 40(t0)                       ; track length
+    ; the voices sounding: bit v = voice v
+    li t1, 0
+    li t2, 0
+    addi t3, s0, AUDIO_VOICE_BASE
+show_sounding:
+    lw t4, VOICE_STATUS(t3)
+    andi t4, t4, 1
+    sll t4, t4, t2
+    or t1, t1, t4
+    addi t3, t3, AUDIO_VOICE_SIZE
+    addi t2, t2, 1
+    li t4, 24
+    bltu t2, t4, show_sounding
+    sw t1, 44(t0)
 
     la s8, labels
     la s9, labels_end
@@ -1034,6 +1063,7 @@ labels:
     .word lbl_fm
     .word lbl_asset
     .word lbl_length
+    .word lbl_sounding
 labels_end:
 
 lbl_status:     .string "PLAY STATUS"
@@ -1047,11 +1077,14 @@ lbl_mute:       .string "AUDIO MUTE"
 lbl_fm:         .string "FM VOICE 7"
 lbl_asset:      .string "ASSET ID"
 lbl_length:     .string "TRACK BYTES"
+lbl_sounding:   .string "SOUNDING"
 
 help_1:         .string "SPACE PAUSE/RESUME  ENTER RESTART"
 help_2:         .string "1-8 FM NOTES C-4 TO C-5"
-help_3:         .string "E ECHO ON FM NOTES  M MUTE MUSIC"
-help_4:         .string "ESC QUIT"
+help_3:         .string "E ECHO ON FM NOTES  M MUTE SAMPLES"
+help_4:         .string "Q COIN  W LASER  R JUMP  I WAH"
+help_5:         .string "T BOOM  Y ENGINE  U PAN SWEEP"
+help_6:         .string "ESC QUIT"
 
 msg_no_cart:    .string "NO VALID CARTRIDGE"
 msg_no_track:   .string "NO ATRK ASSET IN THE CARTRIDGE"
