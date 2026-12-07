@@ -41,7 +41,7 @@ constexpr u32 HID_Q = 20;
 constexpr u32 HID_W = 26;
 constexpr u32 HID_T = 23;
 constexpr u32 HID_Y = 28;
-constexpr u32 HID_R = 21;
+constexpr u32 HID_J = 13;
 constexpr u32 HID_U = 24;
 constexpr u32 HID_I = 12;
 constexpr u32 HID_SPACE = 44;
@@ -234,8 +234,8 @@ TEST_CASE("Audio test ROM: sound-effect voices", "[rom][audio]") {
         hold(c, HID_T, false);
     }
 
-    SECTION("R: jump, the code slides the note of FM 6 up for 15 frames, then a key off") {
-        press(c, HID_R, 2);
+    SECTION("J: jump, the code slides the note of FM 6 up for 15 frames, then a key off") {
+        press(c, HID_J, 2);
         REQUIRE( sounding(c, FM_COIN) );
         u32 last = voiceReg(c, FM_COIN, VOICE_NOTE) >> 16;
         int rises = 0;
@@ -309,8 +309,8 @@ TEST_CASE("Audio test ROM: sound-effect voices", "[rom][audio]") {
         press(c, HID_SPACE, 2);
     }
 
-    SECTION("R released at once, U pressed twice: nothing stuck") {
-        press(c, HID_R, 1);
+    SECTION("J released at once, U pressed twice: nothing stuck") {
+        press(c, HID_J, 1);
         press(c, HID_U, 2);
         frames(c, 10);
         press(c, HID_U, 2);

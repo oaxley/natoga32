@@ -22,7 +22,7 @@
 ; - SPACE pauses and resumes, ENTER plays the track again from order 0,
 ;   M mutes the sample voices (the music and the sample effects);
 ; - sound effects on the program's voices, over the music, as a game plays
-;   them: Q coin (arpeggio macro), W laser (pitch and TL macros), R jump (the
+;   them: Q coin (arpeggio macro), W laser (pitch and TL macros), J jump (the
 ;   code slides the note), T explosion (noise, fades out at the release),
 ;   Y engine (looped, while held), U pan sweep, I wah (VOICE_SET while held);
 ; - each frame, the player and chip registers in hex.
@@ -75,9 +75,9 @@
 .equ FM_VOICE,          7
 .equ VOICE_MASK,        0x007000E0      ; ours: FM 5, 6, 7 and sample voices 20, 21, 22
 
-; sound effects (keys Q W R T Y U I): their voices and where they sit in Audio RAM
+; sound effects (keys Q W J T Y U I): their voices and where they sit in Audio RAM
 .equ SFX_LASER_VOICE,   5               ; FM: laser (W), wah (I)
-.equ SFX_COIN_VOICE,    6               ; FM: coin (Q), jump (R)
+.equ SFX_COIN_VOICE,    6               ; FM: coin (Q), jump (J)
 .equ SFX_BOOM_VOICE,    20              ; sample: explosion (T)
 .equ SFX_ENGINE_VOICE,  21              ; sample: engine (Y)
 .equ SFX_PAN_VOICE,     22              ; sample: pan sweep (U)
@@ -115,12 +115,12 @@
 .equ HID_E,             8
 .equ HID_I,             12
 .equ HID_Q,             20
-.equ HID_R,             21
+.equ HID_J,             13
 .equ HID_T,             23
 .equ HID_U,             24
 .equ HID_W,             26
 .equ HID_Y,             28
-.equ SFX_KEYS,          (1 << HID_Q) | (1 << HID_W) | (1 << HID_R) | (1 << HID_T) | (1 << HID_Y) | (1 << HID_U) | (1 << HID_I)
+.equ SFX_KEYS,          (1 << HID_Q) | (1 << HID_W) | (1 << HID_J) | (1 << HID_T) | (1 << HID_Y) | (1 << HID_U) | (1 << HID_I)
 .equ COIN_NOTE,         72              ; C-6
 .equ LASER_NOTE,        84              ; C-7
 .equ EFFECT_NOTE,       48              ; C-4: the samples at their own rate
@@ -586,13 +586,13 @@ sfx_y:
 sfx_y_off:
     srli t5, t3, HID_Y
     andi t5, t5, 1
-    beqz t5, sfx_r
+    beqz t5, sfx_j
     li t5, VOICE_KEY_OFF
     sw t5, VOICE_KEY(t4)
-sfx_r:
-    ; R: jump on FM 6, the note slides up for JUMP_FRAMES frames (below)
+sfx_j:
+    ; J: jump on FM 6, the note slides up for JUMP_FRAMES frames (below)
     li a0, SFX_STATE
-    srli t5, t2, HID_R
+    srli t5, t2, HID_J
     andi t5, t5, 1
     beqz t5, sfx_u
     li t4, V_COIN
@@ -944,7 +944,7 @@ fm_patch:
     .byte 0, 1, 0, 28, 31, 10, 3, 6, 8, 1, 0, 0     ; operator 4: body modulator, feedback
 fm_patch_end:
 
-; Sound effects (keys Q W R T Y U I). Macros (10 3.9): target (0 volume, 1 arpeggio, 2 pitch,
+; Sound effects (keys Q W J T Y U I). Macros (10 3.9): target (0 volume, 1 arpeggio, 2 pitch,
 ; 3-6 TL of operator 1-4), length, loop point, release point (255 = none), values; padded to 4 bytes
 
 ; coin (Q, FM 6): a bright bell, arpeggio 0 -> +7 -> +12 and a volume fall to silence
@@ -985,7 +985,7 @@ sfx_laser:
     .byte 0, 0
 sfx_laser_end:
 
-; jump (R, FM 6): a plain square; the code slides the note up
+; jump (J, FM 6): a plain square; the code slides the note up
 .align 2
 sfx_jump:
     .ascii "N32F"
@@ -1082,7 +1082,7 @@ lbl_sounding:   .string "SOUNDING"
 help_1:         .string "SPACE PAUSE/RESUME  ENTER RESTART"
 help_2:         .string "1-8 FM NOTES C-4 TO C-5"
 help_3:         .string "E ECHO ON FM NOTES  M MUTE SAMPLES"
-help_4:         .string "Q COIN  W LASER  R JUMP  I WAH"
+help_4:         .string "Q COIN  W LASER  J JUMP  I WAH"
 help_5:         .string "T BOOM  Y ENGINE  U PAN SWEEP"
 help_6:         .string "ESC QUIT"
 
