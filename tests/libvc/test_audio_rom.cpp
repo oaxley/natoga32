@@ -14,6 +14,7 @@
 
 #include <catch2/catch_all.hpp>
 #include <fstream>
+#include <algorithm>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -40,6 +41,10 @@ constexpr u32 HID_Q = 20;
 constexpr u32 HID_W = 26;
 constexpr u32 HID_T = 23;
 constexpr u32 HID_Y = 28;
+constexpr u32 HID_R = 21;
+constexpr u32 HID_U = 24;
+constexpr u32 HID_I = 12;
+constexpr u32 HID_SPACE = 44;
 
 std::vector<u8> readFile(const char* path)
 {
@@ -229,8 +234,97 @@ TEST_CASE("Audio test ROM: sound-effect voices", "[rom][audio]") {
         hold(c, HID_T, false);
     }
 
+    SECTION("R: jump, the code slides the note of FM 6 up for 15 frames, then a key off") {
+        press(c, HID_R, 2);
+        REQUIRE( sounding(c, FM_COIN) );
+        u32 last = voiceReg(c, FM_COIN, VOICE_NOTE) >> 16;
+        int rises = 0;
+        for (int i = 0; i < 20; ++i) {
+            frames(c, 1);
+            const u32 fine = voiceReg(c, FM_COIN, VOICE_NOTE) >> 16;
+            REQUIRE( fine >= last );
+            rises += fine > last ? 1 : 0;
+            last = fine;
+        }
+        REQUIRE( rises >= 13 );
+        REQUIRE( last >= 14 * 8 );                              // 8/128 semitone per frame
+        frames(c, 60);
+        REQUIRE_FALSE( sounding(c, FM_COIN) );                  // released and faded
+    }
+
+    SECTION("U: pan sweep, the sound goes from the left to the right") {
+        press(c, HID_SPACE, 2);                                 // the music paused: only the sweep
+        frames(c, 2);
+        press(c, HID_U, 2);
+        REQUIRE( sounding(c, S_PAN) );
+        std::vector<i16> buf(2 * 4096);
+        auto balance = [&](int n) {                             // right energy / left energy over n frames
+            while (c.getAudio().takeSamples(buf.data(), 4096) != 0) {
+            }                                                   // drop what came before
+            double l = 0, r = 0;
+            for (int i = 0; i < n; ++i) {
+                c.runFrame();
+                const size_t k = c.getAudio().takeSamples(buf.data(), 4096);
+                for (size_t j = 0; j < k; ++j) {
+                    l += double(buf[2 * j]) * buf[2 * j];
+                    r += double(buf[2 * j + 1]) * buf[2 * j + 1];
+                }
+            }
+            return (r + 1) / (l + 1);
+        };
+        const double start = balance(8);
+        frames(c, 44);
+        const double end = balance(8);
+        REQUIRE( start < 0.25 );
+        REQUIRE( end > 4.0 );
+        frames(c, 20);
+        REQUIRE_FALSE( sounding(c, S_PAN) );                    // keyed off at the end of the sweep
+        press(c, HID_SPACE, 2);                                 // the music again
+    }
+
+    SECTION("I: wah, VOICE_SET sweeps the modulator of FM 5 while held") {
+        press(c, HID_SPACE, 2);                                 // the music paused: only the wah
+        hold(c, HID_I, true);
+        frames(c, 3);
+        REQUIRE( sounding(c, FM_LASER) );
+        // the brightness (sign changes per frame) follows the TL of the modulator, 0 <-> 60 by 2 a frame
+        std::vector<i16> buf(2 * 4096);
+        int lo = 1 << 30, hi = 0;
+        for (int i = 0; i < 60; ++i) {
+            while (c.getAudio().takeSamples(buf.data(), 4096) != 0) {
+            }
+            c.runFrame();
+            const size_t k = c.getAudio().takeSamples(buf.data(), 4096);
+            int changes = 0;
+            for (size_t j = 1; j < k; ++j) {
+                changes += (buf[2 * j] < 0) != (buf[2 * j - 2] < 0) ? 1 : 0;
+            }
+            lo = std::min(lo, changes);
+            hi = std::max(hi, changes);
+        }
+        REQUIRE( hi >= lo + 4 );
+        hold(c, HID_I, false);
+        frames(c, 60);
+        REQUIRE_FALSE( sounding(c, FM_LASER) );
+        press(c, HID_SPACE, 2);
+    }
+
+    SECTION("R released at once, U pressed twice: nothing stuck") {
+        press(c, HID_R, 1);
+        press(c, HID_U, 2);
+        frames(c, 10);
+        press(c, HID_U, 2);
+        frames(c, 140);
+        REQUIRE_FALSE( sounding(c, FM_COIN) );
+        REQUIRE_FALSE( sounding(c, S_PAN) );
+    }
+
     // in every section: no error, and the music kept its voices
     frames(c, 2);
     REQUIRE( reg(c, AUDIO_ERROR) == 0 );
-    REQUIRE( reg(c, AUDIO_PLAYER_BASE + PLAY_VOICES) == play_voices );
+    const u32 voices = reg(c, AUDIO_PLAYER_BASE + PLAY_VOICES);
+    REQUIRE( (voices & 0x0070'00E0) == 0 );
+    if ((reg(c, AUDIO_PLAYER_BASE + PLAY_STATUS) & 3) == 1) {       // still playing (the track is short)
+        REQUIRE( voices == play_voices );
+    }
 }

@@ -119,6 +119,23 @@
 .equ COIN_NOTE,         72              ; C-6
 .equ LASER_NOTE,        84              ; C-7
 .equ EFFECT_NOTE,       48              ; C-4: the samples at their own rate
+.equ JUMP_NOTE,         48              ; C-4, slid up by the code
+.equ JUMP_FRAMES,       15
+.equ JUMP_STEP,         8               ; fine tune per frame, 1/128 semitone
+.equ PAN_STEP,          4               ; 0 -> 256 in 64 frames
+.equ WAH_NOTE,          45              ; A-3
+.equ WAH_STEP,          2               ; TL of operator 2, 0 <-> WAH_TL_MAX
+.equ WAH_TL_MAX,        60
+.equ WAH_SET_TL2,       0x13 << 24      ; VOICE_SET id: operator 2, field 3 (TL)
+; the state of the code-driven effects, one word each
+.equ SFX_STATE,         MMAP_HEAP + 128
+.equ JUMP_LEFT,         0               ; frames of slide left, 0 = none
+.equ JUMP_FINE,         4
+.equ PAN_ON,            8               ; 1 while the pan sweeps
+.equ PAN_VALUE,         12
+.equ WAH_ON,            16              ; 1 while I is held
+.equ WAH_TL,            20
+.equ WAH_DIR,           24
 .equ HID_M,             16
 .equ HID_ENTER,         40
 .equ HID_SPACE,         44
@@ -310,6 +327,10 @@ set_volume:
     li s5, NO_NOTE                      ; FM key held at the previous frame (0-7)
     li s6, 0                            ; keys held at the previous frame: bit 0 E, 1 M, 2 ENTER, 3 SPACE
     li s4, 0                            ; effect keys held at the previous frame (SFX_KEYS bits)
+    li t0, SFX_STATE
+    sw zero, JUMP_LEFT(t0)
+    sw zero, PAN_ON(t0)
+    sw zero, WAH_ON(t0)
 
 main_loop:
     li a0, HW_VBLANK
@@ -484,6 +505,8 @@ sfx_keys:
     srli t4, t2, HID_Q
     andi t4, t4, 1
     beqz t4, sfx_w
+    li t4, SFX_STATE
+    sw zero, JUMP_LEFT(t4)              ; the coin takes FM 6 from a jump
     li t4, V_COIN
     li t5, SFX_COIN_OFFSET
     sw t5, VOICE_INSTR(t4)
@@ -496,6 +519,8 @@ sfx_w:
     srli t4, t2, HID_W
     andi t4, t4, 1
     beqz t4, sfx_t
+    li t4, SFX_STATE
+    sw zero, WAH_ON(t4)                 ; the laser takes FM 5 from a wah
     li t4, V_LASER
     li t5, SFX_LASER_OFFSET
     sw t5, VOICE_INSTR(t4)
@@ -532,9 +557,117 @@ sfx_y:
 sfx_y_off:
     srli t5, t3, HID_Y
     andi t5, t5, 1
-    beqz t5, sfx_done
+    beqz t5, sfx_r
     li t5, VOICE_KEY_OFF
     sw t5, VOICE_KEY(t4)
+sfx_r:
+    ; R: jump on FM 6, the note slides up for JUMP_FRAMES frames (below)
+    li a0, SFX_STATE
+    srli t5, t2, HID_R
+    andi t5, t5, 1
+    beqz t5, sfx_u
+    li t4, V_COIN
+    li t5, SFX_JUMP_OFFSET
+    sw t5, VOICE_INSTR(t4)
+    li t5, JUMP_NOTE
+    sw t5, VOICE_NOTE(t4)
+    li t5, VOICE_KEY_ON
+    sw t5, VOICE_KEY(t4)
+    li t5, JUMP_FRAMES
+    sw t5, JUMP_LEFT(a0)
+    sw zero, JUMP_FINE(a0)
+sfx_u:
+    ; U: pan sweep on sample 22, from the left (below)
+    srli t5, t2, HID_U
+    andi t5, t5, 1
+    beqz t5, sfx_i
+    li t4, V_PAN
+    sw zero, VOICE_PAN(t4)
+    li t5, EFFECT_NOTE
+    sw t5, VOICE_NOTE(t4)
+    li t5, VOICE_KEY_ON
+    sw t5, VOICE_KEY(t4)
+    li t5, 1
+    sw t5, PAN_ON(a0)
+    sw zero, PAN_VALUE(a0)
+sfx_i:
+    ; I: wah on FM 5 while held, the TL of its modulator swept (below)
+    li t4, V_LASER
+    srli t5, t2, HID_I
+    andi t5, t5, 1
+    beqz t5, sfx_i_off
+    li t5, SFX_WAH_OFFSET
+    sw t5, VOICE_INSTR(t4)
+    li t5, WAH_NOTE
+    sw t5, VOICE_NOTE(t4)
+    li t5, VOICE_KEY_ON
+    sw t5, VOICE_KEY(t4)
+    li t5, 1
+    sw t5, WAH_ON(a0)
+    sw zero, WAH_TL(a0)
+    li t5, WAH_STEP
+    sw t5, WAH_DIR(a0)
+sfx_i_off:
+    srli t5, t3, HID_I
+    andi t5, t5, 1
+    beqz t5, sfx_jump_step
+    lw t5, WAH_ON(a0)
+    beqz t5, sfx_jump_step              ; the laser took the voice: leave it alone
+    sw zero, WAH_ON(a0)
+    li t5, VOICE_KEY_OFF
+    sw t5, VOICE_KEY(t4)
+
+    ; once per frame, the code-driven effects
+sfx_jump_step:
+    lw t5, JUMP_LEFT(a0)
+    beqz t5, sfx_pan_step
+    addi t5, t5, -1
+    sw t5, JUMP_LEFT(a0)
+    li t4, V_COIN
+    bnez t5, sfx_jump_slide
+    li t5, VOICE_KEY_OFF                ; end of the slide
+    sw t5, VOICE_KEY(t4)
+    j sfx_pan_step
+sfx_jump_slide:
+    lw t5, JUMP_FINE(a0)
+    addi t5, t5, JUMP_STEP
+    sw t5, JUMP_FINE(a0)
+    slli t5, t5, 16                     ; fine tune bits 16-31
+    ori t5, t5, JUMP_NOTE
+    sw t5, VOICE_NOTE(t4)
+sfx_pan_step:
+    lw t5, PAN_ON(a0)
+    beqz t5, sfx_wah_step
+    li t4, V_PAN
+    lw t5, PAN_VALUE(a0)
+    addi t5, t5, PAN_STEP
+    sw t5, PAN_VALUE(a0)
+    sw t5, VOICE_PAN(t4)
+    li t6, 256
+    bltu t5, t6, sfx_wah_step
+    sw zero, PAN_ON(a0)                 ; right side reached: done
+    li t5, VOICE_KEY_OFF
+    sw t5, VOICE_KEY(t4)
+sfx_wah_step:
+    lw t5, WAH_ON(a0)
+    beqz t5, sfx_done
+    li t4, V_LASER
+    lw t5, WAH_TL(a0)
+    lw t6, WAH_DIR(a0)
+    add t5, t5, t6
+    li t6, WAH_TL_MAX
+    blt t5, t6, sfx_wah_low
+    li t6, -WAH_STEP                    ; top: go down
+    sw t6, WAH_DIR(a0)
+sfx_wah_low:
+    bgtz t5, sfx_wah_set
+    li t6, WAH_STEP                     ; bottom: go up
+    sw t6, WAH_DIR(a0)
+sfx_wah_set:
+    sw t5, WAH_TL(a0)
+    li t6, WAH_SET_TL2
+    or t6, t6, t5
+    sw t6, VOICE_SET(t4)
 sfx_done:
     ret
 
