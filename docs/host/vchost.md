@@ -160,7 +160,8 @@ If the console goes to the Error state, the window stays open and no message is 
 In a window, the host opens the default audio device through SDL3: a stream of signed 16-bit stereo at 48 kHz.
 After each frame, it pushes the 800 frames of sound the console made with `vc_getAudioSamples`. SDL plays them from its own thread.
 
-- If the stream runs empty, SDL plays silence.
+- The amount queued paces the console frames (see [Frame pacing](#frame-pacing)): 2 to 3 frames of sound stay queued, so the stream does not run empty.
+- If the stream runs empty anyway (the host is too slow, for example), SDL plays silence.
 - If more than 4 frames of sound (3,200 stereo frames, about 67 ms) are queued, the host clears the queue before it pushes: the sound catches up with the picture.
 - `R` (reset) clears the queue too.
 - With no audio device, or a device that does not start, the host prints `No audio output (<reason>), running silent` (or `Audio device did not start`) and runs without sound.
@@ -196,15 +197,26 @@ The keys are key positions, so they are the same on every layout. A red message 
 The console runs 60 frames per second (300,000 cycles of the 18 MHz clock per frame).
 Only the windowed mode paces the frames.
 
-| Case | What paces the frames |
-|------|-----------------------|
-| VSync available | `SDL_SetRenderVSync(renderer, 1)` worked: the display refresh paces the loop, one console frame per refresh |
+| Case | What paces the loop |
+|------|---------------------|
+| VSync available | `SDL_SetRenderVSync(renderer, 1)` worked: the display refresh paces the loop |
 | VSync unavailable | A timer at 60 fps, from `FramePacer` |
 
-In the first case the host does not check the refresh rate of the display.
-A display that is not at 60 Hz changes the speed of the console.
+With a sound device, the sound decides how many console frames each pass of the loop runs, so the console keeps its speed (60 frames per second of sound) on any display, and the sound has no gaps.
+Before each pass, the host reads how much sound is queued in the SDL stream:
 
-In the second case the host prints `VSync unavailable (<reason>), using a timer at 60 fps` and waits with `SDL_DelayPrecise`.
+| Queued | Console frames this pass |
+|--------|--------------------------|
+| Less than 2 frames (1,600 stereo frames) | 2 |
+| 2 to 3 frames (1,600 to 2,400) | 1 |
+| More than 3 frames | 0: the last picture is shown again |
+
+So 2 to 3 frames of sound (33 to 50 ms) are always waiting.
+On a 59.94 Hz display the host runs an extra frame now and then; on a 75 Hz or 144 Hz display it skips passes.
+With no sound device (or `--no-audio`) each pass runs one frame, and a display that is not at 60 Hz changes the speed of the console.
+The rules are `consoleFramesToRun` in `core/host/src/audio_output.h`.
+
+In the timer case the host prints `VSync unavailable (<reason>), using a timer at 60 fps` and waits with `SDL_DelayPrecise`.
 `FramePacer` (`core/host/src/frame_pacer.h`) has no SDL call and works in nanoseconds:
 
 - the frame N ends at `start + N / 60` seconds, computed from the start, so the timer does not drift;

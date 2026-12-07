@@ -167,9 +167,14 @@ int ConsoleRunner::runWindowed()
                 }
             }
 
-            vc_runFrame(console_);
-            input->afterFrame();
-            audio.pushFrame(console_);
+            // the sound queue says how many console frames this refresh needs (0, 1 or 2):
+            // 60 console frames per second of sound, whatever the display rate (10 3.14)
+            const int frames = audio.framesToRun();
+            for (int f = 0; f < frames; ++f) {
+                vc_runFrame(console_);
+                input->afterFrame();
+                audio.pushFrame(console_);
+            }
 
             uint32_t w = 0, h = 0;
             vc_getVideoSize(console_, &w, &h);

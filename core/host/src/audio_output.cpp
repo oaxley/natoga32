@@ -60,6 +60,11 @@ void AudioOutput::clear()
     }
 }
 
+int AudioOutput::framesToRun() const
+{
+    return stream_ ? consoleFramesToRun(SDL_GetAudioStreamQueued(stream_)) : 1;
+}
+
 void AudioOutput::pushFrame(VC_Console_t* console)
 {
     if (stream_ && audioQueueTooLong(SDL_GetAudioStreamQueued(stream_))) {

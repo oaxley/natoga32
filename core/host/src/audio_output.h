@@ -39,6 +39,25 @@ inline bool audioQueueTooLong(int queued_bytes)
     return queued_bytes > static_cast<int>(AUDIO_MAX_QUEUED_FRAMES * AUDIO_FRAME_BYTES);
 }
 
+// The sound paces the console: the host keeps 2 to 3 frames of sound queued, so the device never runs
+// empty and the console runs 60 frames per second of sound whatever the display rate (10 3.14)
+constexpr size_t AUDIO_QUEUE_LOW_FRAMES = 2 * AUDIO_FRAMES_PER_VIDEO_FRAME;    // 1,600
+constexpr size_t AUDIO_QUEUE_HIGH_FRAMES = 3 * AUDIO_FRAMES_PER_VIDEO_FRAME;   // 2,400
+
+// Console frames to run at this display refresh, from the bytes queued in the stream before it:
+// under 2 frames -> 2, up to 3 frames -> 1, more -> 0 (the picture is shown again).
+// A negative count (SDL error) runs 1 frame, as when there is no sound
+inline int consoleFramesToRun(int queued_bytes)
+{
+    if (queued_bytes < 0) {
+        return 1;
+    }
+    if (queued_bytes < static_cast<int>(AUDIO_QUEUE_LOW_FRAMES * AUDIO_FRAME_BYTES)) {
+        return 2;
+    }
+    return queued_bytes <= static_cast<int>(AUDIO_QUEUE_HIGH_FRAMES * AUDIO_FRAME_BYTES) ? 1 : 0;
+}
+
 
 //----- AudioOutput
 //
@@ -64,6 +83,9 @@ public:
 
     // drop what is queued and not played yet (console reset)
     void clear();
+
+    // console frames to run at this display refresh (consoleFramesToRun); 1 when silent
+    int framesToRun() const;
 
 private:
     SDL_AudioStream* stream_ = nullptr;
