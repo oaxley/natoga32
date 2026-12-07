@@ -108,6 +108,17 @@
 
 ; key positions (USB HID usage ids)
 .equ HID_E,             8
+.equ HID_I,             12
+.equ HID_Q,             20
+.equ HID_R,             21
+.equ HID_T,             23
+.equ HID_U,             24
+.equ HID_W,             26
+.equ HID_Y,             28
+.equ SFX_KEYS,          (1 << HID_Q) | (1 << HID_W) | (1 << HID_R) | (1 << HID_T) | (1 << HID_Y) | (1 << HID_U) | (1 << HID_I)
+.equ COIN_NOTE,         72              ; C-6
+.equ LASER_NOTE,        84              ; C-7
+.equ EFFECT_NOTE,       48              ; C-4: the samples at their own rate
 .equ HID_M,             16
 .equ HID_ENTER,         40
 .equ HID_SPACE,         44
@@ -298,6 +309,7 @@ set_volume:
 
     li s5, NO_NOTE                      ; FM key held at the previous frame (0-7)
     li s6, 0                            ; keys held at the previous frame: bit 0 E, 1 M, 2 ENTER, 3 SPACE
+    li s4, 0                            ; effect keys held at the previous frame (SFX_KEYS bits)
 
 main_loop:
     li a0, HW_VBLANK
@@ -399,6 +411,8 @@ fm_note_on:
 
     ; the values of the table, then one line each: label, value in hex
 show:
+    call sfx_keys
+
     li t0, VALUES
     lw t1, P0_STATUS(s0)
     sw t1, 0(t0)
@@ -453,6 +467,76 @@ show_loop:
     addi s11, s11, LINE_STEP
     bne s8, s9, show_loop
     j main_loop
+
+;----- sfx_keys: the sound effects, from the keys pressed and released since the last frame (s4)
+
+sfx_keys:
+    lw t0, KEY_HELD0(s1)
+    li t1, SFX_KEYS
+    and t0, t0, t1
+    not t1, s4
+    and t2, t0, t1                      ; t2 = pressed this frame
+    not t1, t0
+    and t3, s4, t1                      ; t3 = released this frame
+    mv s4, t0
+
+    ; Q: coin on FM 6 (a key on while it sounds starts it again)
+    srli t4, t2, HID_Q
+    andi t4, t4, 1
+    beqz t4, sfx_w
+    li t4, V_COIN
+    li t5, SFX_COIN_OFFSET
+    sw t5, VOICE_INSTR(t4)
+    li t5, COIN_NOTE
+    sw t5, VOICE_NOTE(t4)
+    li t5, VOICE_KEY_ON
+    sw t5, VOICE_KEY(t4)
+sfx_w:
+    ; W: laser on FM 5
+    srli t4, t2, HID_W
+    andi t4, t4, 1
+    beqz t4, sfx_t
+    li t4, V_LASER
+    li t5, SFX_LASER_OFFSET
+    sw t5, VOICE_INSTR(t4)
+    li t5, LASER_NOTE
+    sw t5, VOICE_NOTE(t4)
+    li t5, VOICE_KEY_ON
+    sw t5, VOICE_KEY(t4)
+sfx_t:
+    ; T: explosion on sample 20, key on at the press, key off at the release
+    li t4, V_BOOM
+    srli t5, t2, HID_T
+    andi t5, t5, 1
+    beqz t5, sfx_t_off
+    li t5, EFFECT_NOTE
+    sw t5, VOICE_NOTE(t4)
+    li t5, VOICE_KEY_ON
+    sw t5, VOICE_KEY(t4)
+sfx_t_off:
+    srli t5, t3, HID_T
+    andi t5, t5, 1
+    beqz t5, sfx_y
+    li t5, VOICE_KEY_OFF
+    sw t5, VOICE_KEY(t4)
+sfx_y:
+    ; Y: engine on sample 21, while held
+    li t4, V_ENGINE
+    srli t5, t2, HID_Y
+    andi t5, t5, 1
+    beqz t5, sfx_y_off
+    li t5, EFFECT_NOTE
+    sw t5, VOICE_NOTE(t4)
+    li t5, VOICE_KEY_ON
+    sw t5, VOICE_KEY(t4)
+sfx_y_off:
+    srli t5, t3, HID_Y
+    andi t5, t5, 1
+    beqz t5, sfx_done
+    li t5, VOICE_KEY_OFF
+    sw t5, VOICE_KEY(t4)
+sfx_done:
+    ret
 
 ;----- copy_words(a0 = source, a1 = end, a2 = destination): word by word, a1 - a0 a multiple of 4
 

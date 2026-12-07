@@ -35,6 +35,12 @@ constexpr u32 S_BOOM = 20;
 constexpr u32 S_ENGINE = 21;
 constexpr u32 S_PAN = 22;
 
+// HID usage ids of the keys
+constexpr u32 HID_Q = 20;
+constexpr u32 HID_W = 26;
+constexpr u32 HID_T = 23;
+constexpr u32 HID_Y = 28;
+
 std::vector<u8> readFile(const char* path)
 {
     std::ifstream f(path, std::ios::binary);
@@ -77,6 +83,16 @@ u32 voiceReg(Console& c, u32 v, u32 offset)
     return reg(c, AUDIO_VOICE_BASE + v * AUDIO_VOICE_SIZE + offset);
 }
 
+bool sounding(Console& c, u32 v)
+{
+    return (voiceReg(c, v, VOICE_STATUS) & 1) != 0;
+}
+
+i32 macroPitch(Console& c, u32 v)
+{
+    return c.getAudio().voiceMacros(v).output().pitch128;
+}
+
 std::string magic(Console& c, u32 offset)
 {
     std::string s;
@@ -91,6 +107,19 @@ void frames(Console& c, int n)
     for (int i = 0; i < n; ++i) {
         c.runFrame();
     }
+}
+
+void hold(Console& c, u32 key, bool held)
+{
+    c.getInput().setKeyHeld(key, held);
+}
+
+// press for `held` frames, then release
+void press(Console& c, u32 key, int held)
+{
+    hold(c, key, true);
+    frames(c, held);
+    hold(c, key, false);
 }
 
 } // namespace
@@ -128,4 +157,80 @@ TEST_CASE("Audio test ROM: sound-effect voices", "[rom][audio]") {
         }
         REQUIRE( (play_voices & 0x0070'00E0) == 0 );               // never the music's voices
     }
+
+    // the program sees a key one frame after it is latched; a macro steps every 960 samples (1.2 frames)
+
+    SECTION("Q: coin, arpeggio 0 -> +7 -> +12 on FM 6") {
+        hold(c, HID_Q, true);
+        frames(c, 2);
+        hold(c, HID_Q, false);
+        REQUIRE( sounding(c, FM_COIN) );
+        bool seen7 = false;
+        for (int i = 0; i < 15; ++i) {
+            seen7 = seen7 || macroPitch(c, FM_COIN) == 7 * 128;
+            frames(c, 1);
+        }
+        REQUIRE( seen7 );
+        REQUIRE( macroPitch(c, FM_COIN) == 12 * 128 );           // the last value holds
+    }
+
+    SECTION("Q pressed again while it sounds: the coin starts again") {
+        press(c, HID_Q, 2);
+        frames(c, 15);
+        REQUIRE( macroPitch(c, FM_COIN) == 12 * 128 );
+        press(c, HID_Q, 2);
+        REQUIRE( macroPitch(c, FM_COIN) < 12 * 128 );            // the arpeggio from its start
+        REQUIRE( reg(c, AUDIO_ERROR) == 0 );
+    }
+
+    SECTION("W: laser, the pitch macro dives 24 semitones on FM 5") {
+        press(c, HID_W, 2);
+        REQUIRE( sounding(c, FM_LASER) );
+        i32 last = macroPitch(c, FM_LASER);
+        int falls = 0;
+        for (int i = 0; i < 25; ++i) {
+            frames(c, 1);
+            const i32 now = macroPitch(c, FM_LASER);
+            REQUIRE( now <= last );
+            falls += now < last ? 1 : 0;
+            last = now;
+        }
+        REQUIRE( falls >= 10 );
+        REQUIRE( last == -24 * 128 );
+    }
+
+    SECTION("T: explosion sounds while held, fades out after the key off") {
+        hold(c, HID_T, true);
+        frames(c, 20);
+        REQUIRE( sounding(c, S_BOOM) );                         // the loop holds it
+        hold(c, HID_T, false);
+        frames(c, 3);
+        REQUIRE( sounding(c, S_BOOM) );                         // the release part runs
+        frames(c, 40);
+        REQUIRE_FALSE( sounding(c, S_BOOM) );                   // ends on volume 0: stopped
+    }
+
+    SECTION("Y: engine sounds while held, stops at the key off") {
+        hold(c, HID_Y, true);
+        frames(c, 20);
+        REQUIRE( sounding(c, S_ENGINE) );
+        hold(c, HID_Y, false);
+        frames(c, 3);
+        REQUIRE_FALSE( sounding(c, S_ENGINE) );                 // no volume macro: the key off cuts
+    }
+
+    SECTION("Q and T together: both sound") {
+        hold(c, HID_Q, true);
+        hold(c, HID_T, true);
+        frames(c, 3);
+        REQUIRE( sounding(c, FM_COIN) );
+        REQUIRE( sounding(c, S_BOOM) );
+        hold(c, HID_Q, false);
+        hold(c, HID_T, false);
+    }
+
+    // in every section: no error, and the music kept its voices
+    frames(c, 2);
+    REQUIRE( reg(c, AUDIO_ERROR) == 0 );
+    REQUIRE( reg(c, AUDIO_PLAYER_BASE + PLAY_VOICES) == play_voices );
 }
