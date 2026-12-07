@@ -69,7 +69,10 @@
 
 .equ FM_VOICE,          7
 .equ FM_MASK,           0x80            ; 1 << FM_VOICE
-.equ PLAY_VOLUME_VALUE, 85              ; 0-256: 256 / 3, a 4-channel MOD cannot clip
+.equ PLAY_VOLUME_SUM,   340             ; PLAY_VOLUME = 340 / channels: 85 for 4, 56 for 6, 42 for 8;
+                                        ; a 4-channel MOD at 85 cannot clip, more channels get less each
+.equ TRACK_FM_CHANNELS, 6               ; N32T header: FM channels, then sample channels (bytes)
+.equ TRACK_SAMPLE_CHANNELS, 7
 .equ FM_VOLUME_VALUE,   40              ; 0-64: room for the music
 .equ NO_NOTE,           0xFF
 
@@ -220,8 +223,17 @@ copy_patch:
     li t0, AUDIO_MUTE_ECHO
     sw t0, AUDIO_MUTE(s0)
 
-    ; play from order 0, at a third of the volume: with the soft pan, a side gets 2 full and 2 half channels
-    li t0, PLAY_VOLUME_VALUE
+    ; play from order 0, at 340 / channels: with the soft pan, a side of a 4-channel MOD gets 2 full and
+    ; 2 half channels, so 85 cannot clip; 8 channels get half of that, as in a MOD tracker
+    li t0, MMAP_AUDIO_RAM + TRACK_OFFSET
+    lbu t1, TRACK_FM_CHANNELS(t0)
+    lbu t2, TRACK_SAMPLE_CHANNELS(t0)
+    add t1, t1, t2                      ; at least 1: the player refuses a track with no channel
+    li t0, PLAY_VOLUME_SUM
+    bnez t1, set_volume
+    li t1, 1
+set_volume:
+    divu t0, t0, t1
     sw t0, P0_VOLUME(s0)
     li t0, TRACK_OFFSET
     sw t0, P0_TRACK(s0)

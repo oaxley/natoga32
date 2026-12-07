@@ -180,7 +180,7 @@ build/n32pack -o music.n32 music.json
 build/core/host/vchost --rombios build/core/host/audio.sys music.n32
 ```
 
-The ROM copies the track into Audio RAM with DMA channel 0 and plays it on player 0 at a third of the volume (85), so a 4-channel MOD never clips. It shows the player and chip registers in hex each frame.
+The ROM copies the track into Audio RAM with DMA channel 0 and plays it on player 0 at a volume of 340 divided by the number of channels: 85 for a 4-channel MOD, 56 for 6 channels, 42 for 8, as a MOD tracker lowers its master volume with more channels. A 4-channel MOD never clips at 85. It shows the player and chip registers in hex each frame.
 
 | Key | Action |
 |-----|--------|
