@@ -333,6 +333,15 @@ vc::Input* inputOf(VC_Console_t* console)
 
 } // namespace
 
+size_t vc_getAudioSamples(VC_Console_t* console, int16_t* out, size_t max_frames)
+{
+    if (!console || !console->ptr || console->ptr->getState() == vc::ConsoleState::Uninitialized
+        || out == nullptr || max_frames == 0) {
+        return 0;
+    }
+    return console->ptr->getAudio().takeSamples(out, max_frames);
+}
+
 void vc_setPadConnected(VC_Console_t* console, uint32_t n, bool connected, bool can_rumble)
 {
     if (auto* in = inputOf(console)) {

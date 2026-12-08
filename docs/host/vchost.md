@@ -21,7 +21,7 @@ The build puts `rombios.sys` next to `vchost`, see [Building](../overview/buildi
 ## Command line
 
 ```text
-vchost [--help] [--version] [--debug] [--debug-port PORT] [--rombios FILENAME] [--superscalar] [--frames N] [file]
+vchost [--help] [--version] [--debug] [--debug-port PORT] [--rombios FILENAME] [--superscalar] [--no-audio] [--frames N] [file]
 ```
 
 | Option | Default | Meaning |
@@ -29,6 +29,7 @@ vchost [--help] [--version] [--debug] [--debug-port PORT] [--rombios FILENAME] [
 | `file` | none | Cartridge file (`.n32`). At most one. See [Cartridge](#cartridge) |
 | `--rombios FILENAME` | `rombios.sys` in the directory of the executable | Boot ROM file |
 | `--superscalar` | off | Opens a 1280 x 768 window: the display is scaled x2 |
+| `--no-audio` | off | Opens no audio device. See [Sound](#sound) |
 | `--frames N` | `0` | `N > 0`: run N frames without a window, then exit. `0`: open a window. `N < 0` is an error |
 | `--debug` | off | Accepted, no effect yet |
 | `--debug-port PORT` | `2600` | Accepted, no effect yet |
@@ -154,20 +155,77 @@ The headless mode does not wait: it runs as fast as the machine allows.
 In a window, the host does not check the state of the console after a frame.
 If the console goes to the Error state, the window stays open and no message is printed.
 
+## Sound
+
+In a window, the host opens the default audio device through SDL3: a stream of signed 16-bit stereo at 48 kHz.
+After each frame, it pushes the 800 frames of sound the console made with `vc_getAudioSamples`. SDL plays them from its own thread.
+
+- The amount queued paces the console frames (see [Frame pacing](#frame-pacing)): 2 to 3 frames of sound stay queued, so the stream does not run empty.
+- If the stream runs empty anyway (the host is too slow, for example), SDL plays silence.
+- If more than 4 frames of sound (3,200 stereo frames, about 67 ms) are queued, the host clears the queue before it pushes: the sound catches up with the picture.
+- `R` (reset) clears the queue too.
+- With no audio device, or a device that does not start, the host prints `No audio output (<reason>), running silent` (or `Audio device did not start`) and runs without sound.
+- `--no-audio` opens no device. The console still makes its samples.
+
+The headless mode opens no audio device. The console still makes the samples, the same as in a window.
+
+### Testing the sound
+
+The build makes a second test ROM next to `vchost`, `audio.sys` (source `rom/tests/audio.s`). It plays the first `ATRK` asset of the cartridge, so it needs a cartridge made from a `.mod` file.
+`rom/tests/music.json` and `rom/tests/music.s` are a template: copy them next to a `.mod` file named `music.mod`, then:
+
+```bash
+build/n32asm music.s -f rscv -o music.rscv
+build/n32pack -o music.n32 music.json
+build/core/host/vchost --rombios build/core/host/audio.sys music.n32
+```
+
+The ROM copies the track into Audio RAM with DMA channel 0 and plays it on player 0 at a volume of 340 divided by the number of channels: 85 for a 4-channel MOD, 56 for 6 channels, 42 for 8, as a MOD tracker lowers its master volume with more channels. A 4-channel MOD never clips at 85. It shows the player and chip registers in hex each frame, and the mask of the voices sounding (`SOUNDING`, bit n = voice n).
+
+The ROM claims FM voices 5 to 7 and sample voices 20 to 22 once at start, as a game claims its sound-effect voices; a player never takes them, so the effects play over the music. Their patches and samples sit in Audio RAM from `0xF_0100`; the sample frames are made by the ROM at start (noise from an LFSR, one cycle of a saw and of a square). `Q` and `J` share FM voice 6, `W` and `I` share FM voice 5: the last key pressed takes the voice. A track with 13 to 16 sample channels needs sample voices 20 to 22: the ROM then gives them back to the player, and `T`, `Y` and `U` do nothing (the help line says so in red).
+
+| Key | Action |
+|-----|--------|
+| `Space` | Pause, resume, or play again when the track has ended |
+| `Enter` | Play again from order 0 |
+| `1` to `8` (number row) | Play C-4 to C-5 on FM voice 7, which the ROM claims, while the key is held |
+| `E` | Echo output on or off. Only the notes of keys 1-8 send to the echo: the effects do not, and a player's voices cannot |
+| `M` | Mute the sample voices (the music and the sample effects), to hear the FM voices alone |
+| `Q` | Coin, on FM voice 6: an arpeggio macro (+7, then +12 semitones) and a volume macro that falls to silence |
+| `W` | Laser, on FM voice 5: a pitch macro that dives 24 semitones and a TL macro that fades the modulator |
+| `J` | Jump, on FM voice 6: the ROM slides `VOICE_NOTE` up (fine tune +8/128 semitone a frame for 14 frames), then keys off on the 15th |
+| `T` | Explosion, on sample voice 20: looped noise while held; at the release its volume macro fades it out and the voice stops |
+| `Y` | Engine, on sample voice 21: a looped saw cycle while held; the key off cuts it (no volume macro) |
+| `U` | Pan sweep, on sample voice 22: the ROM moves `VOICE_PAN` from 0 to 256 in 64 frames, then keys off |
+| `I` | Wah, on FM voice 5 while held: the ROM sweeps the TL of operator 2 between 0 and 60 with `VOICE_SET` |
+
+The keys are key positions, so they are the same on every layout. A red message names the problem when the cartridge is missing, has no `ATRK` asset, or the copy fails.
+
 ## Frame pacing
 
 The console runs 60 frames per second (300,000 cycles of the 18 MHz clock per frame).
 Only the windowed mode paces the frames.
 
-| Case | What paces the frames |
-|------|-----------------------|
-| VSync available | `SDL_SetRenderVSync(renderer, 1)` worked: the display refresh paces the loop, one console frame per refresh |
+| Case | What paces the loop |
+|------|---------------------|
+| VSync available | `SDL_SetRenderVSync(renderer, 1)` worked: the display refresh paces the loop |
 | VSync unavailable | A timer at 60 fps, from `FramePacer` |
 
-In the first case the host does not check the refresh rate of the display.
-A display that is not at 60 Hz changes the speed of the console.
+With a sound device, the sound decides how many console frames each pass of the loop runs, so the console keeps its speed (60 frames per second of sound) on any display, and the sound has no gaps.
+Before each pass, the host reads how much sound is queued in the SDL stream:
 
-In the second case the host prints `VSync unavailable (<reason>), using a timer at 60 fps` and waits with `SDL_DelayPrecise`.
+| Queued | Console frames this pass |
+|--------|--------------------------|
+| Less than 2 frames (1,600 stereo frames) | 2 |
+| 2 to 3 frames (1,600 to 2,400) | 1 |
+| More than 3 frames | 0: the last picture is shown again |
+
+So 2 to 3 frames of sound (33 to 50 ms) are always waiting.
+On a 59.94 Hz display the host runs an extra frame now and then; on a 75 Hz or 144 Hz display it skips passes.
+With no sound device (or `--no-audio`) each pass runs one frame, and a display that is not at 60 Hz changes the speed of the console.
+The rules are `consoleFramesToRun` in `core/host/src/audio_output.h`.
+
+In the timer case the host prints `VSync unavailable (<reason>), using a timer at 60 fps` and waits with `SDL_DelayPrecise`.
 `FramePacer` (`core/host/src/frame_pacer.h`) has no SDL call and works in nanoseconds:
 
 - the frame N ends at `start + N / 60` seconds, computed from the start, so the timer does not drift;

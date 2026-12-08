@@ -139,6 +139,15 @@ The value formats are those of the registers, see [Inputs](inputs.md). An out-of
 A button pressed and released between two frames is seen pressed for one frame.
 A host that records these calls per frame and makes them again before the same frames gets the same run.
 
+## Audio
+
+| Function | What it does |
+|----------|--------------|
+| `size_t vc_getAudioSamples(console, out, max_frames)` | Copies up to `max_frames` stereo frames (signed 16-bit, left then right, 48 kHz) made since the last call, removes them, and returns how many it copied. 0 if the console is not initialized. `out` may be `NULL` when `max_frames` is 0. |
+
+The chip makes 800 frames per `vc_runFrame`. libvc keeps the newest 48,000 frames (1 s): when the host does not read them, the oldest are dropped.
+The samples are the same on every run, so a headless host or a test can compare them exactly. See [Audio](audio.md).
+
 ## Memory, CPU and thread inspection
 
 These functions are for debugging. They do not run any cycle.

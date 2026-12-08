@@ -26,6 +26,7 @@
 #include "core/dma.h"
 #include "core/input.h"
 #include "core/mpu/mpu.h"
+#include "core/audio/audio.h"
 
 namespace vc
 {
@@ -168,6 +169,10 @@ public:
     Mpu& getMpu() { return mpu_; }
     const Mpu& getMpu() const { return mpu_; }
 
+    // audio chip (10)
+    Audio& getAudio() { return audio_; }
+    const Audio& getAudio() const { return audio_; }
+
     // input device (12)
     Input& getInput() { return input_; }
     const Input& getInput() const { return input_; }
@@ -188,6 +193,7 @@ private:
     Video video_;                           // outlives cpu_, which reaches its registers
     Dma dma_;                               // outlives cpu_, which reaches its registers and applies its ends
     Input input_;                           // outlives cpu_, which reaches its registers
+    Audio audio_;                           // outlives cpu_, which reaches its registers and makes its samples
     Mpu mpu_;                               // outlives cpu_, which reaches its registers and steps it; dma_ writes
                                             // it (DMA channel 2), never in its destructor
     std::unique_ptr<CPU> cpu_;

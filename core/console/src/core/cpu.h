@@ -31,6 +31,7 @@ class Video;
 class Dma;
 class Input;
 class Mpu;
+class Audio;
 // forward declarations
 class Memory;
 class Cartridge;
@@ -77,6 +78,10 @@ public:
     // MPU of I/O slot 3 (nullptr = none, its page faults); stepped in lockstep by tick() and skipIdle() (11 3.1)
     void setMpu(Mpu* mpu);
 
+    // audio chip of I/O slot 2 (nullptr = none, its page faults); one sample at every cycle n x 375,
+    // before the instruction of that cycle, by tick() and skipIdle() (10 3.12)
+    void setAudio(Audio* audio);
+
     // debug access
     CPUThread& getThread(int id);
     // CSR of a thread (shared CSRs give the same value for every thread), no trap
@@ -102,6 +107,7 @@ private:
     Video* video_ = nullptr;
     Dma* dma_ = nullptr;
     Mpu* mpu_ = nullptr;
+    Audio* audio_ = nullptr;
     Input* input_ = nullptr;
     CPUState cpu_state_;
 
@@ -117,6 +123,7 @@ private:
     bool stackOverflowed();
     void applyDmaEnds();
     void stepMpu();
+    void stepAudio();
     bool eventAlreadyDone(u32 waitkey) const;
 
     // interruption / exception trigger

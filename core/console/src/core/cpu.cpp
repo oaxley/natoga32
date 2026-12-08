@@ -30,6 +30,7 @@
 #include "helpers.h"
 #include "cpu.h"
 #include "video.h"
+#include "audio/audio.h"
 #include "dma.h"
 #include "input.h"
 #include "mpu/mpu.h"
@@ -79,8 +80,9 @@ void CPU::reset()
 
 void CPU::tick()
 {
-    // DMA ends of this cycle come before its instruction (08 3.6)
+    // DMA ends, then the audio sample of this cycle, come before its instruction (01 3.5.1)
     applyDmaEnds();
+    stepAudio();
 
     if (cpu_state_ == CPUState::Idle) {
         // time keeps going while every thread sleeps, the MPU too (11 3.1)
@@ -107,6 +109,7 @@ void CPU::tick()
 u64 CPU::skipIdle(u64 max_cycles)
 {
     applyDmaEnds();
+    stepAudio();
     if (cpu_state_ != CPUState::Idle || max_cycles == 0) {
         return 0;
     }
@@ -122,6 +125,12 @@ u64 CPU::skipIdle(u64 max_cycles)
             assert(end > total_cycles_);
             cycles = std::min(cycles, end - total_cycles_);
         }
+    }
+    // never jump over an audio sample cycle (10 3.12): stop on it, the next call produces it.
+    // stepAudio() above produced the sample of total_cycles_, so the next one is after it
+    if (audio_ != nullptr) {
+        const u64 next = (total_cycles_ / CYCLES_PER_SAMPLE + 1) * CYCLES_PER_SAMPLE;
+        cycles = std::min(cycles, next - total_cycles_);
     }
     for (const auto& t : threads_) {
         if (t.getState() == ThreadState::Sleeping && t.getSleepUntil() > 0) {
@@ -211,6 +220,27 @@ void CPU::stepMpu()
 {
     if (mpu_ != nullptr && mpu_->step()) {
         wakeThreadOnEvent(HW_MPU);
+    }
+}
+
+void CPU::setAudio(Audio* audio)
+{
+    audio_ = audio;
+}
+
+// the audio sample of this cycle when it is a sample cycle and the sample is not made yet (10 3.12);
+// a track end raises HW_AUDIOn at once (10 3.11). A halted CPU runs no cycle: no sample
+void CPU::stepAudio()
+{
+    if (audio_ == nullptr || cpu_state_ == CPUState::Halted || total_cycles_ % CYCLES_PER_SAMPLE != 0
+        || audio_->sampleCount() > total_cycles_ / CYCLES_PER_SAMPLE) {
+        return;
+    }
+    const u32 ended = audio_->step(mem_);
+    for (u32 n = 0; n < AUDIO_PLAYERS; n++) {
+        if (ended & (1u << n)) {
+            wakeThreadOnEvent(HW_AUDIO0 + n);
+        }
     }
 }
 
@@ -334,12 +364,15 @@ void CPU::yieldT()
 }
 
 // true when `waitkey` is a one-time hardware event whose condition is already met (03 3.6).
-// HW_DMAn: channel n not busy. Recurring events (HW_VBLANK) and every other key: false.
-// HW_AUDIOn and HW_MEMCARD join this list with their devices (10, 11, 13)
+// HW_DMAn: channel n not busy. HW_AUDIOn: player n stopped (10 3.11).
+// Recurring events (HW_VBLANK) and every other key: false. HW_MEMCARD joins this list with its device (13)
 bool CPU::eventAlreadyDone(u32 waitkey) const
 {
     if (dma_ != nullptr && waitkey >= HW_DMA0 && waitkey < HW_DMA0 + DMA_CHANNELS) {
         return !dma_->isBusy(waitkey - HW_DMA0);
+    }
+    if (audio_ != nullptr && waitkey >= HW_AUDIO0 && waitkey < HW_AUDIO0 + AUDIO_PLAYERS) {
+        return audio_->playerStopped(waitkey - HW_AUDIO0);
     }
     if (mpu_ != nullptr && waitkey == HW_MPU) {
         // the routine has ended, or it raised a signal not yet cleared (11 3.7)
@@ -556,7 +589,10 @@ bool CPU::busRead(u32 addr, u32 size, u32& value)
             return cartridge().readWindow(cart, addr - MMAP_CART_WINDOW, size, value);
 
         case zones::Device::Io:
-            // only the video, DMA, cartridge, input and MPU slots are built; every other slot and page faults (05 3.6)
+            // only the video, DMA, audio, cartridge, input and MPU slots are built; every other slot and page faults (05 3.6)
+            if (audio_ != nullptr && addr >= IO_AUDIO && addr < IO_AUDIO + IO_PAGE_SIZE) {
+                return audio_->readRegister(addr - IO_AUDIO, size, value);
+            }
             if (addr >= IO_CARTRIDGE && addr < IO_CARTRIDGE + IO_PAGE_SIZE) {
                 return cartridge().readRegister(cart, addr - IO_CARTRIDGE, size, value);
             }
@@ -616,6 +652,17 @@ bool CPU::busWrite(u32 addr, u32 size, u32 value)
             }
             if (input_ != nullptr && addr >= IO_INPUTS && addr < IO_INPUTS + IO_PAGE_SIZE) {
                 return input_->writeRegister(addr - IO_INPUTS, size, value);
+            }
+            if (audio_ != nullptr && addr >= IO_AUDIO && addr < IO_AUDIO + IO_PAGE_SIZE) {
+                // a refused play raises HW_AUDIOn at once (10 3.5)
+                u32 event = 0;
+                if (!audio_->writeRegister(addr - IO_AUDIO, size, value, mem_, event)) {
+                    return false;
+                }
+                if (event != 0) {
+                    wakeThreadOnEvent(event);
+                }
+                return true;
             }
             if (mpu_ != nullptr && addr >= IO_MPU && addr < IO_MPU + IO_PAGE_SIZE) {
                 bool event = false;

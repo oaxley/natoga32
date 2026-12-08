@@ -5,6 +5,13 @@ set(VC_NAME "vc")
 
 # source files
 set(VC_SOURCES
+    src/core/audio/audio.cpp
+    src/core/audio/fm_operator.cpp
+    src/core/audio/fm_voice.cpp
+    src/core/audio/macro.cpp
+    src/core/audio/player.cpp
+    src/core/audio/sample_voice.cpp
+    src/core/audio/track.cpp
     src/core/cartridge.cpp
     src/core/cpu.cpp
     src/core/cpu_thread.cpp
@@ -28,6 +35,14 @@ set(VC_HEADERS
     include/vc/types.h
 
     src/core/constants.h
+    src/core/audio/audio.h
+    src/core/audio/fm_operator.h
+    src/core/audio/fm_tables.h
+    src/core/audio/fm_voice.h
+    src/core/audio/note_table.h
+    src/core/audio/player.h
+    src/core/audio/sample_voice.h
+    src/core/audio/track.h
     src/core/cartridge.h
     src/core/csr.h
     src/core/cpu.h

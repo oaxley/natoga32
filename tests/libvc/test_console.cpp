@@ -882,3 +882,57 @@ TEST_CASE("Console: DMA channel 2 reaches the MPU, also after a reset (11 3.9)",
     c.run(CYCLES_PER_FRAME);
     REQUIRE(c.getMpu().y()[2] == 0x1234'5678);
 }
+
+TEST_CASE("Console makes 800 audio frames per video frame, idle skip included (10 3.12)", "[console][idle][audio]") {
+    auto rom = makeTimedSleepRom();
+    auto budget = GENERATE(as<u32>{}, 1u, 374u, 375u, 376u, 1000u, 5000u, 12345u, CYCLES_PER_FRAME);
+    CAPTURE(budget);
+
+    Console fast;
+    Console slow;
+    startConsole(fast, rom);
+    startConsole(slow, rom);
+    fast.run(budget);
+    for (u32 i = 0; i < budget; ++i) {
+        slow.tick();
+    }
+    const u64 expected = (budget + CYCLES_PER_SAMPLE - 1) / CYCLES_PER_SAMPLE;
+    REQUIRE(fast.getAudio().sampleCount() == expected);
+    REQUIRE(slow.getAudio().sampleCount() == expected);
+    REQUIRE(fast.getCPU().getThread(0).getRegisters()[12] == slow.getCPU().getThread(0).getRegisters()[12]);
+}
+
+TEST_CASE("Console reset resets the audio chip; vc_getAudioSamples (10 3.13, 3.14)", "[console][audio]") {
+    auto rom = makeSleepLoopRom();
+    VC_Console_t* vc = vc_create();
+    std::vector<int16_t> out(2 * 2000, 0x55);
+    REQUIRE(vc_getAudioSamples(vc, out.data(), 10) == 0);       // not initialized
+    REQUIRE(vc_getAudioSamples(nullptr, out.data(), 10) == 0);
+    REQUIRE(vc_initialize(vc));
+    REQUIRE(vc_loadRomData(vc, rom.data(), rom.size()));
+    vc_reset(vc);
+    vc_resume(vc);
+    vc_runFrame(vc);
+    REQUIRE(vc_getAudioSamples(vc, nullptr, 10) == 0);
+    REQUIRE(vc_getAudioSamples(vc, out.data(), 0) == 0);
+    REQUIRE(vc_getAudioSamples(vc, out.data(), 2000) == CYCLES_PER_FRAME / CYCLES_PER_SAMPLE);
+    for (u32 i = 0; i < 2 * CYCLES_PER_FRAME / CYCLES_PER_SAMPLE; i++) {
+        REQUIRE(out[i] == 0);
+    }
+    vc_runFrame(vc);
+    vc_reset(vc);
+    REQUIRE(vc_getAudioSamples(vc, out.data(), 2000) == 0);
+    vc_destroy(vc);
+
+    Console c;
+    startConsole(c, rom);
+    Memory mem;
+    u32 event = 0;
+    REQUIRE(c.getAudio().writeRegister(AUDIO_MASTER, 4, 5, mem, event));
+    c.run(1000);
+    c.reset();
+    u32 master = 0;
+    REQUIRE(c.getAudio().readRegister(AUDIO_MASTER, 4, master));
+    REQUIRE(master == AUDIO_MASTER_MAX);
+    REQUIRE(c.getAudio().sampleCount() == 0);
+}

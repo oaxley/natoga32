@@ -9,7 +9,7 @@ const (
 	MMAP_CART_HEADER     = 0x0022_0000 // CH: header, IHDR, INDX (07 3.3)
 	MMAP_CART_WINDOW     = 0x0023_0000 // CW: 256 KiB inside the asset of the thread (07 3.5)
 	MMAP_CARD_RAM        = 0x0027_0000 // M only: memory card buffers (13 3.11)
-	MMAP_AUDIO_RAM       = 0x0030_0000 // reserved, not implemented
+	MMAP_AUDIO_RAM       = 0x0030_0000 // Audio RAM: tracks, instruments, samples, echo (10 3.1)
 	MMAP_VIDEO_RAM       = 0x0040_0000 // layout in 05 3.4
 	MMAP_HEAP            = 0x0080_0000 // game heap
 	MMAP_BSS             = 0x0100_0000 // .bss section

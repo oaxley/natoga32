@@ -9,6 +9,22 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Catch2)
 
+# ymfm (BSD-3-Clause), the reference for the FM voices (10 decision 18); tests only. The repository
+# has no CMakeLists.txt: the OPN sources are built here.
+FetchContent_Declare(
+    ymfm
+    GIT_REPOSITORY https://github.com/aaronsgiles/ymfm.git
+    GIT_TAG        81aec25ccbb98f4873a255f7551ac4dadac59b4a
+)
+FetchContent_MakeAvailable(ymfm)
+add_library(ymfm_oracle STATIC
+    ${ymfm_SOURCE_DIR}/src/ymfm_opn.cpp
+    ${ymfm_SOURCE_DIR}/src/ymfm_adpcm.cpp
+    ${ymfm_SOURCE_DIR}/src/ymfm_ssg.cpp
+)
+target_include_directories(ymfm_oracle SYSTEM PUBLIC ${ymfm_SOURCE_DIR}/src)
+target_compile_options(ymfm_oracle PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
+
 # create the Virtual Console tests binary
 add_executable(vctests
     libvc/test_memmap.cpp
@@ -26,10 +42,21 @@ add_executable(vctests
     libvc/test_mpu_vectors.cpp
     libvc/test_input.cpp
     libvc/test_inputs_rom.cpp
+    libvc/test_audio.cpp
+    libvc/test_audio_player.cpp
+    libvc/test_audio_effects.cpp
+    libvc/test_audio_fm.cpp
+    libvc/test_audio_fm_ymfm.cpp
+    libvc/test_audio_macro.cpp
+    libvc/test_audio_fm_track.cpp
+    libvc/test_audio_echo.cpp
+    libvc/test_audio_mod.cpp
+    libvc/test_audio_rom.cpp
     libvc/test_cpu/video_io.cpp
     libvc/test_cpu/dma.cpp
     libvc/test_cpu/mpu.cpp
     libvc/test_cpu/input_io.cpp
+    libvc/test_cpu/audio_io.cpp
 
     libvc/test_cpu/basic.cpp
     libvc/test_cpu/opcode-memory.cpp
@@ -51,12 +78,13 @@ add_executable(vctests
     libvc/test_cpu/canary.cpp
     libvc/test_cpu/interrupts.cpp
 
+    host/test_audio_output.cpp
     host/test_frame_pacer.cpp
     host/test_input_codes.cpp
 )
 
 # link targets
-target_link_libraries(vctests PRIVATE vc Catch2::Catch2WithMain)
+target_link_libraries(vctests PRIVATE vc Catch2::Catch2WithMain ymfm_oracle)
 
 # include directories
 target_include_directories(vctests
@@ -69,12 +97,18 @@ target_include_directories(vctests
 
 # MPU encoding vectors shared with tools/n32mpu (11 step 8)
 target_compile_definitions(vctests PRIVATE
-    VC_MPU_VECTORS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/mpu_encoding_vectors.txt")
+    VC_MPU_VECTORS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/mpu_encoding_vectors.txt"
+    # MOD converted by n32pack, kept up to date by its TestModEffectsGolden (10 step 6)
+    VC_MOD_EFFECTS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/mod_effects.n32t")
 
 # boot ROM image (built by the rombios target when Go and Python+Pillow are available)
 if(TARGET rombios)
     target_compile_definitions(vctests PRIVATE VC_ROMBIOS_PATH="${VC_ROMBIOS_FILE}")
     add_dependencies(vctests rombios)
+endif()
+if(TARGET audio_rom)
+    target_compile_definitions(vctests PRIVATE VC_AUDIO_ROM_PATH="${VC_AUDIO_ROM_FILE}")
+    add_dependencies(vctests audio_rom)
 endif()
 if(TARGET inputs_rom)
     target_compile_definitions(vctests PRIVATE VC_INPUTS_ROM_PATH="${VC_INPUTS_ROM_FILE}")
@@ -175,6 +209,9 @@ if(TARGET vchost)
     if(TARGET rombios)
         add_test(NAME vchost_headless
             COMMAND vchost --rombios ${VC_ROMBIOS_FILE} --frames 5)
+        # headless runs open no audio device; --no-audio is accepted with them (10 3.14)
+        add_test(NAME vchost_headless_no_audio
+            COMMAND vchost --rombios ${VC_ROMBIOS_FILE} --no-audio --frames 5)
         add_test(NAME vchost_headless_superscalar
             COMMAND vchost --rombios ${VC_ROMBIOS_FILE} --superscalar --frames 5)
 
@@ -237,6 +274,12 @@ if(TARGET vc_n32mpu AND TARGET vc_n32asm)
             PASS_REGULAR_EXPRESSION "cartridge valid, 2 chunks indexed")
     endif()
     set_tests_properties(n32mpu_sample_disasm PROPERTIES PASS_REGULAR_EXPRESSION "fmac f0, f1, f2  x:\\(r0\\)\\+, f1  y:\\(r4\\)\\+, f2")
+endif()
+
+# the audio note table must match tools/n32notetab (10 3.7, 3.8)
+if(TARGET vc_n32notetab)
+    add_test(NAME note_table_up_to_date
+        COMMAND ${CMAKE_BINARY_DIR}/n32notetab -check -root ${PROJECT_SOURCE_DIR})
 endif()
 
 # the MPU sin table and its vectors must match tools/n32sintab (11 3.5.1)

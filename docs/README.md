@@ -23,13 +23,14 @@ The project has four parts:
 - A video chip: 4 screen modes, framebuffers A and B with double buffering, 4 tile backgrounds (plain or affine), 2,048 sprites with a pixel budget, a GP buffer, a text layer, blending, a viewport and a raster table.
 - A DMA: 4 channels running alongside the CPU, cartridge assets, MPU memory and memory to memory, with the rights of the starting mode and an end event per channel.
 - An MPU: a maths coprocessor with 32-bit floats, its own program and X / Y memories, running alongside the CPU and called through a mailbox.
+- An audio chip: 8 FM voices and 16 sample voices, 4 players for MOD, FM and mixed tracks with macros, an echo, stereo 48 kHz output through SDL3.
 - A boot ROM that draws a logo with a fade-in and an "insert a cartridge" message in Framebuffer A (640x384, RGB565), and a trap screen.
 - `vchost`: window or headless run at 18 MHz and 60 fps, with the boot ROM and a cartridge given on the command line.
 - `n32asm`: assembler and disassembler with a preprocessor, and the `rscv` and `rom` outputs.
 - `n32mpu`: assembler of the MPU, with an include file of its labels for the RISC-V code and a listing.
-- `n32pack`: builds a `.n32` cartridge from a JSON manifest, the chunks of `n32asm`, the MPU programs of `n32mpu` and asset files.
+- `n32pack`: builds a `.n32` cartridge from a JSON manifest, the chunks of `n32asm`, the MPU programs of `n32mpu` and asset files, and converts `.mod` and `.wav` files for the audio chip.
 
-Everything else (audio, memory card) is not built and is not documented here.
+Everything else (memory card) is not built and is not documented here.
 
 ## Pages
 
@@ -51,6 +52,7 @@ Everything else (audio, memory card) is not built and is not documented here.
 | [Video chip](console/video.md) | Registers, frame sequence, layers, sprites, text, raster table and the video RAM formats |
 | [DMA](console/dma.md) | Channels, registers, checks and error codes, timing, end event, waiting for a copy |
 | [Inputs](console/inputs.md) | Controllers, keyboard and text codes, mouse, light guns, the latch at vblank |
+| [Audio](console/audio.md) | Audio RAM, voices, players, track, FM patch and sample formats, macros, echo, mixing, errors, `HW_AUDIOn` |
 
 ### MPU
 

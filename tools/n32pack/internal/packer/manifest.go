@@ -20,12 +20,13 @@ import (
 // Asset is one asset chunk of the cartridge
 type Asset struct {
 	Name   string `json:"name"` // ^[A-Z][A-Z0-9_]*$, unique; becomes ASSET_<Name>
-	Type   string `json:"type"` // one of the 15 asset chunk types
+	Type   string `json:"type"` // one of the 14 asset chunk types
 	Slot   uint16 `json:"slot"`
 	Format uint8  `json:"format"`
 	Count  uint16 `json:"count"`
 	File   string `json:"file"` // payload only
 	Boot   bool   `json:"boot"`
+	Pan    string `json:"pan"` // ATRK from a .mod: "soft" (default, 64 / 192) or "amiga" (0 / 256)
 }
 
 // Manifest describes the cartridge to build
@@ -63,7 +64,7 @@ var assetTypes = map[string]bool{
 	"TILS": true, "TMAP": true, "TPAL": true, "TMAT": true,
 	"SPRS": true, "SOAM": true, "SPAL": true, "SMAT": true,
 	"FNTS": true, "FPAL": true,
-	"ASMD": true, "ATMD": true, "ATFM": true, "AIFM": true,
+	"ATRK": true, "AIFM": true, "APCM": true,
 	"MPUC": true,
 }
 
@@ -183,6 +184,12 @@ func (m *Manifest) validate() error {
 		}
 		if a.Type == "MPUC" && (a.Slot != 0 || a.Format != 0 || a.Count != 0) {
 			return fmt.Errorf("asset %q: slot, format and count of an MPUC asset must be 0", a.Name)
+		}
+		if a.Pan != "" && (a.Type != "ATRK" || !isModFile(a.File)) {
+			return fmt.Errorf("asset %q: pan is only for an ATRK asset made from a .mod file", a.Name)
+		}
+		if a.Pan != "" && a.Pan != "soft" && a.Pan != "amiga" {
+			return fmt.Errorf("asset %q: pan must be \"soft\" or \"amiga\"", a.Name)
 		}
 	}
 	return nil
@@ -343,7 +350,7 @@ func checkTypes(file []byte) error {
 
 // checkAssetTypes checks the fields of one asset
 func checkAssetTypes(asset map[string]any) error {
-	for _, name := range []string{"name", "type", "file"} {
+	for _, name := range []string{"name", "type", "file", "pan"} {
 		if v, ok := asset[name]; ok && v != nil {
 			if _, ok := v.(string); !ok {
 				return fmt.Errorf("%s must be a string", name)

@@ -38,6 +38,9 @@ constexpr u32 IO_VIDEO               = IO_BASE + IO_SLOT_VIDEO * IO_SLOT_SIZE;
 // page 0 of the DMA slot
 constexpr u32 IO_DMA                 = IO_BASE + IO_SLOT_DMA * IO_SLOT_SIZE;
 
+// page 0 of the audio slot
+constexpr u32 IO_AUDIO               = IO_BASE + IO_SLOT_AUDIO * IO_SLOT_SIZE;
+
 // page 0 of the cartridge slot
 constexpr u32 IO_CARTRIDGE           = IO_BASE + IO_SLOT_CARTRIDGE * IO_SLOT_SIZE;
 
@@ -83,6 +86,14 @@ static_assert(KEY_PENDING_MAX >= KEY_BUFFER_SIZE && KEY_BUFFER_SIZE <= KEY_STATU
 static_assert(CYCLES_PER_FRAME * FRAMES_PER_SECOND == CPU_FREQUENCY_HZ, "the frame must have a whole number of cycles");
 static_assert(CYCLES_PER_TIME_TICK * TIMER_FREQUENCY_HZ == CPU_FREQUENCY_HZ, "a time tick must have a whole number of cycles");
 static_assert(CYCLES_PER_FRAME % CYCLES_PER_TIME_TICK == 0, "a frame must have a whole number of time ticks");
+static_assert(CYCLES_PER_SAMPLE * AUDIO_SAMPLE_RATE == CPU_FREQUENCY_HZ, "an audio sample must have a whole number of cycles");
+static_assert(CYCLES_PER_FRAME % CYCLES_PER_SAMPLE == 0, "a frame must have a whole number of audio samples");
+static_assert(AUDIO_RAM_SIZE == MMAP_ARAM_SIZE, "the chip sees the whole Audio RAM zone");
+static_assert(AUDIO_ID_VALUE == ((IO_SLOT_AUDIO + 1) << 16 | 0x0100), "device code = slot + 1, version 1.0");
+static_assert(HW_AUDIO0 == HW_EVENT_FLAG + IO_SLOT_AUDIO * 0x10 && HW_AUDIO3 == HW_AUDIO0 + AUDIO_PLAYERS - 1, "one event per player");
+static_assert(AUDIO_VOICES == AUDIO_FM_VOICES + AUDIO_SAMPLE_VOICES && AUDIO_VOICE_MASK == (1u << AUDIO_VOICES) - 1, "the voice mask holds the 24 voices");
+static_assert(AUDIO_PLAYER_BASE + AUDIO_PLAYERS * AUDIO_PLAYER_SIZE <= AUDIO_VOICE_BASE, "the player groups end before the voices");
+static_assert(AUDIO_VOICE_BASE + AUDIO_VOICES * AUDIO_VOICE_SIZE == AUDIO_REGS_END && AUDIO_REGS_END <= IO_PAGE_SIZE, "the voice groups end the registers");
 
 // RISC-V Opcodes
 constexpr u32 OP_LOAD   = 0b000'0011;       // 0x03

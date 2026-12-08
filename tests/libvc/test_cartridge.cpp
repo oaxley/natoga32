@@ -271,8 +271,13 @@ TEST_CASE("Cartridge chunk checks", "[cartridge]")
 
         // every known critical name is accepted
         for (const char* type : { "RSCV", "MPUC", "TILS", "TMAP", "TPAL", "TMAT", "SPRS", "SOAM", "SPAL", "SMAT",
-                                  "FNTS", "FPAL", "ASMD", "ATMD", "ATFM", "AIFM" }) {
+                                  "FNTS", "FPAL", "ATRK", "AIFM", "APCM" }) {
             CHECK(checkWithChunkType(type) == CartError::None);
+        }
+
+        // ASMD, ATMD and ATFM were dropped (10 decision 30): now unknown critical chunks
+        for (const char* type : { "ASMD", "ATMD", "ATFM" }) {
+            CHECK(checkWithChunkType(type) == CartError::BadChunk);
         }
 
         // DSPC was renamed MPUC (11 decision 21): now an unknown critical chunk

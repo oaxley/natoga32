@@ -56,21 +56,49 @@ Each element of `assets` is an object:
 | Field | Type | Required | Default | Rule |
 |-------|------|----------|---------|------|
 | `name` | string | yes | | `[A-Z][A-Z0-9_]*`, unique in the manifest. It becomes `ASSET_<name>` in `assets.inc`. |
-| `type` | string | yes | | One of the 15 asset chunk types: `TILS` `TMAP` `TPAL` `TMAT` `SPRS` `SOAM` `SPAL` `SMAT` `FNTS` `FPAL` `ASMD` `ATMD` `ATFM` `AIFM` `MPUC`. |
+| `type` | string | yes | | One of the 14 asset chunk types: `TILS` `TMAP` `TPAL` `TMAT` `SPRS` `SOAM` `SPAL` `SMAT` `FNTS` `FPAL` `ATRK` `AIFM` `APCM` `MPUC`. An `ATRK` asset made from a `.mod` file is converted to an `N32T` track; an `APCM` asset made from a mono 8 or 16-bit `.wav` file is converted to an `N32S` sample. An `AIFM` asset must be an `N32F` FM patch: `n32pack` checks its magic, version, every field range and the macros that follow the patch, then copies it as it is. Other files are copied as they are. See [Audio assets](#audio-assets). |
 | `slot` | integer | no | `0` | 0 to 65535 (u16). |
 | `format` | integer | no | `0` | 0 to 255 (u8). |
 | `count` | integer | no | `0` | 0 to 65535 (u16). |
 | `file` | string | yes | | Path of the payload file. An empty file is allowed. |
 | `boot` | boolean | no | `false` | `true` sets the boot flag of the `INDX` entry. |
+| `pan` | string | no | `"soft"` | `ATRK` from a `.mod` file only: `"soft"` pans the channels 64 / 192, `"amiga"` pans them 0 / 256. |
 
 - The file holds only the payload.
   n32pack writes the 8-byte header (slot, format, count) before it, see [Asset chunks](../../console/cartridge/chunks.md#asset-chunks).
-- The meaning of `slot`, `format`, `count` and of the payload is reserved: nothing in the console uses it.
-  `MPUC` is the exception, see below.
+- The meaning of `slot`, `format`, `count` is free for the game. The payload is reserved, except for `MPUC` and the audio assets, see below.
 - The asset files are read only when the cartridge is written (`-o`), not for `-inc`.
 - The order of the array is the order of the chunks, and it gives the asset ids.
 
 There can be at most 4,090 assets without `dsym`, and 4,089 with it: `INDX` holds 4,091 entries, and `RSCV` and `dSYM` use some of them.
+
+### Audio assets
+
+The audio assets hold data for the [audio chip](../../console/audio.md); see [Chunks: audio assets](../../console/cartridge/chunks.md#audio-assets).
+n32pack converts or checks them by type and by file extension (in any case):
+
+| Type | File | What n32pack does |
+|------|------|-------------------|
+| `ATRK` | `.mod` | Converts it to an `N32T` track, see below |
+| `ATRK` | other | Copies it as it is: it must be an `N32T` track, the chip checks it at play |
+| `AIFM` | any | Checks an `N32F` FM patch: magic, version, every field range, reserved bytes 0 and the macros. Then copies it as it is |
+| `APCM` | `.wav` | Converts it to an `N32S` sample, see below |
+| `APCM` | other | Copies it as it is: it must be an `N32S` sample, the chip checks it at key on |
+
+**`.mod` to `N32T`.**
+
+- The file must be a 31-instrument MOD with the signature `M.K.`, `M!K!`, `4CHN`, `FLT4`, `6CHN` or `8CHN`. Any other is refused: `MOD signature "…" not supported`.
+- The track uses the Amiga period mode (PAL clock, 3,546,895 Hz, as ProTracker 2.3D: see the pitch modes in the [audio page](../../console/audio.md)), with 4, 6 or 8 sample channels, no FM channel, and patterns of 64 rows. Only the patterns the song plays are kept.
+- Each instrument becomes an 8-bit `N32S` sample with its volume, finetune and loop. A loop of 2 words or less becomes no loop; a loop past the end is cut to the end. A truncated sample reads as silence past the end of the file.
+- The `Dxx` parameter, decimal in ProTracker, is stored in binary. `E8x` becomes the marker effect `0x1F`.
+- The channels are panned left, right, right, left (repeated for 6 and 8 channels). The `pan` field gives the level: `"soft"` (64 / 192, the default) or `"amiga"` (0 / 256).
+- The song length must be 1 to 128, the order entries below 128, the instruments 0 to 31, and the converted track at most 1 MiB.
+
+**`.wav` to `N32S`.**
+
+- PCM only, mono, 8 or 16 bits, rate 1 to 192,000 Hz. A stereo file, a compressed format or another sample size is refused.
+- The sample has the rate of the file at base note 48 (C-4), volume 64, no loop and no macro. 8-bit frames are turned from unsigned to signed.
+- The converted sample must fit in 1 MiB.
 
 ### MPUC assets
 

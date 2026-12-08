@@ -6,13 +6,13 @@ This page shows the parts of NATOGA32, what each one does, and how a frame and a
 
 | Part | Directory | Language | Role |
 |------|-----------|----------|------|
-| `libvc` | `core/console` | C++20 | The emulated console: CPU, memory, devices (cartridge, video, DMA, inputs, MPU). Static library, shared with `VC_BUILD_SHARED`. |
+| `libvc` | `core/console` | C++20 | The emulated console: CPU, memory, devices (cartridge, video, DMA, inputs, MPU, audio). Static library, shared with `VC_BUILD_SHARED`. |
 | `vchost` | `core/host` | C++20, SDL3 | The host: window or headless run, loads the ROM and the cartridge, runs the frames. |
 | boot ROM | `rom/` | assembly | `boot.s` is assembled by `n32asm` into `rombios.sys`. It shows the boot screen. |
 | `n32asm` | `tools/n32asm` | Go | Assembler and disassembler for the NATOGA32 RISC-V. |
 | `n32mpu` | `tools/n32mpu` | Go | Assembler of the MPU; writes `MPUC` programs and an include file of their labels. |
 | `n32asmlib` | `tools/n32asmlib` | Go | The front end that `n32asm` and `n32mpu` share: lexer, preprocessor, expressions. |
-| `n32pack` | `tools/n32pack` | Go | Packs the chunks of `n32asm`, the programs of `n32mpu` and the assets into a `.n32` cartridge. |
+| `n32pack` | `tools/n32pack` | Go | Packs the chunks of `n32asm`, the programs of `n32mpu` and the assets into a `.n32` cartridge; converts `.mod` and `.wav` files for the audio chip. |
 | tests | `tests/` | C++ (Catch2) | `vctests`, the cartridge checker `vc_cartcheck` and the `ctest` cases of `vchost`. |
 
 The Go tools have their own tests next to their sources. The ROM asset script has its tests in `rom/tools`.
@@ -44,13 +44,15 @@ vchost                          libvc
 poll the window events
 vc_runFrame(console) ---------> run CYCLES_PER_FRAME cycles (300,000)
                                   CPU runs the active thread,
-                                  or skips time when it is idle
+                                  or skips time when it is idle;
+                                  audio sample at each 375th cycle
                                 video vblank: compose the picture
                                   if a layer is on, swap the buffers
                                 trigger HW_VBLANK (0x8000_0001)
                                   threads that sleep on it wake up
 vc_getVideoSize(console)   <--- size of the shown picture
 vc_getFramebuffer(console) <--- pointer to the shown framebuffer
+vc_getAudioSamples(console) <-- the 800 sound frames, pushed to SDL
 copy W x H RGB565 to the SDL texture, present
 wait for vsync (or the 60 fps timer)
 ```

@@ -65,8 +65,8 @@ Nothing loads these sections today: the boot ROM has no cartridge loader.
 
 ## Asset chunks
 
-The asset chunks are `TILS`, `TMAP`, `TPAL`, `TMAT`, `SPRS`, `SOAM`, `SPAL`, `SMAT`, `FNTS`, `FPAL`, `ASMD`, `ATMD`, `ATFM`, `AIFM` and `MPUC`.
-`n32pack` accepts these 15 types in a manifest.
+The asset chunks are `TILS`, `TMAP`, `TPAL`, `TMAT`, `SPRS`, `SOAM`, `SPAL`, `SMAT`, `FNTS`, `FPAL`, `ATRK`, `AIFM`, `APCM` and `MPUC`.
+`n32pack` accepts these 14 types in a manifest.
 Each one starts with the same 8-byte header, followed by the payload:
 
 | Offset | Size | Field |
@@ -80,7 +80,7 @@ Each one starts with the same 8-byte header, followed by the payload:
 
 The slot, the format and the count are numbers that `n32pack` copies from the manifest.
 Their meaning, the payload format and the destination of an asset are reserved: nothing in the console uses them.
-`MPUC` is the exception: its payload is defined below.
+The exceptions are `MPUC` and the audio assets: their payloads are defined below.
 
 Example, the asset chunk `TILS` of the sample cartridge: the header is `00 00 04 00 01 00 00 00` (slot 0, format 4, count 1), then the bytes of the asset file.
 
@@ -117,6 +117,19 @@ Example, the payload of `tools/n32mpu/testdata/dot.s`:
 | P | `01 00 0000`, `0x0000_0000`, `0x0000_0048` | 9 instructions, 72 bytes |
 | X | `02 00 0000`, `0x0001_0040`, `0x0000_0010` | 4 floats, at word 16 |
 | Y | `03 00 0000`, `0x0002_0000`, `0x0000_0010` | 4 floats |
+
+## Audio assets
+
+The payload of an audio asset is data for the [audio chip](../audio.md), in the format the chip reads.
+The game copies it into Audio RAM without the 8-byte asset header: DMA channel 0 with `DMA_SRC_OFFSET` = 8.
+
+| Type | Payload | Made by `n32pack` from |
+|------|---------|------------------------|
+| `ATRK` | A track, `N32T`: see [Tracks](../audio.md#tracks) | A `.mod` file (converted), or an `N32T` file copied as it is |
+| `AIFM` | An FM patch, `N32F`, with its macros: see [FM patches](../audio.md#fm-patches) | An `N32F` file, checked, then copied as it is |
+| `APCM` | A sample, `N32S`, with its macros: see [Samples](../audio.md#samples) | A mono 8 or 16-bit `.wav` file (converted), or an `N32S` file copied as it is |
+
+The slot, format and count of the asset header are free for the game. The chip checks the data when a track plays or a note starts, see [Audio: errors](../audio.md#errors).
 
 ## dSYM
 
@@ -158,4 +171,5 @@ Example, the last entry of the sample cartridge: address `0x01A0_0008`, kind 1, 
 - [n32pack](../../tools/n32pack/README.md)
 - [n32mpu](../../tools/n32mpu/README.md)
 - [MPU](../mpu/README.md)
+- [Audio](../audio.md)
 - [Memory map](../memory-map.md)

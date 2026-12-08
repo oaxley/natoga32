@@ -112,3 +112,21 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(vc_n32sintab ALL DEPENDS ${VC_N32SINTAB_EXECUTABLE})
+
+# n32notetab: writes the audio note table (10 3.7, 3.8) with exact integer rounding.
+# The generated file is committed; the ctest note_table_up_to_date checks it
+set(VC_N32NOTETAB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/n32notetab)
+set(VC_N32NOTETAB_EXECUTABLE ${CMAKE_BINARY_DIR}/n32notetab)
+file(GLOB_RECURSE VC_N32NOTETAB_SOURCES CONFIGURE_DEPENDS
+    ${VC_N32NOTETAB_DIR}/*.go
+    ${VC_N32NOTETAB_DIR}/go.mod
+)
+add_custom_command(
+    OUTPUT ${VC_N32NOTETAB_EXECUTABLE}
+    COMMAND ${VC_GO_EXECUTABLE} build -o ${VC_N32NOTETAB_EXECUTABLE} .
+    WORKING_DIRECTORY ${VC_N32NOTETAB_DIR}
+    DEPENDS ${VC_N32NOTETAB_SOURCES}
+    COMMENT "Building n32notetab"
+    VERBATIM
+)
+add_custom_target(vc_n32notetab ALL DEPENDS ${VC_N32NOTETAB_EXECUTABLE})
