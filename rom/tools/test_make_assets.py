@@ -30,18 +30,47 @@ class LogoTest(unittest.TestCase):
 
 
 class FontTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.font = make_assets.font_bytes()
+
+    def glyph(self, code):
+        return self.font[code * 8:code * 8 + 8]
+
     def test_size(self):
-        self.assertEqual(len(make_assets.font_bytes()), 512)
+        self.assertEqual(len(self.font), 2048)
+
+    def test_glyph_0_is_blank(self):
+        self.assertEqual(self.glyph(0), bytes(8))
+
+    def test_blank_codes(self):
+        for code in list(range(0, 32)) + list(range(127, 160)):
+            self.assertEqual(self.glyph(code), bytes(8), code)
 
     def test_space_is_blank(self):
-        self.assertEqual(make_assets.font_bytes()[0:8], bytes(8))
+        self.assertEqual(self.glyph(0x20), bytes(8))
 
     def test_letter_a(self):
-        i = 0x41 - 0x20
         self.assertEqual(
-            make_assets.font_bytes()[i * 8:i * 8 + 8],
+            self.glyph(ord("A")),
             bytes([0x0C, 0x1E, 0x33, 0x33, 0x3F, 0x33, 0x33, 0x00]),
         )
+
+    def test_lower_case_a(self):
+        self.assertEqual(
+            self.glyph(ord("a")),
+            bytes([0x00, 0x00, 0x1E, 0x30, 0x3E, 0x33, 0x6E, 0x00]),
+        )
+
+    def test_e_acute(self):
+        self.assertEqual(
+            self.glyph(233),
+            bytes([0x38, 0x00, 0x1E, 0x33, 0x3F, 0x03, 0x1E, 0x00]),
+        )
+
+    def test_euro_at_164(self):
+        self.assertEqual(self.glyph(164), bytes(make_assets.EURO))
+        self.assertNotEqual(self.glyph(164), bytes(8))
 
 
 class CliTest(unittest.TestCase):
@@ -53,7 +82,7 @@ class CliTest(unittest.TestCase):
                 check=True,
             )
             self.assertEqual(os.path.getsize(os.path.join(out, "logo.raw")), 57400)
-            self.assertEqual(os.path.getsize(os.path.join(out, "font.raw")), 512)
+            self.assertEqual(os.path.getsize(os.path.join(out, "font.raw")), 2048)
 
 
 if __name__ == "__main__":

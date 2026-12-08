@@ -890,7 +890,7 @@ to_hex_store:
     ret
 
 ;----- draw_text(a0 = string, a1 = x, a2 = y, a3 = colour)
-; font8x8 glyphs 0x20-0x5F scaled x2, only the set pixels are drawn (x even)
+; Latin-1 text, font 8x8 scaled x2, only the set pixels are drawn (x even)
 
 draw_text:
     slli t6, a3, 16
@@ -905,8 +905,7 @@ draw_text:
 draw_text_char:
     lbu t0, 0(a0)
     beqz t0, draw_text_done
-    addi t0, t0, -0x20
-    slli t0, t0, 3
+    slli t0, t0, 3                      ; the font has a glyph for each of the 256 codes
     add t0, t0, a4
     mv t1, a1
     addi t2, t0, 8

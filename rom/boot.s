@@ -22,16 +22,20 @@
 
 .rom
 
-;----- Header
+;----- Header (14 3.14)
 
 .org 0x000
     .ascii "N32R"
-    .half 0, 1                          ; version major, minor
+    .half ROM_VERSION_MAJOR, ROM_VERSION_MINOR
     .word 0x100                         ; entry point
     .word trap_handler
-    .word 0
+    .word syscall_table
     .word logo
     .word font
+    .word 0                             ; jingle (14 step 9)
+.org ROM_HDR_NAME
+.include "rom_name.inc"                 ; casual name, from ROM_NAME in rom/CMakeLists.txt
+.org ROM_HDR_RESERVED                   ; reserved, 0 up to the entry point
 
 ;----- Entry point
 
@@ -46,6 +50,14 @@ _start:
     li a1, 0
     li a2, 384
     call fill_rows
+
+    ; "ROM <major>.<minor> <name>" at the bottom left (14 3.14)
+    call build_version_text
+    li a0, VERSION_TEXT
+    li a1, VERSION_X
+    li a2, VERSION_Y
+    li a3, COLOR_MESSAGE
+    call draw_text_small
 
     ; logo fade-in, FADE_FRAMES frames per step
     li s0, 1

@@ -55,3 +55,11 @@ trap_idle:
 
 msg_error:
     .string "SYSTEM ERROR"
+
+;----- Syscall table (14 3.9), pointed to by the ROM header +0x10
+; one entry per group: count, then the address of the group's routine list.
+; Empty until the dispatch is built (14 step 7).
+
+.align 4
+syscall_table:
+    .word 0                             ; group count

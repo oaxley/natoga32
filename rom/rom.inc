@@ -15,6 +15,17 @@
 .ifndef ROM_INC
 .define ROM_INC
 
+;----- ROM header (14 3.14)
+
+.equ ROM_VERSION_MAJOR, 1
+.equ ROM_VERSION_MINOR, 0
+
+.equ ROM_HDR_VERSION_MAJOR, 0x04        ; half
+.equ ROM_HDR_VERSION_MINOR, 0x06        ; half
+.equ ROM_HDR_NAME,      0x20            ; 32 bytes, zero-padded, no 0 needed when full
+.equ ROM_HDR_NAME_SIZE, 32
+.equ ROM_HDR_RESERVED,  0x40            ; 192 bytes of 0
+
 ;----- CSRs
 
 .equ CSR_MTVEC,         0x305
@@ -50,6 +61,7 @@
 .equ FADE_TABLE,        ROMRAM_SCRATCH + 0x000      ; 16 halfwords: colour of each level
 .equ PAIR_TABLE,        ROMRAM_SCRATCH + 0x040      ; 256 words: colours of a logo byte
 .equ HEX_BUFFER,        ROMRAM_SCRATCH + 0x440      ; 8 hex digits + NUL
+.equ VERSION_TEXT,      ROMRAM_SCRATCH + 0x460      ; "ROM x.y " + name + NUL (41 bytes)
 
 ;----- Stack
 
@@ -66,11 +78,13 @@
 
 .equ VIDEO_RAM,         VRAM_FB_A       ; framebuffer A, 640x384 RGB565
 .equ VIDEO_ROW_BYTES,   1280
-.equ VIDEO_WORDS,       122880          ; 640 * 384 / 2
 
 .equ LOGO_ROW_BYTES,    280             ; 560 pixels at 4 bpp
 .equ LOGO_HEIGHT,       205
 .equ LOGO_DEST,         VIDEO_RAM + 60 * 1280 + 40 * 2
+
+.equ VERSION_X,         8               ; version line, 8x8 text (14 3.14)
+.equ VERSION_Y,         368
 
 ;----- Splash timing
 

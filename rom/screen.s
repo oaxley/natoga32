@@ -125,7 +125,7 @@ draw_logo_loop:
     ret
 
 ;----- draw_text(a0 = string, a1 = x, a2 = y, a3 = colour)
-; font8x8 glyphs 0x20-0x5F scaled x2, only the set pixels are drawn
+; Latin-1 text, font 8x8 scaled x2, only the set pixels are drawn
 ; (x must be even so that two pixels fit a word)
 
 draw_text:
@@ -141,8 +141,7 @@ draw_text:
 draw_text_char:
     lbu t0, 0(a0)
     beqz t0, draw_text_done
-    addi t0, t0, -0x20
-    slli t0, t0, 3
+    slli t0, t0, 3                      ; the font has a glyph for each of the 256 codes
     add t0, t0, a4                      ; glyph
     mv t1, a1                           ; destination row
     addi t2, t0, 8                      ; end of the glyph
@@ -166,4 +165,79 @@ draw_text_next:
     addi a1, a1, 32                     ; 16 pixels
     j draw_text_char
 draw_text_done:
+    ret
+
+;----- draw_text_small(a0 = string, a1 = x, a2 = y, a3 = colour)
+; Latin-1 text, font 8x8 at its own size, only the set pixels are drawn
+
+draw_text_small:
+    li t0, VIDEO_ROW_BYTES
+    mul a2, a2, t0
+    slli a1, a1, 1
+    add a1, a1, a2
+    li t0, VIDEO_RAM
+    add a1, a1, t0                      ; top-left of the current glyph
+    la a4, font
+draw_small_char:
+    lbu t0, 0(a0)
+    beqz t0, draw_small_done
+    slli t0, t0, 3
+    add t0, t0, a4                      ; glyph
+    mv t1, a1                           ; destination row
+    addi t2, t0, 8                      ; end of the glyph
+draw_small_row:
+    lbu t3, 0(t0)                       ; bit 0 = leftmost pixel
+    mv t4, t1
+draw_small_pixel:
+    andi t5, t3, 1
+    beqz t5, draw_small_next
+    sh a3, 0(t4)
+draw_small_next:
+    srli t3, t3, 1
+    addi t4, t4, 2
+    bnez t3, draw_small_pixel
+    addi t0, t0, 1
+    addi t1, t1, VIDEO_ROW_BYTES
+    bne t0, t2, draw_small_row
+    addi a0, a0, 1
+    addi a1, a1, 16                     ; 8 pixels
+    j draw_small_char
+draw_small_done:
+    ret
+
+;----- build_version_text: "ROM <major>.<minor> <name>" at VERSION_TEXT
+; from the ROM header (14 3.14); version numbers are one digit each
+
+build_version_text:
+    li t0, VERSION_TEXT
+    li t1, 'R'
+    sb t1, 0(t0)
+    li t1, 'O'
+    sb t1, 1(t0)
+    li t1, 'M'
+    sb t1, 2(t0)
+    li t1, ' '
+    sb t1, 3(t0)
+    lhu t1, ROM_HDR_VERSION_MAJOR(zero)
+    addi t1, t1, '0'
+    sb t1, 4(t0)
+    li t1, '.'
+    sb t1, 5(t0)
+    lhu t1, ROM_HDR_VERSION_MINOR(zero)
+    addi t1, t1, '0'
+    sb t1, 6(t0)
+    li t1, ' '
+    sb t1, 7(t0)
+    addi t0, t0, 8
+    li t2, ROM_HDR_NAME                 ; the name: up to 32 bytes, stops at a 0
+    addi t3, t2, ROM_HDR_NAME_SIZE
+build_version_name:
+    lbu t1, 0(t2)
+    beqz t1, build_version_end
+    sb t1, 0(t0)
+    addi t0, t0, 1
+    addi t2, t2, 1
+    bne t2, t3, build_version_name
+build_version_end:
+    sb zero, 0(t0)
     ret
