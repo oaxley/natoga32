@@ -16,8 +16,8 @@
 
 #include "cartridge_builder.h"
 #include "instruction_test.h"
-#include "core/cartridge.h"
-#include "core/csr.h"
+#include "core/cartridge/cartridge.h"
+#include "core/cpu/csr.h"
 #include "vc/exceptions.h"
 
 using namespace vc;

@@ -3,7 +3,7 @@
 #include <iterator>
 
 #include "core/constants.h"
-#include "core/cpu.h"
+#include "core/cpu/cpu.h"
 
 using namespace vc;
 

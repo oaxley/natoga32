@@ -12,8 +12,8 @@
  * @brief	Virtual Console - Video chip: registers and frame (09 3.3, 3.5)
  */
 // program-specific headers
-#include "video.h"
-#include "memory.h"
+#include "core/video/video.h"
+#include "core/memory/memory.h"
 
 
 namespace vc {

@@ -21,7 +21,7 @@
 #include <vector>
 
 #include "core/audio/audio.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 
 using namespace vc;
 

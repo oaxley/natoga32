@@ -15,7 +15,7 @@
 // program-specific headers
 #include "core/audio/macro.h"
 #include "core/audio/audio.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 
 // standard library headers
 #include <algorithm>

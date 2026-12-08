@@ -20,8 +20,8 @@
 #include <utility>
 
 // program-specific headers
-#include "core/memory.h"
-#include "core/cpu.h"
+#include "core/memory/memory.h"
+#include "core/cpu/cpu.h"
 #include "core/constants.h"
 #include "console.h"
 #include "vc/events.h"

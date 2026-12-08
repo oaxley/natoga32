@@ -17,8 +17,8 @@
 #include <iterator>
 
 // program-specific headers
-#include "cartridge.h"
-#include "crc32.h"
+#include "core/cartridge/cartridge.h"
+#include "core/crc32.h"
 
 
 namespace vc {

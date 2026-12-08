@@ -14,8 +14,8 @@
 
 #include <catch2/catch_all.hpp>
 
-#include "core/memory.h"
-#include "core/video.h"
+#include "core/memory/memory.h"
+#include "core/video/video.h"
 #include "video_scene.h"
 
 using namespace vc;

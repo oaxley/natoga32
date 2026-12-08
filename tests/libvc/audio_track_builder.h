@@ -23,7 +23,7 @@
 #include "core/audio/sample_voice.h"
 #include "core/audio/track.h"
 #include "core/constants.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 
 namespace vc::test {
 

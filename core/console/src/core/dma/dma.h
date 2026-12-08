@@ -21,8 +21,8 @@
 // program-specific headers
 #include "vc/types.h"
 #include "core/constants.h"
-#include "core/cpu_thread.h"
-#include "core/zones.h"
+#include "core/cpu/cpu_thread.h"
+#include "core/memory/zones.h"
 
 
 namespace vc {

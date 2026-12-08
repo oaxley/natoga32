@@ -24,7 +24,7 @@
 #include "core/audio/fm_voice.h"
 #include "core/audio/macro.h"
 #include "core/audio/sample_voice.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 
 
 namespace vc {

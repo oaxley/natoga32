@@ -17,10 +17,10 @@
 #include <vector>
 
 #include "instruction_test.h"
-#include "core/csr.h"
+#include "core/cpu/csr.h"
 #include "core/mpu/mpu.h"
-#include "core/dma.h"
-#include "core/cartridge.h"
+#include "core/dma/dma.h"
+#include "core/cartridge/cartridge.h"
 #include "vc/exceptions.h"
 #include "vc/events.h"
 

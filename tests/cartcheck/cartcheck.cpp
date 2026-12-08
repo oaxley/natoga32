@@ -17,7 +17,7 @@
 
 // program-specific headers
 #include "vc/vc.h"
-#include "core/cartridge.h"
+#include "core/cartridge/cartridge.h"
 
 
 int main(int argc, char* argv[])

@@ -19,12 +19,12 @@
 
 #include "cartridge_builder.h"
 #include "console.h"
-#include "core/dma.h"
-#include "core/cartridge.h"
-#include "core/cpu.h"
-#include "core/memory.h"
+#include "core/dma/dma.h"
+#include "core/cartridge/cartridge.h"
+#include "core/cpu/cpu.h"
+#include "core/memory/memory.h"
 #include "core/constants.h"
-#include "core/csr.h"
+#include "core/cpu/csr.h"
 #include "vc/events.h"
 #include "vc/vc.h"
 

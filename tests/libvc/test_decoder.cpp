@@ -1,6 +1,6 @@
 #include <catch2/catch_all.hpp>
 
-#include "core/decoders.h"
+#include "core/cpu/decoders.h"
 
 using namespace vc;
 

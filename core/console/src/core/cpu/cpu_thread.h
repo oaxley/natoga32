@@ -19,8 +19,8 @@
 
 // program-specific headers
 #include "vc/types.h"
-#include "constants.h"
-#include "cartridge.h"
+#include "core/constants.h"
+#include "core/cartridge/cartridge.h"
 
 namespace vc
 {

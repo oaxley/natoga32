@@ -16,9 +16,9 @@
 #include "vc/vc.h"
 
 // C++ headers
-#include "core/cpu.h"
-#include "core/cpu_thread.h"
-#include "core/memory.h"
+#include "core/cpu/cpu.h"
+#include "core/cpu/cpu_thread.h"
+#include "core/memory/memory.h"
 #include "console.h"
 
 // C++ to C bridge structure

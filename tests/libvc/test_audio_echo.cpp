@@ -5,7 +5,7 @@
 
 #include "core/audio/audio.h"
 #include "core/audio/sample_voice.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 #include "vc/hw.h"
 
 using namespace vc;

@@ -1,7 +1,7 @@
 #include <catch2/catch_all.hpp>
 
 #include "core/constants.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 
 using namespace vc;
 

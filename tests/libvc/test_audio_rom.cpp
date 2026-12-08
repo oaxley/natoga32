@@ -20,7 +20,7 @@
 #include <vector>
 
 #include "console.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 #include "core/constants.h"
 #include "cartridge_builder.h"
 #include "audio_track_builder.h"

@@ -16,9 +16,9 @@
 #include <algorithm>
 
 // program-specific headers
-#include "core/dma.h"
-#include "core/memory.h"
-#include "core/cartridge.h"
+#include "core/dma/dma.h"
+#include "core/memory/memory.h"
+#include "core/cartridge/cartridge.h"
 #include "core/mpu/mpu.h"
 
 

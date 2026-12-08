@@ -7,7 +7,7 @@
 #include "core/audio/audio.h"
 #include "core/audio/fm_tables.h"
 #include "core/audio/fm_voice.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 
 using namespace vc;
 
