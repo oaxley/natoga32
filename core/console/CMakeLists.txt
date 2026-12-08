@@ -12,18 +12,18 @@ set(VC_SOURCES
     src/core/audio/player.cpp
     src/core/audio/sample_voice.cpp
     src/core/audio/track.cpp
-    src/core/cartridge.cpp
-    src/core/cpu.cpp
-    src/core/cpu_thread.cpp
+    src/core/cartridge/cartridge.cpp
+    src/core/cpu/cpu.cpp
+    src/core/cpu/cpu_thread.cpp
     src/core/crc32.cpp
-    src/core/dma.cpp
-    src/core/input.cpp
-    src/core/memory.cpp
+    src/core/dma/dma.cpp
+    src/core/input/input.cpp
+    src/core/memory/memory.cpp
     src/core/mpu/mpu.cpp
     src/core/mpu/mpu_decode.cpp
     src/core/mpu/mpu_float.cpp
-    src/core/video.cpp
-    src/core/video_compose.cpp
+    src/core/video/video.cpp
+    src/core/video/video_compose.cpp
     src/console.cpp
     src/vc.cpp
 )
@@ -34,28 +34,32 @@ set(VC_HEADERS
     include/vc/exceptions.h
     include/vc/types.h
 
-    src/core/constants.h
     src/core/audio/audio.h
     src/core/audio/fm_operator.h
     src/core/audio/fm_tables.h
     src/core/audio/fm_voice.h
+    src/core/audio/macro.h
     src/core/audio/note_table.h
     src/core/audio/player.h
     src/core/audio/sample_voice.h
     src/core/audio/track.h
-    src/core/cartridge.h
-    src/core/csr.h
-    src/core/cpu.h
+    src/core/cartridge/cartridge.h
+    src/core/constants.h
+    src/core/cpu/cpu.h
+    src/core/cpu/cpu_thread.h
+    src/core/cpu/csr.h
+    src/core/cpu/decoders.h
+    src/core/cpu/helpers.h
+    src/core/crc32.h
+    src/core/dma/dma.h
+    src/core/input/input.h
+    src/core/memory/memory.h
+    src/core/memory/zones.h
     src/core/mpu/mpu.h
     src/core/mpu/mpu_decode.h
     src/core/mpu/mpu_float.h
     src/core/mpu/mpu_sin_table.h
-    src/core/cpu_thread.h
-    src/core/crc32.h
-    src/core/decoders.h
-    src/core/helpers.h
-    src/core/memory.h
-    src/core/video.h
+    src/core/video/video.h
     src/console.h
 )
 

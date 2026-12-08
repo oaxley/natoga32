@@ -17,7 +17,7 @@
 #include "instruction_test.h"
 #include "audio_track_builder.h"
 #include "core/audio/audio.h"
-#include "core/csr.h"
+#include "core/cpu/csr.h"
 #include "vc/events.h"
 #include "vc/exceptions.h"
 

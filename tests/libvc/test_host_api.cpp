@@ -1,7 +1,7 @@
 #include <catch2/catch_all.hpp>
 
 #include "vc/vc.h"
-#include "core/csr.h"
+#include "core/cpu/csr.h"
 #include "core/constants.h"
 
 // the host getters of 01 3.3, through the public C API only

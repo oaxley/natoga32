@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "cartridge_builder.h"
-#include "core/cartridge.h"
+#include "core/cartridge/cartridge.h"
 
 using namespace vc;
 

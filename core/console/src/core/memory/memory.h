@@ -20,7 +20,7 @@
 
 // program-specific headers
 #include "vc/types.h"
-#include "constants.h"
+#include "core/constants.h"
 
 
 namespace vc {

@@ -24,7 +24,7 @@
 
 // program-specific headers
 #include "vc/types.h"
-#include "core/cartridge.h"
+#include "core/cartridge/cartridge.h"
 #include "core/crc32.h"
 
 

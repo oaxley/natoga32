@@ -22,8 +22,8 @@
 #include <vector>
 
 // program-specific headers
-#include "video.h"
-#include "memory.h"
+#include "core/video/video.h"
+#include "core/memory/memory.h"
 
 
 namespace vc {

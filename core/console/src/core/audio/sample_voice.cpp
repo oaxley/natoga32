@@ -16,7 +16,7 @@
 #include "core/audio/sample_voice.h"
 #include "core/audio/audio.h"
 #include "core/audio/note_table.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 
 
 namespace vc {

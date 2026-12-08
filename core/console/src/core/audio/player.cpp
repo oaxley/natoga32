@@ -23,7 +23,7 @@
 // program-specific headers
 #include "core/audio/audio.h"
 #include "core/audio/player.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 
 
 namespace vc {

@@ -15,7 +15,7 @@
 #include <catch2/catch_all.hpp>
 
 #include "instruction_test.h"
-#include "core/csr.h"
+#include "core/cpu/csr.h"
 #include "vc/exceptions.h"
 #include "vc/events.h"
 

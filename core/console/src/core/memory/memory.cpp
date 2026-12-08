@@ -16,7 +16,7 @@
 #include <stdexcept>
 
 // program-specific headers
-#include "memory.h"
+#include "core/memory/memory.h"
 
 
 namespace vc {

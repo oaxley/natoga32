@@ -13,8 +13,8 @@
  */
 #pragma once
 
-#include "core/memory.h"
-#include "core/video.h"
+#include "core/memory/memory.h"
+#include "core/video/video.h"
 
 namespace vc
 {

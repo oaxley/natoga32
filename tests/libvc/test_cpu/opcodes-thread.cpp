@@ -2,7 +2,7 @@
 #include <iostream>
 
 #include "instruction_test.h"
-#include "core/csr.h"
+#include "core/cpu/csr.h"
 #include "vc/exceptions.h"
 
 using namespace vc;

@@ -15,8 +15,8 @@
 #include <catch2/catch_all.hpp>
 
 #include "instruction_test.h"
-#include "core/csr.h"
-#include "core/video.h"
+#include "core/cpu/csr.h"
+#include "core/video/video.h"
 #include "vc/exceptions.h"
 
 using namespace vc;

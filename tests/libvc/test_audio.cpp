@@ -93,7 +93,7 @@ TEST_CASE("Audio: error codes and command values (10 3.4-3.6)", "[audio]") {
 #include <vector>
 
 #include "core/audio/audio.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 
 namespace {
 

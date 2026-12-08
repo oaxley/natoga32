@@ -21,10 +21,10 @@
 
 // program-specific headers
 #include "vc/types.h"
-#include "core/cartridge.h"
-#include "core/video.h"
-#include "core/dma.h"
-#include "core/input.h"
+#include "core/cartridge/cartridge.h"
+#include "core/video/video.h"
+#include "core/dma/dma.h"
+#include "core/input/input.h"
 #include "core/mpu/mpu.h"
 #include "core/audio/audio.h"
 

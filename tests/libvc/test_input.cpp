@@ -14,7 +14,7 @@
 
 #include <catch2/catch_all.hpp>
 
-#include "core/input.h"
+#include "core/input/input.h"
 
 using namespace vc;
 

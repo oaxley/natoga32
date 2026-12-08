@@ -16,7 +16,7 @@
 #include <algorithm>
 
 // program-specific headers
-#include "core/input.h"
+#include "core/input/input.h"
 
 
 namespace vc {

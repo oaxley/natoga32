@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "console.h"
-#include "core/memory.h"
+#include "core/memory/memory.h"
 #include "core/constants.h"
 
 using namespace vc;

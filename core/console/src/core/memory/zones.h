@@ -20,8 +20,8 @@
 #include <array>
 
 #include "vc/types.h"
-#include "constants.h"
-#include "cpu_thread.h"
+#include "core/constants.h"
+#include "core/cpu/cpu_thread.h"
 
 
 namespace vc::zones

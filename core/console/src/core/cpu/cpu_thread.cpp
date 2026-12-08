@@ -13,8 +13,8 @@
  */
 
 // program-specific headers
-#include "cpu_thread.h"
-#include "memory.h"
+#include "core/cpu/cpu_thread.h"
+#include "core/memory/memory.h"
 
 
 namespace vc

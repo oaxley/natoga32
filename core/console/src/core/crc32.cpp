@@ -15,7 +15,7 @@
 #include <array>
 
 // program-specific headers
-#include "crc32.h"
+#include "core/crc32.h"
 
 
 namespace vc {

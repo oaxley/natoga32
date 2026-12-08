@@ -2,8 +2,8 @@
 #pragma once
 #include <array>
 
-#include "core/memory.h"
-#include "core/cpu.h"
+#include "core/memory/memory.h"
+#include "core/cpu/cpu.h"
 
 using namespace vc;
 
