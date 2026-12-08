@@ -32,6 +32,7 @@ set(VC_HEADERS
     include/vc/vc.h
     include/vc/events.h
     include/vc/exceptions.h
+    include/vc/hw.h
     include/vc/types.h
 
     src/core/audio/audio.h
