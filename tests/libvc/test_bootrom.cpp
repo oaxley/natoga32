@@ -167,6 +167,19 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(seen_off);
     }
 
+    SECTION("keeps its tables in the ROM RAM scratch, not in the game heap") {
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+
+        for (int frame = 1; frame <= 60; ++frame) {
+            c.runFrame();
+        }
+
+        REQUIRE(c.getMemory().read32(MMAP_HEAP) == 0);                  // old heap untouched
+        REQUIRE(c.getMemory().read32(ROMRAM_SCRATCH + 0x040) != 0);     // pair table written
+    }
+
     SECTION("an illegal instruction shows the system error band") {
         REQUIRE(rom.size() > 0x110);
         rom[0x10C] = rom[0x10D] = rom[0x10E] = rom[0x10F] = 0x00;

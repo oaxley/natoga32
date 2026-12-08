@@ -30,6 +30,8 @@ set(VC_ROMBIOS_FILE ${CMAKE_BINARY_DIR}/core/host/rombios.sys)
 set(VC_ROMBIOS_FILE ${VC_ROMBIOS_FILE} PARENT_SCOPE)
 
 set(VC_ROM_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/boot.s)
+# boot.s includes the other ROM sources: any change rebuilds the image
+file(GLOB VC_ROM_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.s ${CMAKE_CURRENT_SOURCE_DIR}/*.inc)
 set(VC_ROM_ASSET_DIR ${CMAKE_CURRENT_BINARY_DIR})
 set(VC_ROM_LOGO ${VC_ROM_ASSET_DIR}/logo.raw)
 set(VC_ROM_FONT ${VC_ROM_ASSET_DIR}/font.raw)
@@ -38,6 +40,7 @@ set(VC_ROM_FONT ${VC_ROM_ASSET_DIR}/font.raw)
 # -B (.incbin), the hardware constants through -I sdk/include (14 3.15)
 set(VC_ROM_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/sdk/include)
 set(VC_ROM_HW_INC ${VC_ROM_INCLUDE_DIR}/n32hw.inc)
+set(VC_ROM_SYS_INC ${VC_ROM_INCLUDE_DIR}/n32sys.inc)
 
 # logo and font assets
 add_custom_command(
@@ -56,7 +59,8 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/core/host
     COMMAND ${VC_N32ASM_EXECUTABLE} ${VC_ROM_SOURCE} -f rom -o ${VC_ROMBIOS_FILE} -I ${VC_ROM_INCLUDE_DIR} -B ${VC_ROM_ASSET_DIR}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-    DEPENDS vc_n32asm ${VC_N32ASM_EXECUTABLE} ${VC_ROM_SOURCE} ${VC_ROM_HW_INC} ${VC_ROM_LOGO} ${VC_ROM_FONT}
+    DEPENDS vc_n32asm ${VC_N32ASM_EXECUTABLE} ${VC_ROM_SOURCES} ${VC_ROM_HW_INC} ${VC_ROM_SYS_INC}
+            ${VC_ROM_LOGO} ${VC_ROM_FONT}
     COMMENT "Assembling the boot ROM"
     VERBATIM
 )
