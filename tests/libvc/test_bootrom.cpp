@@ -22,6 +22,8 @@
 #include "core/cpu/cpu.h"
 #include "core/memory/memory.h"
 #include "core/constants.h"
+#include "core/cpu/csr.h"
+#include "rom_screen.h"
 
 using namespace vc;
 
@@ -36,7 +38,6 @@ constexpr u32 LOGO_H = 205;
 constexpr u16 COLOR_BACKGROUND = 0x0843;
 constexpr u16 COLOR_MESSAGE = 0xCE5A;
 constexpr u16 COLOR_ERROR = 0xF800;
-constexpr u16 COLOR_WHITE = 0xFFFF;
 
 // pixel-pair table of the logo fade: PAIR_TABLE in rom/rom.inc
 constexpr u32 PAIR_TABLE_OFFSET = 0x040;
@@ -73,51 +74,6 @@ bool messageVisible(const u16* fb)
         }
     }
     return false;
-}
-
-// a text box: draw_text glyphs are 16x16 pixels (font 8x8 scaled x2)
-struct TextBox
-{
-    u32 x, y, chars;
-
-    bool contains(u32 px, u32 py) const
-    {
-        return px >= x && px < x + chars * 16 && py >= y && py < y + 16;
-    }
-};
-
-// "SYSTEM ERROR" and the 8 mcause hex digits drawn by the trap handler
-constexpr TextBox ERROR_TEXT = {16, 16, 12};
-constexpr TextBox ERROR_CAUSE = {16, 40, 8};
-constexpr u32 ERROR_BAND_ROWS = 64;
-
-// number of white pixels inside the box
-u32 whiteInBox(const u16* fb, const TextBox& box)
-{
-    u32 count = 0;
-    for (u32 y = box.y; y < box.y + 16; ++y) {
-        for (u32 x = box.x; x < box.x + box.chars * 16; ++x) {
-            if (fb[y * VIDEO_WIDTH + x] == COLOR_WHITE) {
-                ++count;
-            }
-        }
-    }
-    return count;
-}
-
-// number of white pixels in the error band, outside both text boxes
-u32 whiteOutsideText(const u16* fb)
-{
-    u32 count = 0;
-    for (u32 y = 0; y < ERROR_BAND_ROWS; ++y) {
-        for (u32 x = 0; x < VIDEO_WIDTH; ++x) {
-            if (!ERROR_TEXT.contains(x, y) && !ERROR_CAUSE.contains(x, y) &&
-                fb[y * VIDEO_WIDTH + x] == COLOR_WHITE) {
-                ++count;
-            }
-        }
-    }
-    return count;
 }
 
 } // namespace
@@ -262,9 +218,10 @@ TEST_CASE("Boot ROM", "[rom]") {
         }
     }
 
-    SECTION("an illegal instruction shows the system error band") {
-        REQUIRE(rom.size() > 0x110);
-        rom[0x10C] = rom[0x10D] = rom[0x10E] = rom[0x10F] = 0x00;
+    SECTION("an illegal instruction in M shows the crash screen") {
+        // the instruction after "csrw mscratch, zero": the trap comes from M (14 3.7)
+        REQUIRE(rom.size() > 0x114);
+        rom[0x110] = rom[0x111] = rom[0x112] = rom[0x113] = 0x00;
 
         REQUIRE(c.loadROM(rom.data(), rom.size()));
         c.reset();
@@ -273,13 +230,52 @@ TEST_CASE("Boot ROM", "[rom]") {
         c.runFrame();
         c.runFrame();
 
-        REQUIRE(c.getCPU().getState() != CPUState::Halted);
-        REQUIRE(c.getFramebuffer()[0] == COLOR_ERROR);
+        auto& cpu = c.getCPU();
+        REQUIRE(cpu.getState() != CPUState::Halted);
+        REQUIRE(cpu.peekCSR(CSR_MTVEC, 0) == 0);           // a second fault halts (14 3.8)
+        REQUIRE(cpu.peekCSR(CSR_MSCRATCH, 0) == 0);        // still in M
 
-        // "SYSTEM ERROR" text, then the mcause hex digits, nothing else in white
         const u16* fb = c.getFramebuffer();
-        REQUIRE(whiteInBox(fb, ERROR_TEXT) > 0);
-        REQUIRE(whiteInBox(fb, ERROR_CAUSE) > 0);
-        REQUIRE(whiteOutsideText(fb) == 0);
+        REQUIRE(fb[0] == COLOR_ERROR);
+        REQUIRE(fb[VIDEO_WIDTH * VIDEO_HEIGHT - 1] == COLOR_ERROR);
+
+        const auto& mem = c.getMemory();
+        REQUIRE(readScreenText(fb, 0, mem) == "SYSTEM ERROR");
+        REQUIRE(readScreenText(fb, 1, mem) == "CAUSE  02  ILLEGAL INSTRUCTION");
+        REQUIRE(readScreenText(fb, 2, mem) == "THREAD 0");
+        REQUIRE(readScreenText(fb, 3, mem) == "PC     00000110");
+        REQUIRE(readScreenText(fb, 4, mem) == "ADDR   00000000");
+        REQUIRE(readScreenText(fb, 5, mem) == "RA     00000000");
+        REQUIRE(readScreenText(fb, 6, mem) == "SP     02020000");      // STACK_TOP(0): sp at reset
+        REQUIRE(readScreenText(fb, 7, mem).empty());
+
+        // audio silenced
+        u32 master = 1;
+        REQUIRE(c.getAudio().readRegister(AUDIO_MASTER, 4, master));
+        REQUIRE(master == 0);
+
+        // more frames: the crash screen stays, the CPU keeps running its busy loop
+        c.runFrame();
+        REQUIRE(cpu.getState() != CPUState::Halted);
+        REQUIRE(readScreenText(c.getFramebuffer(), 1, mem) == "CAUSE  02  ILLEGAL INSTRUCTION");
+    }
+
+    SECTION("a second fault after the crash screen halts the CPU") {
+        REQUIRE(rom.size() > 0x114);
+        rom[0x110] = rom[0x111] = rom[0x112] = rom[0x113] = 0x00;
+
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+
+        c.runFrame();
+        auto& cpu = c.getCPU();
+        REQUIRE(cpu.peekCSR(CSR_MTVEC, 0) == 0);
+        REQUIRE(cpu.getState() != CPUState::Halted);
+
+        // the crashed thread meets the illegal instruction again: mtvec = 0 halts the CPU
+        cpu.getThread(0).setPC(0x110);
+        c.runFrame();
+        REQUIRE(cpu.getState() == CPUState::Halted);
     }
 }

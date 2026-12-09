@@ -8,9 +8,10 @@
 ; @author   Sebastien LEGRAND
 ; @license  MIT License
 ;
-; @brief    NATOGA32 boot ROM: screen routines (fill, logo, fade, text)
+; @brief    NATOGA32 boot ROM: screen routines (fill, logo, fade, text,
+;           numbers, crash screen)
 ;
-; Every routine is a leaf that only uses a0-a7 and t0-t6.
+; Every routine only uses a0-a7 and t0-t6 (and sp, ra when it calls another).
 
 ;----- wait_vblank: sleep until the next vblank event (clobbers a0, a1)
 
@@ -205,30 +206,91 @@ draw_small_next:
 draw_small_done:
     ret
 
+;----- str_copy(a0 = string, a1 = destination): copy with the NUL
+; returns a0 = address of the NUL in the destination
+
+str_copy:
+    lbu t0, 0(a0)
+    sb t0, 0(a1)
+    beqz t0, str_copy_done
+    addi a0, a0, 1
+    addi a1, a1, 1
+    j str_copy
+str_copy_done:
+    mv a0, a1
+    ret
+
+;----- to_hex(a0 = value, a1 = destination): 8 hex digits and a NUL
+; returns a0 = address of the NUL
+
+to_hex:
+    addi t2, a1, 8
+    li t3, 10
+to_hex_loop:
+    srli t4, a0, 28
+    slli a0, a0, 4
+    addi t5, t4, '0'
+    blt t4, t3, to_hex_store
+    addi t5, t4, 'A' - 10
+to_hex_store:
+    sb t5, 0(a1)
+    addi a1, a1, 1
+    bne a1, t2, to_hex_loop
+    sb zero, 0(a1)
+    mv a0, a1
+    ret
+
+;----- to_dec(a0 = value, a1 = destination, a2 = minimum digit count)
+; unsigned decimal, zero-padded on the left, and a NUL
+; returns a0 = address of the NUL
+
+to_dec:
+    li t3, 10
+    mv t0, a0
+    li t1, 0                            ; digit count
+to_dec_count:
+    divu t0, t0, t3
+    addi t1, t1, 1
+    bnez t0, to_dec_count
+    bge t1, a2, to_dec_write
+    mv t1, a2
+to_dec_write:
+    add a1, a1, t1
+    sb zero, 0(a1)
+    mv t2, a1
+to_dec_digit:
+    remu t4, a0, t3
+    divu a0, a0, t3
+    addi t4, t4, '0'
+    addi t2, t2, -1
+    sb t4, 0(t2)
+    addi t1, t1, -1
+    bnez t1, to_dec_digit
+    mv a0, a1
+    ret
+
 ;----- build_version_text: "ROM <major>.<minor> <name>" at VERSION_TEXT
-; from the ROM header (14 3.14); version numbers are one digit each
+; from the ROM header (14 3.14); calls str_copy and to_dec
 
 build_version_text:
-    li t0, VERSION_TEXT
-    li t1, 'R'
-    sb t1, 0(t0)
-    li t1, 'O'
-    sb t1, 1(t0)
-    li t1, 'M'
-    sb t1, 2(t0)
-    li t1, ' '
-    sb t1, 3(t0)
-    lhu t1, ROM_HDR_VERSION_MAJOR(zero)
-    addi t1, t1, '0'
-    sb t1, 4(t0)
-    li t1, '.'
-    sb t1, 5(t0)
-    lhu t1, ROM_HDR_VERSION_MINOR(zero)
-    addi t1, t1, '0'
-    sb t1, 6(t0)
-    li t1, ' '
-    sb t1, 7(t0)
-    addi t0, t0, 8
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    la a0, msg_rom
+    li a1, VERSION_TEXT
+    call str_copy
+    mv a1, a0
+    lhu a0, ROM_HDR_VERSION_MAJOR(zero)
+    li a2, 1
+    call to_dec
+    li t0, '.'
+    sb t0, 0(a0)
+    addi a1, a0, 1
+    lhu a0, ROM_HDR_VERSION_MINOR(zero)
+    li a2, 1
+    call to_dec
+    li t0, ' '
+    sb t0, 0(a0)
+    addi t0, a0, 1
     li t2, ROM_HDR_NAME                 ; the name: up to 32 bytes, stops at a 0
     addi t3, t2, ROM_HDR_NAME_SIZE
 build_version_name:
@@ -240,4 +302,128 @@ build_version_name:
     bne t2, t3, build_version_name
 build_version_end:
     sb zero, 0(t0)
+    lw ra, 12(sp)
+    addi sp, sp, 16
     ret
+
+msg_rom:
+    .string "ROM "
+
+.align 4
+
+;----- draw_crash_screen: red screen and the 7 lines of CRASH_SAVE (14 3.8)
+;   SYSTEM ERROR / CAUSE  nn  <NAME> / THREAD n / PC / ADDR / RA / SP
+
+draw_crash_screen:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+
+    li a0, COLOR_ERROR
+    li a1, 0
+    li a2, VIDEO_MODE0_H
+    call fill_rows
+
+    la a0, msg_system_error
+    li a1, 0
+    call draw_crash_line
+
+    ; CAUSE  nn  <NAME>
+    la a0, msg_crash_cause
+    li a1, LINE_BUFFER
+    call str_copy
+    mv a1, a0
+    li t0, CRASH_SAVE
+    lw a0, CRASH_CAUSE(t0)
+    li a2, 2
+    call to_dec
+    li t0, ' '
+    sb t0, 0(a0)
+    sb t0, 1(a0)
+    addi a1, a0, 2
+    li t0, CRASH_SAVE
+    lw a0, CRASH_NAME(t0)
+    call str_copy
+    li a0, LINE_BUFFER
+    li a1, 1
+    call draw_crash_line
+
+    ; THREAD n
+    la a0, msg_crash_thread
+    li a1, LINE_BUFFER
+    call str_copy
+    mv a1, a0
+    li t0, CRASH_SAVE
+    lw a0, CRASH_THREAD(t0)
+    li a2, 1
+    call to_dec
+    li a0, LINE_BUFFER
+    li a1, 2
+    call draw_crash_line
+
+    la a0, msg_crash_pc
+    li t0, CRASH_SAVE
+    lw a1, CRASH_PC(t0)
+    li a2, 3
+    call draw_crash_hex
+    la a0, msg_crash_addr
+    li t0, CRASH_SAVE
+    lw a1, CRASH_ADDR(t0)
+    li a2, 4
+    call draw_crash_hex
+    la a0, msg_crash_ra
+    li t0, CRASH_SAVE
+    lw a1, CRASH_RA(t0)
+    li a2, 5
+    call draw_crash_hex
+    la a0, msg_crash_sp
+    li t0, CRASH_SAVE
+    lw a1, CRASH_SP(t0)
+    li a2, 6
+    call draw_crash_hex
+
+    lw ra, 12(sp)
+    addi sp, sp, 16
+    ret
+
+;----- draw_crash_hex(a0 = label, a1 = value, a2 = line): label then 8 hex digits
+
+draw_crash_hex:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    sw a1, 8(sp)
+    sw a2, 4(sp)
+    li a1, LINE_BUFFER
+    call str_copy
+    mv a1, a0
+    lw a0, 8(sp)
+    call to_hex
+    li a0, LINE_BUFFER
+    lw a1, 4(sp)
+    lw ra, 12(sp)
+    addi sp, sp, 16
+    j draw_crash_line
+
+;----- draw_crash_line(a0 = string, a1 = line): white text at (16, 16 + 20 * line)
+
+draw_crash_line:
+    li t0, CRASH_LINE_STEP
+    mul a2, a1, t0
+    addi a2, a2, CRASH_TEXT_Y
+    li a1, CRASH_TEXT_X
+    li a3, COLOR_WHITE
+    j draw_text
+
+msg_system_error:
+    .string "SYSTEM ERROR"
+msg_crash_cause:
+    .string "CAUSE  "
+msg_crash_thread:
+    .string "THREAD "
+msg_crash_pc:
+    .string "PC     "
+msg_crash_addr:
+    .string "ADDR   "
+msg_crash_ra:
+    .string "RA     "
+msg_crash_sp:
+    .string "SP     "

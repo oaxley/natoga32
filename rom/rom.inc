@@ -29,7 +29,25 @@
 ;----- CSRs
 
 .equ CSR_MTVEC,         0x305
+.equ CSR_MSCRATCH,      0x340
+.equ CSR_MEPC,          0x341
 .equ CSR_MCAUSE,        0x342
+.equ CSR_MTVAL,         0x343
+.equ CSR_MHARTID,       0xF14
+
+;----- I/O registers
+
+.equ VIDEO_REGS,        IO_BASE + IO_SLOT_VIDEO * IO_SLOT_SIZE
+.equ AUDIO_REGS,        IO_BASE + IO_SLOT_AUDIO * IO_SLOT_SIZE
+.equ MPU_REGS,          IO_BASE + IO_SLOT_MPU * IO_SLOT_SIZE
+
+;----- Trap frame on the kernel stack (14 3.7): x1-x31 at 4 * n, x2 = the user sp
+
+.equ TRAP_FRAME_SIZE,   128
+.equ TF_RA,             4
+.equ TF_SP,             8
+
+.equ CAUSE_ECALL_U,     8
 
 ;----- ROM state block at ROMRAM_STATE (14 3.13)
 
@@ -60,12 +78,23 @@
 
 .equ FADE_TABLE,        ROMRAM_SCRATCH + 0x000      ; 16 halfwords: colour of each level
 .equ PAIR_TABLE,        ROMRAM_SCRATCH + 0x040      ; 256 words: colours of a logo byte
-.equ HEX_BUFFER,        ROMRAM_SCRATCH + 0x440      ; 8 hex digits + NUL
 .equ VERSION_TEXT,      ROMRAM_SCRATCH + 0x460      ; "ROM x.y " + name + NUL (41 bytes)
+.equ CRASH_SAVE,        ROMRAM_SCRATCH + 0x4A0      ; saved crash registers (below)
+.equ LINE_BUFFER,       ROMRAM_SCRATCH + 0x4C0      ; one text line of a screen + NUL (64 bytes)
 
-;----- Stack
+; crash registers, from CRASH_SAVE (14 3.8)
+.equ CRASH_CAUSE,       0               ; mcause, or the number of a ROM error
+.equ CRASH_THREAD,      4               ; mhartid
+.equ CRASH_NAME,        8               ; address of the name of the cause
+.equ CRASH_PC,          12              ; mepc, or the game ecall PC
+.equ CRASH_ADDR,        16              ; mtval
+.equ CRASH_RA,          20              ; ra of the trapped thread
+.equ CRASH_SP,          24              ; sp of the trapped thread
+
+;----- Stacks
 
 .equ ROM_STACK_TOP,     ROMRAM_KSTACKS + KSTACK_SIZE    ; KSTACK_TOP(0) (14 3.1)
+.equ CRASH_STACK_TOP,   ROMRAM_CRASH_STACK + ROMRAM_CRASH_STACK_SIZE    ; (14 3.7)
 
 ;----- Colours
 
@@ -85,6 +114,10 @@
 
 .equ VERSION_X,         8               ; version line, 8x8 text (14 3.14)
 .equ VERSION_Y,         368
+
+.equ CRASH_TEXT_X,      16              ; crash screen: line n at y = 16 + 20 * n (14 3.8)
+.equ CRASH_TEXT_Y,      16
+.equ CRASH_LINE_STEP,   20
 
 ;----- Splash timing
 

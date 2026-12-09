@@ -43,6 +43,7 @@
 _start:
     la t0, trap_handler
     csrw CSR_MTVEC, t0
+    csrw CSR_MSCRATCH, zero             ; thread 0 runs in M (14 3.7)
     li sp, ROM_STACK_TOP                ; KSTACK_TOP(0) (14 3.1)
 
     ; navy background
