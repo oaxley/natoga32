@@ -142,6 +142,12 @@ public:
         chunks.push_back({ "RSCV", std::vector<u8>(16, 0), 1 });
     }
 
+    /// Minimum boot ROM version the game needs (IHDR +0x02 major, +0x03 minor, 14 3.4)
+    void setMinRom(u8 major, u8 minor) {
+        ihdr[0x02] = major;
+        ihdr[0x03] = minor;
+    }
+
     std::vector<u8> build() const {
         std::vector<u8> file(vc::CART_HEADER_SIZE, 0);
 

@@ -96,13 +96,21 @@ fade_pair_loop:
     bne t0, t3, fade_pair_loop
     ret
 
-;----- draw_logo: draw the logo at (40, 60) with the current pair table
+;----- draw_logo(a0 = first row, a1 = row count, not 0): draw rows of the logo
+; at (40, 60) with the current pair table. The whole logo takes more than one
+; frame, so the splash draws it in two parts
 
 draw_logo:
-    la a0, logo                         ; source
-    li a1, LOGO_DEST                    ; destination
+    mv a3, a1                           ; rows left
+    li t0, VIDEO_ROW_BYTES
+    mul t0, t0, a0
+    li a1, LOGO_DEST
+    add a1, a1, t0                      ; destination
+    li t0, LOGO_ROW_BYTES
+    mul t0, t0, a0
+    la a0, logo
+    add a0, a0, t0                      ; source
     li a2, PAIR_TABLE
-    li a3, LOGO_HEIGHT
 draw_logo_row:
     addi a4, a0, LOGO_ROW_BYTES         ; end of the source row
 draw_logo_loop:
@@ -124,6 +132,109 @@ draw_logo_loop:
     addi a3, a3, -1
     bnez a3, draw_logo_row
     ret
+
+;----- splash_step(a0 = splash frame, from 1): logo fade-in (14 3.2)
+; frames 1-45: step s = (frame - 1) / 3 + 1 of 15; the first frame of a step
+; builds its table and draws the top of the logo, the second the bottom.
+; Nothing to do after frame 45
+
+splash_step:
+    li t0, FADE_END
+    bgtu a0, t0, splash_step_done
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    addi a0, a0, -1
+    li t0, FADE_FRAMES
+    divu t1, a0, t0                     ; step - 1
+    remu t2, a0, t0                     ; frame in the step
+    beqz t2, splash_step_top
+    li t0, 1
+    bne t2, t0, splash_step_end
+    li a0, LOGO_TOP_ROWS
+    li a1, LOGO_BOTTOM_ROWS
+    call draw_logo
+    j splash_step_end
+splash_step_top:
+    addi a0, t1, 1
+    call build_fade_table
+    li a0, 0
+    li a1, LOGO_TOP_ROWS
+    call draw_logo
+splash_step_end:
+    lw ra, 12(sp)
+    addi sp, sp, 16
+splash_step_done:
+    ret
+
+;----- draw_stop_screen(a0 = STOP_*, a1 = device error code): the splash is
+; cleared, then line 1 at (48, 310) and PRESS RESET at (48, 330) (14 3.3)
+
+draw_stop_screen:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    sw a0, 8(sp)
+    sw a1, 4(sp)
+
+    li a0, COLOR_BACKGROUND
+    li a1, 0
+    li a2, VIDEO_MODE0_H
+    call fill_rows
+
+    ; line 1: the message of the case, "CARTRIDGE ERROR nn" for the device
+    lw t0, 8(sp)
+    slli t0, t0, 2
+    la t1, stop_messages
+    add t0, t0, t1
+    lw a0, 0(t0)
+    li t0, STOP_DEVICE
+    lw t1, 8(sp)
+    bne t1, t0, draw_stop_line1
+    li a1, LINE_BUFFER
+    call str_copy
+    mv a1, a0
+    lw a0, 4(sp)
+    li a2, 2
+    call to_dec
+    li a0, LINE_BUFFER
+draw_stop_line1:
+    li a1, STOP_TEXT_X
+    li a2, STOP_LINE1_Y
+    li a3, COLOR_MESSAGE
+    call draw_text
+
+    ; line 2, except on the insert screen, which says it in line 1
+    lw t0, 8(sp)
+    li t1, STOP_INSERT
+    beq t0, t1, draw_stop_done
+    la a0, msg_press_reset
+    li a1, STOP_TEXT_X
+    li a2, STOP_LINE2_Y
+    li a3, COLOR_MESSAGE
+    call draw_text
+
+draw_stop_done:
+    lw ra, 12(sp)
+    addi sp, sp, 16
+    ret
+
+.align 4
+stop_messages:                          ; indexed by STOP_*
+    .word 0, msg_insert, msg_cart_error, msg_old_rom, msg_bad_rscv, msg_no_rscv
+
+msg_insert:
+    .string "INSERT A CARTRIDGE AND PRESS RESET"
+msg_cart_error:
+    .string "CARTRIDGE ERROR "
+msg_old_rom:
+    .string "THIS GAME NEEDS A NEWER BOOT ROM"
+msg_bad_rscv:
+    .string "BAD GAME PROGRAM"
+msg_no_rscv:
+    .string "NO GAME PROGRAM"
+msg_press_reset:
+    .string "PRESS RESET"
+
+.align 4
 
 ;----- draw_text(a0 = string, a1 = x, a2 = y, a3 = colour)
 ; Latin-1 text, font 8x8 scaled x2, only the set pixels are drawn

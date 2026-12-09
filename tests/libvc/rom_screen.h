@@ -30,22 +30,27 @@ constexpr u32 ROM_SCREEN_TEXT_COLOR = 0xFFFF;
 // address of the ROM font in the ROM header (14 3.14)
 constexpr u32 ROM_HEADER_FONT = 0x18;
 
-// the text of a screen line: each 16x16 cell is compared with the 256 glyphs of the ROM
-// font, scaled x2; an empty cell is a space, a cell that matches no glyph is '?'.
+// geometry of the stop screens: line 1 at (48, 310), PRESS RESET at (48, 330) (14 3.3)
+constexpr u32 ROM_STOP_TEXT_X = 48;
+constexpr u32 ROM_STOP_LINE1_Y = 310;
+constexpr u32 ROM_STOP_LINE2_Y = 330;
+constexpr u32 ROM_STOP_TEXT_COLOR = 0xCE5A;
+
+// the text drawn in `color` from (x, top): each 16x16 cell is compared with the 256 glyphs
+// of the ROM font, scaled x2; an empty cell is a space, a cell that matches no glyph is '?'.
 // The trailing spaces are removed
-inline std::string readScreenText(const u16* fb, u32 line, const Memory& mem)
+inline std::string readScreenTextAt(const u16* fb, u32 x, u32 top, u16 color, const Memory& mem)
 {
     const u32 font = mem.read32(ROM_HEADER_FONT);
-    const u32 top = ROM_SCREEN_TEXT_Y + line * ROM_SCREEN_LINE_STEP;
     std::string text;
 
-    for (u32 x0 = ROM_SCREEN_TEXT_X; x0 + 16 <= VIDEO_WIDTH; x0 += 16) {
+    for (u32 x0 = x; x0 + 16 <= VIDEO_WIDTH; x0 += 16) {
         // the cell as 8 rows of 8 bits (bit 0 = leftmost pixel); every 2x2 block must be even
         u8 rows[8] = {};
         bool even = true;
         for (u32 r = 0; r < 16; ++r) {
             for (u32 c = 0; c < 16; ++c) {
-                const bool set = fb[(top + r) * VIDEO_WIDTH + x0 + c] == ROM_SCREEN_TEXT_COLOR;
+                const bool set = fb[(top + r) * VIDEO_WIDTH + x0 + c] == color;
                 const bool first = (rows[r / 2] >> (c / 2)) & 1;
                 if (r % 2 == 0 && c % 2 == 0) {
                     rows[r / 2] |= static_cast<u8>(set) << (c / 2);
@@ -77,6 +82,20 @@ inline std::string readScreenText(const u16* fb, u32 line, const Memory& mem)
 
     text.erase(text.find_last_not_of(' ') + 1);
     return text;
+}
+
+// the text of a crash screen line (14 3.8)
+inline std::string readScreenText(const u16* fb, u32 line, const Memory& mem)
+{
+    return readScreenTextAt(fb, ROM_SCREEN_TEXT_X, ROM_SCREEN_TEXT_Y + line * ROM_SCREEN_LINE_STEP,
+                            ROM_SCREEN_TEXT_COLOR, mem);
+}
+
+// the text of a stop screen line: 1 = the message, 2 = PRESS RESET (14 3.3)
+inline std::string readStopText(const u16* fb, u32 line, const Memory& mem)
+{
+    return readScreenTextAt(fb, ROM_STOP_TEXT_X, line == 1 ? ROM_STOP_LINE1_Y : ROM_STOP_LINE2_Y,
+                            ROM_STOP_TEXT_COLOR, mem);
 }
 
 } // namespace vc

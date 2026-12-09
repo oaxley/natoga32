@@ -24,6 +24,7 @@
 #include "core/constants.h"
 #include "core/cpu/csr.h"
 #include "rom_screen.h"
+#include "cartridge_builder.h"
 
 using namespace vc;
 
@@ -38,6 +39,13 @@ constexpr u32 LOGO_H = 205;
 constexpr u16 COLOR_BACKGROUND = 0x0843;
 constexpr u16 COLOR_MESSAGE = 0xCE5A;
 constexpr u16 COLOR_ERROR = 0xF800;
+
+// ROM state block at ROMRAM_STATE: RS_* and BOOT_* in rom/rom.inc (14 3.13)
+constexpr u32 RS_BOOT_STATE = 0x00;
+constexpr u32 RS_SKIP = 0x04;
+constexpr u32 RS_FRAMES = 0x08;
+constexpr u32 BOOT_BOOTING = 0;
+constexpr u32 BOOT_STOPPED = 2;
 
 // pixel-pair table of the logo fade: PAIR_TABLE in rom/rom.inc
 constexpr u32 PAIR_TABLE_OFFSET = 0x040;
@@ -76,6 +84,26 @@ bool messageVisible(const u16* fb)
     return false;
 }
 
+void runFrames(Console& c, int count)
+{
+    for (int i = 0; i < count; ++i) {
+        c.runFrame();
+    }
+}
+
+// number of logo pixels that are not the background
+u32 logoInk(const Console& c)
+{
+    const u16* fb = c.getFramebuffer();
+    u32 ink = 0;
+    for (u32 y = LOGO_Y; y < LOGO_Y + LOGO_H; ++y) {
+        for (u32 x = LOGO_X; x < LOGO_X + LOGO_W; ++x) {
+            ink += fb[y * VIDEO_WIDTH + x] != COLOR_BACKGROUND;
+        }
+    }
+    return ink;
+}
+
 } // namespace
 
 
@@ -88,7 +116,7 @@ TEST_CASE("Boot ROM", "[rom]") {
     Console c;
     REQUIRE(c.initialize());
 
-    SECTION("boots, fades the logo in and blinks the message") {
+    SECTION("boots, fades the logo in, then blinks the insert message") {
         REQUIRE(c.loadROM(rom.data(), rom.size()));
         c.reset();
         c.resume();
@@ -97,24 +125,19 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(c.getMemory().read32(0x00) == 0x5232334E);      // "N32R"
         REQUIRE(c.getMemory().read32(0x08) == 0x100);
 
-        bool seen_on = false;
-        bool seen_off = false;
-        for (int frame = 1; frame <= 300; ++frame) {
+        // the fade ends at splash frame 45; the logo is held up to frame 180.
+        // Each splash step fits its frame (a longer one would miss a vblank and the
+        // count would fall behind): step n - 1 is done in runFrame n
+        for (u32 frame = 1; frame <= 150; ++frame) {
             c.runFrame();
-            if (frame >= 120) {
-                if (messageVisible(c.getFramebuffer())) {
-                    seen_on = true;
-                } else {
-                    seen_off = true;
-                }
-            }
+            REQUIRE(c.getMemory().read32(ROMRAM_STATE + RS_FRAMES) == frame - 1);
         }
-
         REQUIRE(c.getCPU().getState() != CPUState::Halted);
         REQUIRE(c.getState() == ConsoleState::Running);
 
         const u16* fb = c.getFramebuffer();
         REQUIRE(fb[0] == COLOR_BACKGROUND);
+        REQUIRE(!messageVisible(fb));
 
         // the first solid-ink logo pixel must be fully white after the fade
         u32 logo_addr = c.getMemory().read32(0x14);
@@ -130,6 +153,21 @@ TEST_CASE("Boot ROM", "[rom]") {
             }
         }
         REQUIRE(found);
+
+        // no cartridge: the insert screen after the splash, its message blinks
+        bool seen_on = false;
+        bool seen_off = false;
+        for (int frame = 151; frame <= 330; ++frame) {
+            c.runFrame();
+            if (frame >= 181) {
+                if (messageVisible(c.getFramebuffer())) {
+                    seen_on = true;
+                } else {
+                    seen_off = true;
+                }
+            }
+        }
+        REQUIRE(c.getCPU().getState() != CPUState::Halted);
 
         REQUIRE(seen_on);
         REQUIRE(seen_off);
@@ -258,6 +296,177 @@ TEST_CASE("Boot ROM", "[rom]") {
         c.runFrame();
         REQUIRE(cpu.getState() != CPUState::Halted);
         REQUIRE(readScreenText(c.getFramebuffer(), 1, mem) == "CAUSE  02  ILLEGAL INSTRUCTION");
+    }
+
+    SECTION("no cartridge: the insert screen comes at frame 181, not before") {
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        const auto& mem = c.getMemory();
+
+        // the ROM step of splash frame n runs during runFrame n + 1
+        runFrames(c, 180);
+        REQUIRE(!messageVisible(c.getFramebuffer()));
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_BOOTING);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 179);
+
+        c.runFrame();
+        const u16* fb = c.getFramebuffer();
+        REQUIRE(readStopText(fb, 1, mem) == "INSERT A CARTRIDGE AND PRESS RESET");
+        REQUIRE(readStopText(fb, 2, mem).empty());
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_STOPPED);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 180);
+        REQUIRE(fb[0] == COLOR_BACKGROUND);
+        REQUIRE(logoInk(c) == 0);       // the splash is cleared
+    }
+
+    SECTION("a cartridge refused by the device shows its error code") {
+        test::CartBuilder b;
+        auto file = b.build();
+        test::breakChunkCrc(file, 0);   // IHDR CRC: error 6
+        REQUIRE(c.loadCartridge(file.data(), file.size()));
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        REQUIRE(c.getCartridgeStatus() == (1u | (6u << 8)));
+
+        const auto& mem = c.getMemory();
+        runFrames(c, 180);
+        REQUIRE(readStopText(c.getFramebuffer(), 1, mem).empty());
+        c.runFrame();
+        REQUIRE(readStopText(c.getFramebuffer(), 1, mem) == "CARTRIDGE ERROR 06");
+        REQUIRE(readStopText(c.getFramebuffer(), 2, mem) == "PRESS RESET");
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_STOPPED);
+
+        // no blink: the text is still there 40 frames later
+        runFrames(c, 40);
+        REQUIRE(readStopText(c.getFramebuffer(), 1, mem) == "CARTRIDGE ERROR 06");
+        REQUIRE(readStopText(c.getFramebuffer(), 2, mem) == "PRESS RESET");
+        REQUIRE(c.getCPU().getState() != CPUState::Halted);
+    }
+
+    SECTION("a game for a newer boot ROM is refused") {
+        test::CartBuilder b;
+        b.setMinRom(1, 1);
+        auto file = b.build();
+        REQUIRE(c.loadCartridge(file.data(), file.size()));
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        REQUIRE(c.getCartridgeStatus() == 3);
+
+        const auto& mem = c.getMemory();
+        runFrames(c, 181);
+        REQUIRE(readStopText(c.getFramebuffer(), 1, mem) == "THIS GAME NEEDS A NEWER BOOT ROM");
+        REQUIRE(readStopText(c.getFramebuffer(), 2, mem) == "PRESS RESET");
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_STOPPED);
+    }
+
+    SECTION("a game for boot ROM 1.0 is accepted and stays on the splash") {
+        test::CartBuilder b;
+        b.setMinRom(1, 0);
+        auto file = b.build();
+        REQUIRE(c.loadCartridge(file.data(), file.size()));
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        REQUIRE(c.getCartridgeStatus() == 3);
+
+        const auto& mem = c.getMemory();
+        runFrames(c, 200);
+        const u16* fb = c.getFramebuffer();
+        REQUIRE(readStopText(fb, 1, mem).empty());
+        REQUIRE(readStopText(fb, 2, mem).empty());
+        REQUIRE(logoInk(c) > 0);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_BOOTING);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 199);
+        REQUIRE(c.getCPU().getState() != CPUState::Halted);
+    }
+
+    SECTION("Start on pad 2 skips: not read before the first vblank, remembered after release") {
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        const auto& mem = c.getMemory();
+        auto& input = c.getInput();
+
+        // pressed and released before the first vblank: latched by it, read in splash frame 1
+        input.setPadConnected(2, true, false);
+        input.setPadState(2, PAD_START, 0, 0, 0);
+        input.setPadState(2, 0, 0, 0, 0);
+        c.runFrame();
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_SKIP) == 0);   // frame 0: inputs not read
+        c.runFrame();
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_SKIP) == 1);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 1);
+
+        // no load: the splash ends at once, here with the insert screen (drawn by the next frame)
+        c.runFrame();
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 1);
+        REQUIRE(readStopText(c.getFramebuffer(), 1, mem) == "INSERT A CARTRIDGE AND PRESS RESET");
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_STOPPED);
+    }
+
+    SECTION("Enter, Space and A each skip the splash") {
+        for (int which = 0; which < 3; ++which) {
+            REQUIRE(c.loadROM(rom.data(), rom.size()));
+            c.reset();
+            c.resume();
+            const auto& mem = c.getMemory();
+            auto& input = c.getInput();
+            input.setKeyboardConnected(true);
+
+            runFrames(c, 10);
+            REQUIRE(mem.read32(ROMRAM_STATE + RS_SKIP) == 0);
+            if (which == 0) {
+                input.setKeyHeld(40, true);                 // Enter
+                input.setKeyHeld(40, false);
+            } else if (which == 1) {
+                input.setKeyHeld(44, true);                 // Space
+                input.setKeyHeld(44, false);
+            } else {
+                input.setPadConnected(0, true, false);
+                input.setPadState(0, PAD_A, 0, 0, 0);
+                input.setPadState(0, 0, 0, 0, 0);
+            }
+            runFrames(c, 3);           // latched, read, stop screen drawn
+            CAPTURE(which);
+            REQUIRE(mem.read32(ROMRAM_STATE + RS_SKIP) == 1);
+            REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 11);
+            REQUIRE(readStopText(c.getFramebuffer(), 1, mem) == "INSERT A CARTRIDGE AND PRESS RESET");
+            input.setPadConnected(0, false, false);
+        }
+    }
+
+    SECTION("other keys and buttons do not skip") {
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        auto& input = c.getInput();
+        input.setKeyboardConnected(true);
+        input.setKeyHeld(41, true);                         // Escape
+        input.setPadConnected(1, true, false);
+        input.setPadState(1, PAD_BUTTONS_MASK & ~(PAD_A | PAD_START), 0, 0, 0);
+        runFrames(c, 20);
+        REQUIRE(c.getMemory().read32(ROMRAM_STATE + RS_SKIP) == 0);
+        REQUIRE(c.getMemory().read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_BOOTING);
+    }
+
+    SECTION("a skipped game stays on the splash until the loader exists") {
+        test::CartBuilder b;
+        auto file = b.build();
+        REQUIRE(c.loadCartridge(file.data(), file.size()));
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        auto& input = c.getInput();
+        input.setPadConnected(3, true, false);
+        input.setPadState(3, PAD_START, 0, 0, 0);
+        runFrames(c, 200);
+        const auto& mem = c.getMemory();
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_SKIP) == 1);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_BOOTING);
+        REQUIRE(readStopText(c.getFramebuffer(), 1, mem).empty());
     }
 
     SECTION("a second fault after the crash screen halts the CPU") {

@@ -8,7 +8,7 @@
 ; @author   Sebastien LEGRAND
 ; @license  MIT License
 ;
-; @brief    NATOGA32 boot ROM: logo fade-in and "insert a cartridge" message
+; @brief    NATOGA32 boot ROM: boot sequence, splash loop and stop screens
 ;
 ; This file holds the header and the entry point; it includes the screen
 ; routines (screen.s) and the trap handler (trap.s). Every routine is a leaf
@@ -46,10 +46,16 @@ _start:
     csrw CSR_MSCRATCH, zero             ; thread 0 runs in M (14 3.7)
     li sp, ROM_STACK_TOP                ; KSTACK_TOP(0) (14 3.1)
 
-    ; navy background
+    ; main keeps: s0 = splash frame, s1 = stop screen (STOP_*), s2 = device
+    ; error code, s4 = ROM state block
+    li s4, ROMRAM_STATE
+    li t0, BOOT_BOOTING
+    sw t0, RS_BOOT_STATE(s4)
+
+    ; frame 0: navy background
     li a0, COLOR_BACKGROUND
     li a1, 0
-    li a2, 384
+    li a2, VIDEO_MODE0_H
     call fill_rows
 
     ; "ROM <major>.<minor> <name>" at the bottom left (14 3.14)
@@ -60,55 +66,139 @@ _start:
     li a3, COLOR_MESSAGE
     call draw_text_small
 
-    ; logo fade-in, FADE_FRAMES frames per step
-    li s0, 1
-    li s1, FADE_STEPS
-fade_loop:
-    mv a0, s0
-    call build_fade_table
-    call draw_logo
-    li s2, FADE_FRAMES
-fade_wait:
-    call wait_vblank
-    addi s2, s2, -1
-    bnez s2, fade_wait
-    addi s0, s0, 1
-    ble s0, s1, fade_loop
+    ; cartridge status and ROM checks (14 3.1 steps 5-6)
+    call check_cartridge
+    mv s1, a0
+    mv s2, a1
 
-    ; blinking message: 30 frames on, 30 frames off
+    ; splash loop: one step per frame, on the vblank (14 3.2)
+    li s0, 0
+splash_loop:
+    call wait_vblank
+    addi s0, s0, 1
+    sw s0, RS_FRAMES(s4)
+
+    ; 1. splash step: logo fade-in
+    mv a0, s0
+    call splash_step
+
+    ; 2. skip inputs, read after the first vblank only; a press is remembered
+    call read_skip
+    beqz a0, splash_load
+    li t0, 1
+    sw t0, RS_SKIP(s4)
+
+    ; 3. load step: nothing to load yet (14 step 6)
+splash_load:
+
+    ; end of the splash: frame 180, or earlier on a skip, once the load is done.
+    ; A game stays on the splash until the loader exists (14 step 6)
+    beqz s1, splash_loop
+    lw t0, RS_SKIP(s4)
+    bnez t0, splash_end
+    li t0, SPLASH_FRAMES
+    blt s0, t0, splash_loop
+
+    ; stop screen, until reset (14 3.3)
+splash_end:
+    li t0, BOOT_STOPPED
+    sw t0, RS_BOOT_STATE(s4)
+    mv a0, s1
+    mv a1, s2
+    call draw_stop_screen
+    li t0, STOP_INSERT
+    beq s1, t0, blink_loop
+stop_loop:
+    call wait_vblank
+    j stop_loop
+
+    ; the insert screen blinks its message: 30 frames on, 30 frames off
 blink_loop:
-    la a0, msg_cartridge
-    li a1, 48
-    li a2, 310
-    li a3, COLOR_MESSAGE
-    call draw_text
-    li s2, BLINK_FRAMES
+    li s3, BLINK_FRAMES
 blink_on:
     call wait_vblank
-    addi s2, s2, -1
-    bnez s2, blink_on
+    addi s3, s3, -1
+    bnez s3, blink_on
 
-    la a0, msg_cartridge
-    li a1, 48
-    li a2, 310
+    la a0, msg_insert
+    li a1, STOP_TEXT_X
+    li a2, STOP_LINE1_Y
     li a3, COLOR_BACKGROUND
     call draw_text
-    li s2, BLINK_FRAMES
+    li s3, BLINK_FRAMES
 blink_off:
     call wait_vblank
-    addi s2, s2, -1
-    bnez s2, blink_off
+    addi s3, s3, -1
+    bnez s3, blink_off
+
+    la a0, msg_insert
+    li a1, STOP_TEXT_X
+    li a2, STOP_LINE1_Y
+    li a3, COLOR_MESSAGE
+    call draw_text
     j blink_loop
+
+;----- check_cartridge: CART_STATUS, then the minimum boot ROM version (14 3.4)
+; returns a0 = stop screen (STOP_NONE for a game), a1 = device error code
+
+check_cartridge:
+    li t0, CART_REGS
+    lw t0, CART_STATUS(t0)
+    li a1, 0
+    li a0, STOP_INSERT
+    beqz t0, check_cartridge_done       ; no cartridge
+    li t1, CART_STATUS_OK
+    beq t0, t1, check_cartridge_version
+    srli a1, t0, CART_STATUS_ERROR_SHIFT
+    andi a1, a1, 0xFF
+    li a0, STOP_DEVICE                  ; refused by the device
+    ret
+
+check_cartridge_version:
+    ; the game needs (IHDR +0x02, +0x03); refused if greater than this ROM
+    li t0, IHDR_MIN_ROM_MAJOR
+    lbu t1, 0(t0)
+    li t0, IHDR_MIN_ROM_MINOR
+    lbu t2, 0(t0)
+    lhu t3, ROM_HDR_VERSION_MAJOR(zero)
+    lhu t4, ROM_HDR_VERSION_MINOR(zero)
+    li a0, STOP_OLD_ROM
+    bgtu t1, t3, check_cartridge_done
+    bltu t1, t3, check_cartridge_ok
+    bgtu t2, t4, check_cartridge_done
+check_cartridge_ok:
+    li a0, STOP_NONE
+check_cartridge_done:
+    ret
+
+;----- read_skip: a0 = 1 when Start or A is held on a pad, or Enter or Space
+; on the keyboard (14 3.2), else 0
+
+read_skip:
+    li t0, INPUT_REGS + INPUT_PAD_BASE + PAD_BUTTONS
+    li t4, INPUT_PAD_BASE + INPUT_PADS * INPUT_PAD_SIZE + PAD_BUTTONS
+    li t1, 0
+    li t3, INPUT_REGS
+    add t4, t4, t3                      ; end of the pads
+read_skip_pad:
+    lw t2, 0(t0)
+    or t1, t1, t2
+    addi t0, t0, INPUT_PAD_SIZE
+    bne t0, t4, read_skip_pad
+    li t0, INPUT_REGS
+    li t2, SKIP_PAD_MASK
+    and t1, t1, t2
+    lw t3, KEY_HELD1(t0)
+    li t2, SKIP_KEY_MASK
+    and t3, t3, t2
+    or t1, t1, t3
+    snez a0, t1
+    ret
 
 ;----- Routines
 
 .include "screen.s"
 .include "trap.s"
-
-;----- Data
-
-msg_cartridge:
-    .string "INSERT A CARTRIDGE AND PRESS RESET"
 
 .align 4
 logo:

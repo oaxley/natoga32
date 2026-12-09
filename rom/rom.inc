@@ -40,6 +40,28 @@
 .equ VIDEO_REGS,        IO_BASE + IO_SLOT_VIDEO * IO_SLOT_SIZE
 .equ AUDIO_REGS,        IO_BASE + IO_SLOT_AUDIO * IO_SLOT_SIZE
 .equ MPU_REGS,          IO_BASE + IO_SLOT_MPU * IO_SLOT_SIZE
+.equ CART_REGS,         IO_BASE + IO_SLOT_CARTRIDGE * IO_SLOT_SIZE
+.equ INPUT_REGS,        IO_BASE + IO_SLOT_INPUTS * IO_SLOT_SIZE
+
+;----- Cartridge header seen through CH (14 3.4)
+
+.equ IHDR_MIN_ROM_MAJOR, MMAP_CART_HEADER + CH_IHDR + 0x02     ; byte
+.equ IHDR_MIN_ROM_MINOR, MMAP_CART_HEADER + CH_IHDR + 0x03     ; byte
+.equ CART_STATUS_OK,    CART_STATUS_PRESENT + CART_STATUS_VALID
+
+;----- Stop screens (14 3.3)
+
+.equ STOP_NONE,         0               ; a game: no stop screen
+.equ STOP_INSERT,       1               ; no cartridge
+.equ STOP_DEVICE,       2               ; refused by the device, with its error code
+.equ STOP_OLD_ROM,      3               ; boot ROM too old
+.equ STOP_BAD_RSCV,     4               ; bad RSCV (14 step 6)
+.equ STOP_NO_RSCV,      5               ; no RSCV (14 step 6)
+
+;----- Skip inputs (14 3.2)
+
+.equ SKIP_PAD_MASK,     PAD_START + PAD_A               ; buttons 14 and 4
+.equ SKIP_KEY_MASK,     0x1100          ; KEY_HELD1: usage 40 (Enter) = bit 8, usage 44 (Space) = bit 12
 
 ;----- Trap frame on the kernel stack (14 3.7): x1-x31 at 4 * n, x2 = the user sp
 
@@ -115,6 +137,10 @@
 .equ VERSION_X,         8               ; version line, 8x8 text (14 3.14)
 .equ VERSION_Y,         368
 
+.equ STOP_TEXT_X,       48              ; stop screens: line 1, then PRESS RESET (14 3.3)
+.equ STOP_LINE1_Y,      310
+.equ STOP_LINE2_Y,      330
+
 .equ CRASH_TEXT_X,      16              ; crash screen: line n at y = 16 + 20 * n (14 3.8)
 .equ CRASH_TEXT_Y,      16
 .equ CRASH_LINE_STEP,   20
@@ -122,7 +148,11 @@
 ;----- Splash timing
 
 .equ FADE_STEPS,        15
-.equ FADE_FRAMES,       3               ; frames shown per fade step
+.equ FADE_FRAMES,       3               ; frames per fade step: top half, bottom half, rest
+.equ FADE_END,          FADE_STEPS * FADE_FRAMES        ; last fade frame (45, 0.75 s)
+.equ SPLASH_FRAMES,     180             ; splash length without a skip (3 s)
+.equ LOGO_TOP_ROWS,     103             ; logo rows drawn in the first frame of a fade step
+.equ LOGO_BOTTOM_ROWS,  LOGO_HEIGHT - LOGO_TOP_ROWS     ; the rest, in the second frame
 .equ BLINK_FRAMES,      30
 .equ WAITKEY_VBLANK,    HW_VBLANK
 
