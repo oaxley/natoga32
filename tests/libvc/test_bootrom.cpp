@@ -125,7 +125,7 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(c.getMemory().read32(0x00) == 0x5232334E);      // "N32R"
         REQUIRE(c.getMemory().read32(0x08) == 0x100);
 
-        // the fade ends at splash frame 45; the logo is held up to frame 180.
+        // the fade ends at splash frame 90; the logo is held up to frame 180.
         // Each splash step fits its frame (a longer one would miss a vblank and the
         // count would fall behind): step n - 1 is done in runFrame n
         for (u32 frame = 1; frame <= 150; ++frame) {

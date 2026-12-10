@@ -148,8 +148,8 @@
 ;----- Splash timing
 
 .equ FADE_STEPS,        15
-.equ FADE_FRAMES,       3               ; frames per fade step: top half, bottom half, rest
-.equ FADE_END,          FADE_STEPS * FADE_FRAMES        ; last fade frame (45, 0.75 s)
+.equ FADE_FRAMES,       6               ; frames per fade step: top half, bottom half, rest
+.equ FADE_END,          FADE_STEPS * FADE_FRAMES        ; last fade frame (90, 1.5 s)
 .equ SPLASH_FRAMES,     180             ; splash length without a skip (3 s)
 .equ LOGO_TOP_ROWS,     103             ; logo rows drawn in the first frame of a fade step
 .equ LOGO_BOTTOM_ROWS,  LOGO_HEIGHT - LOGO_TOP_ROWS     ; the rest, in the second frame
