@@ -28,12 +28,15 @@
 
 ;----- CSRs
 
+.equ CSR_MSTATUS,       0x300
 .equ CSR_MTVEC,         0x305
 .equ CSR_MSCRATCH,      0x340
 .equ CSR_MEPC,          0x341
 .equ CSR_MCAUSE,        0x342
 .equ CSR_MTVAL,         0x343
 .equ CSR_MHARTID,       0xF14
+
+.equ MSTATUS_MPP,       0x1800          ; bits 11-12: mode before the trap, 0 = U
 
 ;----- I/O registers
 
@@ -42,12 +45,49 @@
 .equ MPU_REGS,          IO_BASE + IO_SLOT_MPU * IO_SLOT_SIZE
 .equ CART_REGS,         IO_BASE + IO_SLOT_CARTRIDGE * IO_SLOT_SIZE
 .equ INPUT_REGS,        IO_BASE + IO_SLOT_INPUTS * IO_SLOT_SIZE
+.equ DMA_REGS,          IO_BASE + IO_SLOT_DMA * IO_SLOT_SIZE
+.equ DMA_CART_REGS,     DMA_REGS + DMA_CH_BASE + DMA_CH_CART * DMA_CH_SIZE     ; channel 0
 
 ;----- Cartridge header seen through CH (14 3.4)
 
 .equ IHDR_MIN_ROM_MAJOR, MMAP_CART_HEADER + CH_IHDR + 0x02     ; byte
 .equ IHDR_MIN_ROM_MINOR, MMAP_CART_HEADER + CH_IHDR + 0x03     ; byte
+.equ IHDR_ENTRY,        MMAP_CART_HEADER + CH_IHDR + 0x0C       ; word: game entry address
 .equ CART_STATUS_OK,    CART_STATUS_PRESENT + CART_STATUS_VALID
+
+; INDX entry, 16 bytes; entry 0 is the game program (asset 0)
+.equ INDX_TYPE,         0               ; 4 ASCII bytes
+.equ INDX_LENGTH,       12              ; data length
+.equ INDX_RSCV,         0x56435352      ; "RSCV" read as a little-endian word
+
+;----- Game program: RSCV sections (14 3.4)
+
+; section header, then its data padded with zeros to a multiple of 4 (none for .bss)
+.equ SEC_HEADER_SIZE,   12
+.equ SEC_KIND,          0               ; byte, then flags (byte) and reserved (half): 0
+.equ SEC_LOAD,          4               ; load address
+.equ SEC_SIZE,          8               ; size in bytes
+
+.equ SEC_TEXT,          1
+.equ SEC_DATA,          2
+.equ SEC_RODATA,        3
+.equ SEC_BSS,           4
+
+; window of each kind: [start, end)
+.equ SEC_TEXT_START,    MMAP_CODE                       ; 0x01A0_0000
+.equ SEC_TEXT_END,      MMAP_CODE + MMAP_CODE_SIZE      ; 0x0200_0000
+.equ SEC_DATA_START,    MMAP_DATA                       ; 0x0140_0000
+.equ SEC_DATA_END,      MMAP_DATA + MMAP_DATA_SIZE      ; 0x01A0_0000
+.equ SEC_RODATA_START,  MMAP_RODATA                     ; 0x0120_0000
+.equ SEC_RODATA_END,    MMAP_RODATA + MMAP_RODATA_SIZE  ; 0x0140_0000
+.equ SEC_BSS_START,     MMAP_BSS                        ; 0x0100_0000
+.equ SEC_BSS_END,       MMAP_BSS + MMAP_BSS_SIZE        ; 0x0120_0000
+
+.equ LOAD_STEP_MAX,     0x80000         ; at most 512 KiB copied per frame (14 3.2)
+
+;----- Game entry (14 3.6)
+
+.equ GAME_SP,           MMAP_STACK_BASE + MMAP_STACK_SLOT_SIZE  ; top of the stack of thread 0
 
 ;----- Stop screens (14 3.3)
 
@@ -77,8 +117,9 @@
 .equ RS_SKIP,           0x04            ; skip flag
 .equ RS_FRAMES,         0x08            ; splash frame count
 .equ RS_LOCK,           0x0C            ; loader lock (14 3.9)
-.equ RS_LOAD_CURSOR,    0x10            ; load cursor: current section
-.equ RS_LOAD_REMAIN,    0x14            ; load remaining
+.equ RS_LOAD_CURSOR,    0x10            ; load cursor: offset in the RSCV of the next section or byte
+.equ RS_LOAD_REMAIN,    0x14            ; load remaining: bytes left in the current section
+.equ RS_LOAD_DST,       0x18            ; load destination of the next byte
 
 .equ BOOT_BOOTING,      0
 .equ BOOT_RUNNING,      1

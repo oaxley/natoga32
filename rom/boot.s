@@ -11,8 +11,9 @@
 ; @brief    NATOGA32 boot ROM: boot sequence, splash loop and stop screens
 ;
 ; This file holds the header and the entry point; it includes the screen
-; routines (screen.s) and the trap handler (trap.s). Every routine is a leaf
-; that only uses a0-a7 and t0-t6, so main keeps its state in s0-s11.
+; routines (screen.s), the trap handler (trap.s) and the loader (loader.s).
+; Every routine only uses a0-a7 and t0-t6 (and sp, ra when it calls
+; another), so main keeps its state in s0-s11.
 
 ;----- Constants
 
@@ -47,7 +48,7 @@ _start:
     li sp, ROM_STACK_TOP                ; KSTACK_TOP(0) (14 3.1)
 
     ; main keeps: s0 = splash frame, s1 = stop screen (STOP_*), s2 = device
-    ; error code, s4 = ROM state block
+    ; error code, s4 = ROM state block, s5 = 1 once the game is loaded
     li s4, ROMRAM_STATE
     li t0, BOOT_BOOTING
     sw t0, RS_BOOT_STATE(s4)
@@ -71,6 +72,14 @@ _start:
     mv s1, a0
     mv s2, a1
 
+    ; game program checks, before any copy (14 3.4)
+    bnez s1, splash_start
+    call check_rscv
+    mv s1, a0
+
+splash_start:
+    li s5, 0
+
     ; splash loop: one step per frame, on the vblank (14 3.2)
     li s0, 0
 splash_loop:
@@ -88,19 +97,28 @@ splash_loop:
     li t0, 1
     sw t0, RS_SKIP(s4)
 
-    ; 3. load step: nothing to load yet (14 step 6)
+    ; 3. load step: one transfer per frame, while a game is being loaded
 splash_load:
+    bnez s1, splash_check_end
+    bnez s5, splash_check_end
+    call load_step
+    mv s1, a0
+    mv s5, a1
+    bnez s1, splash_check_end           ; DMA error: bad game program
+    beqz s5, splash_loop                ; a skip waits for the end of the load
 
-    ; end of the splash: frame 180, or earlier on a skip, once the load is done.
-    ; A game stays on the splash until the loader exists (14 step 6)
-    beqz s1, splash_loop
+    ; end of the splash: frame 180, or earlier on a skip, once the load is done
+splash_check_end:
     lw t0, RS_SKIP(s4)
     bnez t0, splash_end
     li t0, SPLASH_FRAMES
     blt s0, t0, splash_loop
 
-    ; stop screen, until reset (14 3.3)
+    ; a loaded game starts; anything else shows its stop screen
 splash_end:
+    beqz s1, game_entry
+
+    ; stop screen, until reset (14 3.3)
     li t0, BOOT_STOPPED
     sw t0, RS_BOOT_STATE(s4)
     mv a0, s1
@@ -199,6 +217,7 @@ read_skip_pad:
 
 .include "screen.s"
 .include "trap.s"
+.include "loader.s"
 
 .align 4
 logo:

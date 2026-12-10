@@ -45,7 +45,63 @@ constexpr u32 RS_BOOT_STATE = 0x00;
 constexpr u32 RS_SKIP = 0x04;
 constexpr u32 RS_FRAMES = 0x08;
 constexpr u32 BOOT_BOOTING = 0;
+constexpr u32 BOOT_RUNNING = 1;
 constexpr u32 BOOT_STOPPED = 2;
+
+// game program windows (14 3.4) and game entry (14 3.6)
+constexpr u32 TEXT_START = 0x01A0'0000;
+constexpr u32 DATA_START = 0x0140'0000;
+constexpr u32 DATA_END = 0x01A0'0000;
+constexpr u32 BSS_START = 0x0100'0000;
+constexpr u32 GAME_SP = 0x0202'0000;
+constexpr u32 ROM_STACK_TOP = 0x0020'1000;
+constexpr u32 DATA_VALUE = 0xCAFE'F00D;
+
+// a small game, at TEXT_START: stores sp, a marker and the .data word in .bss, then sleeps on vblanks
+constexpr u32 GAME_CODE[] = {
+    0x010002b7,     // lui t0, 0x01000          t0 = .bss
+    0x0022a023,     // sw sp, 0(t0)
+    0x05500313,     // addi t1, zero, 0x55
+    0x0062a223,     // sw t1, 4(t0)
+    0x014003b7,     // lui t2, 0x01400          t2 = .data
+    0x0003ae03,     // lw t3, 0(t2)
+    0x01c2a423,     // sw t3, 8(t0)
+    0x80000537,     // lui a0, 0x80000
+    0x00150513,     // addi a0, a0, 1           a0 = HW_VBLANK
+    0x0005400b,     // loop: sleep.t a0, zero
+    0xffdff06f,     // j loop
+};
+constexpr u32 GAME_CODE_SIZE = sizeof(GAME_CODE);
+
+std::vector<u8> gameText()
+{
+    std::vector<u8> code(GAME_CODE_SIZE);
+    for (u32 i = 0; i < GAME_CODE_SIZE / 4; ++i) {
+        test::put32(code, 4 * i, GAME_CODE[i]);
+    }
+    return test::rscvSection(1, TEXT_START, code);
+}
+
+std::vector<u8> dataWord(u32 load, u32 value)
+{
+    std::vector<u8> word(4);
+    test::put32(word, 0, value);
+    return test::rscvSection(2, load, word);
+}
+
+void append(std::vector<u8>& to, const std::vector<u8>& more)
+{
+    to.insert(to.end(), more.begin(), more.end());
+}
+
+// the small game: .text, a .data word, a .bss area
+std::vector<u8> smallGame()
+{
+    std::vector<u8> rscv = gameText();
+    append(rscv, dataWord(DATA_START, DATA_VALUE));
+    append(rscv, test::rscvBss(BSS_START, 64));
+    return rscv;
+}
 
 // pixel-pair table of the logo fade: PAIR_TABLE in rom/rom.inc
 constexpr u32 PAIR_TABLE_OFFSET = 0x040;
@@ -362,9 +418,11 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_STOPPED);
     }
 
-    SECTION("a game for boot ROM 1.0 is accepted and stays on the splash") {
+    SECTION("a game for boot ROM 1.0 is accepted and keeps the splash up to frame 180") {
         test::CartBuilder b;
         b.setMinRom(1, 0);
+        b.setRscv(smallGame());
+        b.setEntry(TEXT_START);
         auto file = b.build();
         REQUIRE(c.loadCartridge(file.data(), file.size()));
         REQUIRE(c.loadROM(rom.data(), rom.size()));
@@ -373,13 +431,13 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(c.getCartridgeStatus() == 3);
 
         const auto& mem = c.getMemory();
-        runFrames(c, 200);
+        runFrames(c, 180);
         const u16* fb = c.getFramebuffer();
         REQUIRE(readStopText(fb, 1, mem).empty());
         REQUIRE(readStopText(fb, 2, mem).empty());
         REQUIRE(logoInk(c) > 0);
         REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_BOOTING);
-        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 199);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 179);
         REQUIRE(c.getCPU().getState() != CPUState::Halted);
     }
 
@@ -452,21 +510,187 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(c.getMemory().read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_BOOTING);
     }
 
-    SECTION("a skipped game stays on the splash until the loader exists") {
+    // boots the cartridge, Start held from the first frame when `skip`
+    auto boot = [&](const std::vector<u8>& rscv, bool skip) {
         test::CartBuilder b;
+        b.setRscv(rscv);
+        b.setEntry(TEXT_START);
         auto file = b.build();
         REQUIRE(c.loadCartridge(file.data(), file.size()));
         REQUIRE(c.loadROM(rom.data(), rom.size()));
         c.reset();
         c.resume();
-        auto& input = c.getInput();
-        input.setPadConnected(3, true, false);
-        input.setPadState(3, PAD_START, 0, 0, 0);
-        runFrames(c, 200);
+        REQUIRE(c.getCartridgeStatus() == 3);
+        if (skip) {
+            c.getInput().setPadConnected(3, true, false);
+            c.getInput().setPadState(3, PAD_START, 0, 0, 0);
+        }
+    };
+
+    // runs frames until the game is entered (at most `limit`): the number of frames run
+    auto runUntilRunning = [&](int limit) {
+        int frames = 0;
+        while (frames < limit && c.getMemory().read32(ROMRAM_STATE + RS_BOOT_STATE) != BOOT_RUNNING) {
+            c.runFrame();
+            ++frames;
+        }
+        return frames;
+    };
+
+    SECTION("a cartridge without RSCV in INDX entry 0 shows NO GAME PROGRAM") {
+        test::CartBuilder b;
+        b.chunks[0].type = "TILS";
+        auto file = b.build();
+        REQUIRE(c.loadCartridge(file.data(), file.size()));
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        REQUIRE(c.getCartridgeStatus() == 3);
+
         const auto& mem = c.getMemory();
-        REQUIRE(mem.read32(ROMRAM_STATE + RS_SKIP) == 1);
+        runFrames(c, 181);
+        REQUIRE(readStopText(c.getFramebuffer(), 1, mem) == "NO GAME PROGRAM");
+        REQUIRE(readStopText(c.getFramebuffer(), 2, mem) == "PRESS RESET");
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_STOPPED);
+    }
+
+    SECTION("a bad game program is refused before any copy") {
+        struct BadCase {
+            const char* name;
+            std::vector<u8> rscv;
+        };
+        std::vector<BadCase> cases;
+        {
+            auto r = smallGame();
+            r[12 + GAME_CODE_SIZE + 16] = 5;            // .bss header (after .text and .data): kind 5
+            cases.push_back({ "kind 5", r });
+        }
+        {
+            auto r = smallGame();
+            r[GAME_CODE_SIZE + 12 + 1] = 1;              // .data header: flags 1
+            cases.push_back({ "flags", r });
+        }
+        {
+            auto r = gameText();
+            append(r, dataWord(DATA_END - 3, DATA_VALUE));  // last byte one past the window
+            cases.push_back({ "data past its window", r });
+        }
+        {
+            auto r = smallGame();
+            r.resize(r.size() + 4, 0);                  // 4 bytes after the last section
+            cases.push_back({ "not filling the chunk", r });
+        }
+        {
+            auto r = dataWord(DATA_START, DATA_VALUE);
+            append(r, test::rscvBss(BSS_START, 64));
+            cases.push_back({ "no .text", r });
+        }
+
+        for (const auto& bad : cases) {
+            CAPTURE(bad.name);
+            boot(bad.rscv, true);
+            runFrames(c, 5);
+            const auto& mem = c.getMemory();
+            REQUIRE(readStopText(c.getFramebuffer(), 1, mem) == "BAD GAME PROGRAM");
+            REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_STOPPED);
+            REQUIRE(mem.read32(TEXT_START) == 0);
+            REQUIRE(mem.read32(DATA_START) == 0);
+            REQUIRE(c.getCPU().getThread(0).getCartState().asset == 0);
+        }
+    }
+
+    SECTION("a section ending at the last byte of its window is accepted") {
+        auto r = gameText();
+        append(r, dataWord(DATA_END - 4, DATA_VALUE));
+        boot(r, true);
+        REQUIRE(runUntilRunning(10) < 10);
+        REQUIRE(c.getMemory().read32(DATA_END - 4) == DATA_VALUE);
+    }
+
+    SECTION("a valid game is loaded and entered in U") {
+        boot(smallGame(), false);
+        REQUIRE(runUntilRunning(200) < 200);
+        c.runFrame();
+
+        auto& cpu = c.getCPU();
+        auto& t0 = cpu.getThread(0);
+        const auto& mem = c.getMemory();
+        REQUIRE(cpu.getState() != CPUState::Halted);
+        REQUIRE(t0.getMode() == Mode::U);
+        REQUIRE(t0.getPC() >= TEXT_START);
+        REQUIRE(t0.getPC() < TEXT_START + GAME_CODE_SIZE);
+        REQUIRE(mem.read32(BSS_START + 0) == GAME_SP);      // sp at the entry
+        REQUIRE(mem.read32(BSS_START + 4) == 0x55);         // the game ran
+        REQUIRE(mem.read32(BSS_START + 8) == DATA_VALUE);   // .data loaded
+        REQUIRE(mem.read32(BSS_START + 12) == 0);           // untouched .bss
+        REQUIRE(mem.read32(TEXT_START) == GAME_CODE[0]);
+        REQUIRE(mem.read32(TEXT_START + GAME_CODE_SIZE - 4) == GAME_CODE[GAME_CODE_SIZE / 4 - 1]);
+
+        const u16* fb = c.getFramebuffer();
+        bool black = true;
+        for (u32 i = 0; i < VIDEO_WIDTH * 384; ++i) {
+            black = black && fb[i] == 0;
+        }
+        REQUIRE(black);
+        REQUIRE_FALSE(c.getDma().isBusy(0));
+        REQUIRE(t0.getCartState().asset == 0);
+        for (int tid = 1; tid < 8; ++tid) {
+            CAPTURE(tid);
+            REQUIRE(cpu.getThread(tid).getState() == ThreadState::Free);
+        }
+        REQUIRE(cpu.peekCSR(CSR_MSCRATCH, 0) == ROM_STACK_TOP);
+    }
+
+    SECTION("the registers are cleared at the game entry, except sp") {
+        boot(smallGame(), true);
+        REQUIRE(runUntilRunning(10) < 10);
+        c.runFrame();
+
+        // sp is checked through .bss; the game only writes t0-t3 and a0 (x5-x7, x28, x10)
+        const auto& regs = c.getCPU().getThread(0).getRegisters();
+        REQUIRE(regs[2] == GAME_SP);
+        for (u32 r = 1; r < 32; ++r) {
+            if (r == 2 || r == 5 || r == 6 || r == 7 || r == 10 || r == 28) {
+                continue;
+            }
+            CAPTURE(r);
+            REQUIRE(regs[r] == 0);
+        }
+    }
+
+    SECTION("without a skip the game is entered at splash frame 180") {
+        boot(smallGame(), false);
+        runFrames(c, 180);
+        const auto& mem = c.getMemory();
         REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_BOOTING);
-        REQUIRE(readStopText(c.getFramebuffer(), 1, mem).empty());
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 179);
+        c.runFrame();
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_RUNNING);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 180);
+    }
+
+    SECTION("a skip enters the game once the load ends, one transfer per frame") {
+        // .data of 600 KiB: two transfers (512 KiB, then the rest), after the one of .text
+        std::vector<u8> big(600 * 1024);
+        for (size_t i = 0; i < big.size(); ++i) {
+            big[i] = static_cast<u8>(i * 7 + 1);
+        }
+        auto r = gameText();
+        append(r, test::rscvSection(2, DATA_START + 4, big));
+        append(r, dataWord(DATA_START, DATA_VALUE));
+        append(r, test::rscvBss(BSS_START, 64));
+        boot(r, true);
+
+        // splash frames 1-4: .text, 512 KiB, the rest, then the .data word and the game.
+        // A fade frame with a 512 KiB transfer can miss one vblank: count splash frames
+        const auto& mem = c.getMemory();
+        REQUIRE(runUntilRunning(20) < 20);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_SKIP) == 1);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 4);
+        REQUIRE(mem.read8(DATA_START + 4) == big[0]);
+        REQUIRE(mem.read8(DATA_START + 4 + 512 * 1024) == big[512 * 1024]);
+        REQUIRE(mem.read8(DATA_START + 4 + static_cast<u32>(big.size()) - 1) == big.back());
+        REQUIRE(mem.read32(DATA_START) == DATA_VALUE);
     }
 
     SECTION("a second fault after the crash screen halts the CPU") {

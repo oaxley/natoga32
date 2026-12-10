@@ -20,6 +20,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 // program-specific headers
@@ -120,6 +121,27 @@ inline void swapChunks(std::vector<u8>& file, int index) {
     std::rotate(file.begin() + first, file.begin() + second, file.begin() + end);
 }
 
+//----- game program (RSCV) sections (14 3.4)
+
+/// One RSCV section: 12-byte header (kind, flags 0, reserved 0, load, size), then the data padded to 4
+inline std::vector<u8> rscvSection(u8 kind, u32 load, std::span<const u8> bytes) {
+    std::vector<u8> s(12 + align4(static_cast<u32>(bytes.size())), 0);
+    s[0] = kind;
+    put32(s, 4, load);
+    put32(s, 8, static_cast<u32>(bytes.size()));
+    std::copy(bytes.begin(), bytes.end(), s.begin() + 12);
+    return s;
+}
+
+/// A .bss section (kind 4): header only, no data
+inline std::vector<u8> rscvBss(u32 load, u32 size) {
+    std::vector<u8> s(12, 0);
+    s[0] = 4;
+    put32(s, 4, load);
+    put32(s, 8, size);
+    return s;
+}
+
 //----- builder
 
 struct CartChunk {
@@ -146,6 +168,16 @@ public:
     void setMinRom(u8 major, u8 minor) {
         ihdr[0x02] = major;
         ihdr[0x03] = minor;
+    }
+
+    /// Data of the game program (chunk 0, RSCV)
+    void setRscv(std::vector<u8> data) {
+        chunks[0].data = std::move(data);
+    }
+
+    /// Game entry address (IHDR +0x0C)
+    void setEntry(u32 entry) {
+        put32le(0x0C, entry);
     }
 
     std::vector<u8> build() const {
