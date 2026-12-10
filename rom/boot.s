@@ -87,7 +87,17 @@ splash_loop:
     addi s0, s0, 1
     sw s0, RS_FRAMES(s4)
 
+    ; 3a. load step, while a game is being loaded: start one transfer first,
+    ; so it runs while the logo is drawn
+    bnez s1, splash_draw
+    bnez s5, splash_draw
+    li a0, 1
+    call load_next
+    mv s1, a0
+    mv s5, a1
+
     ; 1. splash step: logo fade-in
+splash_draw:
     mv a0, s0
     call splash_step
 
@@ -97,14 +107,14 @@ splash_loop:
     li t0, 1
     sw t0, RS_SKIP(s4)
 
-    ; 3. load step: one transfer per frame, while a game is being loaded
+    ; 3b. end of the load step: wait for the transfer, then is the load done?
 splash_load:
-    bnez s1, splash_check_end
+    bnez s1, splash_check_end           ; no game, or DMA refused: bad game program
     bnez s5, splash_check_end
-    call load_step
-    mv s1, a0
+    call load_wait
+    li a0, 0
+    call load_next
     mv s5, a1
-    bnez s1, splash_check_end           ; DMA error: bad game program
     beqz s5, splash_loop                ; a skip waits for the end of the load
 
     ; end of the splash: frame 180, or earlier on a skip, once the load is done

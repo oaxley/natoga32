@@ -670,27 +670,37 @@ TEST_CASE("Boot ROM", "[rom]") {
     }
 
     SECTION("a skip enters the game once the load ends, one transfer per frame") {
-        // .data of 600 KiB: two transfers (512 KiB, then the rest), after the one of .text
-        std::vector<u8> big(600 * 1024);
+        // .data of 1200 KiB first: 512 KiB in splash frames 1 and 2 (both draw half the
+        // logo), the rest in 3; then .text in 4, the .data word in 5
+        std::vector<u8> big(1200 * 1024);
         for (size_t i = 0; i < big.size(); ++i) {
             big[i] = static_cast<u8>(i * 7 + 1);
         }
-        auto r = gameText();
-        append(r, test::rscvSection(2, DATA_START + 4, big));
+        auto r = test::rscvSection(2, DATA_START + 4, big);
+        append(r, gameText());
         append(r, dataWord(DATA_START, DATA_VALUE));
         append(r, test::rscvBss(BSS_START, 64));
         boot(r, true);
 
-        // splash frames 1-4: .text, 512 KiB, the rest, then the .data word and the game.
-        // A fade frame with a 512 KiB transfer can miss one vblank: count splash frames
+        // runFrame n runs splash step n - 1: no step misses its vblank, and the game
+        // is entered in the frame of step 5, the first one after the load ends
         const auto& mem = c.getMemory();
-        REQUIRE(runUntilRunning(20) < 20);
+        for (u32 frame = 1; frame <= 5; ++frame) {
+            c.runFrame();
+            CAPTURE(frame);
+            REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == frame - 1);
+            REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_BOOTING);
+        }
+        c.runFrame();
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_RUNNING);
         REQUIRE(mem.read32(ROMRAM_STATE + RS_SKIP) == 1);
-        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 4);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 5);
         REQUIRE(mem.read8(DATA_START + 4) == big[0]);
         REQUIRE(mem.read8(DATA_START + 4 + 512 * 1024) == big[512 * 1024]);
+        REQUIRE(mem.read8(DATA_START + 4 + 1024 * 1024) == big[1024 * 1024]);
         REQUIRE(mem.read8(DATA_START + 4 + static_cast<u32>(big.size()) - 1) == big.back());
         REQUIRE(mem.read32(DATA_START) == DATA_VALUE);
+        REQUIRE(mem.read32(TEXT_START) == GAME_CODE[0]);
     }
 
     SECTION("a second fault after the crash screen halts the CPU") {

@@ -120,33 +120,35 @@ check_rscv_done:
     addi sp, sp, 16
     ret
 
-;----- load_step: one step of the load, once per frame (14 3.2, 3.4)
-; Starts one DMA transfer of at most 512 KiB, and waits for its end inside
-; the frame. The load is done in the same step when nothing is left to copy.
-; returns a0 = STOP_NONE or STOP_BAD_RSCV (DMA error), a1 = 1 once the load is done
+;----- load_next(a0 = 1 to start a transfer): one step of the load (14 3.2, 3.4)
+; Finds the next bytes to copy: the rest of a section, or the next section
+; with data. With a0 = 1, starts one DMA channel 0 transfer of at most
+; 512 KiB and does not wait for it (load_wait does, after the splash step:
+; the copy runs while the logo is drawn, so the step fits its frame). With
+; a0 = 0, only tells whether the load is done.
+; returns a0 = STOP_NONE or STOP_BAD_RSCV (DMA refused), a1 = 1 once the load is done
 
-load_step:
+load_next:
     addi sp, sp, -16
     sw ra, 12(sp)
+    mv t4, a0                           ; t4 = 1: start a transfer
     li a2, MMAP_CART_HEADER + CH_INDX
     lw a2, INDX_LENGTH(a2)              ; a2 = asset length
     li a3, ROMRAM_STATE
     lw a4, RS_LOAD_CURSOR(a3)           ; a4 = offset in the asset
     lw a5, RS_LOAD_REMAIN(a3)           ; a5 = bytes left in the section
     lw a6, RS_LOAD_DST(a3)              ; a6 = destination
-    li a1, 0                            ; a1 = 1 once this step made its transfer
 
-    ; next data to copy: the rest of a section, or the next section
-load_step_next:
-    bnez a5, load_step_copy
-    bne a4, a2, load_step_header
+load_next_find:
+    bnez a5, load_next_copy
+    bne a4, a2, load_next_header
     li t0, CART_REGS                    ; the load is done: no asset in the window
     sw zero, CART_WINDOW_POS(t0)
     sw zero, CART_ASSET(t0)
     li a0, STOP_NONE
     li a1, 1
-    j load_step_done
-load_step_header:
+    j load_next_done
+load_next_header:
     mv a0, a4
     call asset_word
     andi a7, a0, 0xFF                   ; a7 = kind
@@ -158,17 +160,17 @@ load_step_header:
     mv a5, a0
     addi a4, a4, SEC_HEADER_SIZE
     li t0, SEC_BSS
-    bne a7, t0, load_step_next
+    bne a7, t0, load_next_find
     li a5, 0                            ; .bss: nothing to copy
-    j load_step_next
+    j load_next_find
 
-load_step_copy:
-    bnez a1, load_step_save             ; one transfer per step
+load_next_copy:
+    beqz t4, load_next_save             ; only looking
     mv t1, a5
     li t0, LOAD_STEP_MAX
-    bleu t1, t0, load_step_start
+    bleu t1, t0, load_next_start
     mv t1, t0                           ; t1 = length of this transfer
-load_step_start:
+load_next_start:
     li t0, DMA_CART_REGS
     sw zero, DMA_SRC(t0)                ; asset 0
     sw a4, DMA_SRC_OFFSET(t0)
@@ -179,39 +181,47 @@ load_step_start:
     lw t2, DMA_STATUS(t0)
     srli t3, t2, DMA_STATUS_ERROR_SHIFT
     andi t3, t3, 0xFF
+    beqz t3, load_next_moved
+    li t0, CART_REGS                    ; refused by the DMA: no asset in the window
+    sw zero, CART_WINDOW_POS(t0)
+    sw zero, CART_ASSET(t0)
     li a0, STOP_BAD_RSCV
     li a1, 0
-    bnez t3, load_step_done             ; refused by the DMA
+    j load_next_done
 
-    ; wait for the end: 512 KiB take about 131k cycles, inside the frame
-load_step_wait:
-    andi t2, t2, DMA_STATUS_BUSY
-    beqz t2, load_step_moved
-    li a0, HW_DMA0
-    sleep.t a0, zero
-    li t0, DMA_CART_REGS
-    lw t2, DMA_STATUS(t0)
-    j load_step_wait
-
-load_step_moved:
+    ; the cursor moves past the transfer now: the DMA reads the asset by
+    ; its id, not through the window, so the next walk does not disturb it
+load_next_moved:
     add a4, a4, t1
     add a6, a6, t1
     sub a5, a5, t1
-    li a1, 1
-    bnez a5, load_step_next
+    bnez a5, load_next_save
     addi a4, a4, 3                      ; end of the section: skip the padding
     andi a4, a4, -4
-    j load_step_next
 
-load_step_save:
+load_next_save:
     sw a4, RS_LOAD_CURSOR(a3)
     sw a5, RS_LOAD_REMAIN(a3)
     sw a6, RS_LOAD_DST(a3)
     li a0, STOP_NONE
     li a1, 0
-load_step_done:
+load_next_done:
     lw ra, 12(sp)
     addi sp, sp, 16
+    ret
+
+;----- load_wait: sleep until DMA channel 0 is idle (14 3.4)
+; 512 KiB take about 131k cycles: the transfer ends inside its frame
+
+load_wait:
+    li t0, DMA_CART_REGS
+    lw t1, DMA_STATUS(t0)
+    andi t1, t1, DMA_STATUS_BUSY
+    beqz t1, load_wait_done
+    li a0, HW_DMA0
+    sleep.t a0, zero
+    j load_wait
+load_wait_done:
     ret
 
 ;----- game_entry: start the game in U mode (14 3.1 step 10, 3.6); never returns
