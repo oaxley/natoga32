@@ -703,6 +703,92 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(mem.read32(TEXT_START) == GAME_CODE[0]);
     }
 
+    SECTION("a 6 MiB .text fills its window, one transfer per frame") {
+        // the whole .text window: a sleep loop first, then a pattern
+        std::vector<u8> text(DATA_END - DATA_START);
+        for (u32 i = 0; i < text.size(); i += 4) {
+            test::put32(text, i, i * 0x9E37'79B9u + 1);
+        }
+        test::put32(text, 0, GAME_CODE[7]);         // lui a0, 0x80000
+        test::put32(text, 4, GAME_CODE[8]);         // addi a0, a0, 1    a0 = HW_VBLANK
+        test::put32(text, 8, GAME_CODE[9]);         // loop: sleep.t a0, zero
+        test::put32(text, 12, GAME_CODE[10]);       // j loop
+        boot(test::rscvSection(1, TEXT_START, text), true);
+
+        // 12 transfers of 512 KiB: the splash steps 1 to 12. No step misses its
+        // vblank, and the game is entered in step 12, the one of the last transfer
+        const auto& mem = c.getMemory();
+        for (u32 frame = 1; frame <= 12; ++frame) {
+            c.runFrame();
+            CAPTURE(frame);
+            REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == frame - 1);
+            REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_BOOTING);
+        }
+        c.runFrame();
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 12);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_RUNNING);
+
+        const u32 middle = static_cast<u32>(text.size()) / 2;
+        const u32 last = static_cast<u32>(text.size()) - 4;
+        REQUIRE(mem.read32(TEXT_START) == GAME_CODE[7]);
+        REQUIRE(mem.read32(TEXT_START + middle) == middle * 0x9E37'79B9u + 1);
+        REQUIRE(mem.read32(TEXT_START + last) == last * 0x9E37'79B9u + 1);
+        REQUIRE(TEXT_START + last == 0x01FF'FFFC);
+
+        c.runFrame();
+        REQUIRE(c.getCPU().getThread(0).getMode() == Mode::U);
+        REQUIRE(c.getCPU().getThread(0).getPC() < TEXT_START + 16);
+    }
+
+    SECTION("the assembled entry game sees a clean state at its entry") {
+#ifdef VC_BOOT_GAMES_DIR
+        std::ifstream f(std::string(VC_BOOT_GAMES_DIR) + "/entry.n32", std::ios::binary);
+        std::vector<u8> file(std::istreambuf_iterator<char>(f), {});
+#else
+        std::vector<u8> file;
+#endif
+        if (file.empty()) {
+            SKIP("boot test games not built");
+        }
+        REQUIRE(c.loadCartridge(file.data(), file.size()));
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        REQUIRE(c.getCartridgeStatus() == 3);
+        REQUIRE(runUntilRunning(200) < 200);
+        c.runFrame();
+
+        // tests/cartridge/boot/entry.s: xN at BSS_START + 4 * N, then the values it read
+        auto& cpu = c.getCPU();
+        auto& t0 = cpu.getThread(0);
+        const auto& mem = c.getMemory();
+        for (u32 r = 1; r < 32; ++r) {
+            CAPTURE(r);
+            REQUIRE(mem.read32(BSS_START + 4 * r) == (r == 2 ? GAME_SP : 0));
+        }
+        REQUIRE(mem.read32(BSS_START + 0x80) == DATA_VALUE);    // .data word
+        REQUIRE(mem.read32(BSS_START + 0x84) == 0);             // untouched .bss word
+        REQUIRE(mem.read32(BSS_START + 0x88) == 0);             // CART_ASSET
+        REQUIRE(mem.read32(BSS_START + 0x8C) == 0);             // DMA channel 0 status: idle
+
+        REQUIRE(cpu.getState() != CPUState::Halted);
+        REQUIRE(t0.getMode() == Mode::U);
+        REQUIRE(t0.getPC() >= TEXT_START);
+        REQUIRE(t0.getPC() < TEXT_START + 0x200);               // the game's .text is smaller
+        REQUIRE(mem.read32(t0.getPC()) != 0);
+        for (int tid = 1; tid < 8; ++tid) {
+            CAPTURE(tid);
+            REQUIRE(cpu.getThread(tid).getState() == ThreadState::Free);
+        }
+        const u16* fb = c.getFramebuffer();
+        bool black = true;
+        for (u32 i = 0; i < VIDEO_WIDTH * VIDEO_HEIGHT; ++i) {
+            black = black && fb[i] == 0;
+        }
+        REQUIRE(black);
+        REQUIRE(cpu.peekCSR(CSR_MSCRATCH, 0) == ROM_STACK_TOP);
+    }
+
     SECTION("a second fault after the crash screen halts the CPU") {
         REQUIRE(rom.size() > 0x114);
         rom[0x110] = rom[0x111] = rom[0x112] = rom[0x113] = 0x00;
