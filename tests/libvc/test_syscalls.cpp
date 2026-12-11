@@ -25,6 +25,9 @@
 #include "core/constants.h"
 #include "core/cpu/csr.h"
 #include "rom_screen.h"
+#include "cartridge_builder.h"
+#include "core/mpu/mpu.h"
+#include "core/mpu/mpu_decode.h"
 
 using namespace vc;
 
@@ -80,7 +83,9 @@ u32 faultPc(u32 selector)
 
 // boots `cart`, writes the selector (first .data word) while the splash is
 // still up, then skips the rest of the splash: the game is entered
-void enterGame(Console& c, const std::vector<u8>& rom, const std::vector<u8>& cart, u32 selector)
+// `words`: more (address, value) pairs written with the selector
+void enterGame(Console& c, const std::vector<u8>& rom, const std::vector<u8>& cart, u32 selector,
+               std::initializer_list<std::pair<u32, u32>> words = {})
 {
     REQUIRE(c.loadCartridge(cart.data(), cart.size()));
     REQUIRE(c.loadROM(rom.data(), rom.size()));
@@ -96,6 +101,9 @@ void enterGame(Console& c, const std::vector<u8>& rom, const std::vector<u8>& ca
     REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) != BOOT_RUNNING);
     REQUIRE(mem.read32(SELECTOR_ADDR) == 0xFFFF'FFFF);
     mem.write32(SELECTOR_ADDR, selector);
+    for (const auto& [addr, value] : words) {
+        mem.write32(addr, value);
+    }
 
     // Start skips the rest of the splash
     c.getInput().setPadConnected(0, true, false);
@@ -334,8 +342,8 @@ TEST_CASE("Boot ROM syscalls", "[rom][syscalls]") {
         checkBadCall({ 1, 0x010 });
     }
 
-    SECTION("BAD SYSCALL: 0x011, empty in this ROM build") {
-        checkBadCall({ 2, 0x011 });
+    SECTION("BAD SYSCALL: 0x001, a free slot") {
+        checkBadCall({ 2, 0x001 });
     }
 
     SECTION("BAD SYSCALL: 0x100, group 1 has no call") {
@@ -403,5 +411,251 @@ TEST_CASE("Boot ROM syscalls", "[rom][syscalls]") {
         for (u32 a = KSTACK_TOP(0); a < KSTACK_TOP(1); a += 4) {
             REQUIRE(mem.read32(a) == PATTERN);
         }
+    }
+}
+
+
+namespace
+{
+
+// tests/cartridge/boot/mpuc.s: .data words, then the ecall of selector 0 at MPUC_CALL_PC
+constexpr u32 MPUC_ID_ADDR = 0x0140'0004;
+constexpr u32 MPUC_ID2_ADDR = 0x0140'0008;
+constexpr u32 MPUC_RESULT_ADDR = 0x0140'000C;
+constexpr u32 MPUC_RESULT2_ADDR = 0x0140'0010;
+constexpr u32 MPUC_ASSET_AFTER = 0x0140'0014;
+constexpr u32 MPUC_WINDOW_AFTER = 0x0140'0018;
+constexpr u32 MPUC_GO_ADDR = 0x0140'001C;
+constexpr u32 MPUC_CALL_PC = 0x01A0'1000;
+
+constexpr u32 SEL_MPUC_CALL = 0;
+constexpr u32 SEL_MPUC_REGS = 1;
+constexpr u32 SEL_MPUC_RUNNING = 2;
+constexpr u32 SEL_MPUC_THREADS = 3;
+constexpr u32 SEL_MPUC_WAIT_GO = 4;
+
+// loader lock word, also its sleep.t key: ROMRAM_STATE + RS_LOADER_LOCK (rom/rom.inc)
+constexpr u32 LOADER_LOCK_KEY = ROMRAM_STATE + 0x0C;
+
+// MPU memories: device offsets of DMA channel 2 (11 3.9)
+constexpr u32 MPU_P = 0x0'0000;
+constexpr u32 MPU_X = 0x1'0000;
+constexpr u32 MPU_Y = 0x2'0000;
+constexpr u32 MPU_X_END = 0x2'0000;
+
+// the assets of the load_mpuc cartridge, by INDX id
+enum : u32 {
+    ID_RSCV,            // the game program
+    ID_BOOT_LOOP,       // boot MPUC: a loop at P 0
+    ID_GOOD,            // P, X and Y
+    ID_BAD_KIND,        // a good Y section, then kind 4
+    ID_BAD_RANGE,       // a good Y section, then X one byte past its end
+    ID_BIG,             // 40 KiB of X: 3 staging blocks
+    ID_Y_A,             // Y data
+    ID_Y_B,             // other Y data
+    ID_COUNT
+};
+
+std::vector<u8> fill(u32 n, u8 value)
+{
+    return std::vector<u8>(n, value);
+}
+
+std::vector<u8> pattern(u32 n, u32 mul, u32 add)
+{
+    std::vector<u8> v(n);
+    for (u32 i = 0; i < n; ++i) {
+        v[i] = static_cast<u8>(i * mul + add);
+    }
+    return v;
+}
+
+// an MPU program that loops forever at 0: nop, jmp 0
+std::vector<u8> mpuLoop()
+{
+    std::vector<u8> p(16);
+    const u64 words[2] = { mpu::encodeL(mpu::OP_NOP), mpu::encodeL(mpu::OP_JMP, 0, 0, 0, 0) };
+    for (u32 i = 0; i < 2; ++i) {
+        test::put32(p, 8 * i, static_cast<u32>(words[i]));
+        test::put32(p, 8 * i + 4, static_cast<u32>(words[i] >> 32));
+    }
+    return p;
+}
+
+std::vector<u8> mpuBytes(const Console& c, u32 offset, u32 n)
+{
+    std::vector<u8> out(n);
+    c.getMpu().readDevice(offset, out);
+    return out;
+}
+
+// the mpuc.n32 game program and entry, with the MPUC assets of the enum
+std::vector<u8> mpucCart(const std::vector<u8>& packed)
+{
+    const u32 ihdr = test::chunkOffset(packed, 0);
+    const u32 rscv = test::chunkOffset(packed, 2);
+    const u32 length = test::get32(packed, rscv);
+    test::CartBuilder b;
+    b.setRscv(std::vector<u8>(packed.begin() + rscv + 8, packed.begin() + rscv + 8 + length));
+    b.setEntry(test::get32(packed, ihdr + 8 + 0x0C));
+    b.chunks.push_back({ "MPUC", test::mpucAsset({ test::rscvSection(1, MPU_P, mpuLoop()) }), 1 });
+    b.chunks.push_back({ "MPUC", test::mpucAsset({ test::rscvSection(1, MPU_P + 0x100, fill(24, 0x10)),
+                                                   test::rscvSection(2, MPU_X + 0x40, fill(20, 0x20)),
+                                                   test::rscvSection(3, MPU_Y + 0x80, fill(12, 0x30)) }), 0 });
+    b.chunks.push_back({ "MPUC", test::mpucAsset({ test::rscvSection(3, MPU_Y + 0x200, fill(16, 0x40)),
+                                                   test::rscvSection(4, MPU_X, fill(4, 0x41)) }), 0 });
+    b.chunks.push_back({ "MPUC", test::mpucAsset({ test::rscvSection(3, MPU_Y + 0x200, fill(16, 0x50)),
+                                                   test::rscvSection(2, MPU_X_END - 4, fill(5, 0x51)) }), 0 });
+    b.chunks.push_back({ "MPUC", test::mpucAsset({ test::rscvSection(2, MPU_X + 0x2000, pattern(40 * 1024, 7, 3)) }), 0 });
+    b.chunks.push_back({ "MPUC", test::mpucAsset({ test::rscvSection(3, MPU_Y + 0x1000, pattern(4096, 3, 1)) }), 0 });
+    b.chunks.push_back({ "MPUC", test::mpucAsset({ test::rscvSection(3, MPU_Y + 0x4000, pattern(8192, 5, 2)) }), 0 });
+    return b.build();
+}
+
+} // namespace
+
+
+TEST_CASE("Boot ROM load_mpuc", "[rom][syscalls]") {
+#if defined(VC_ROMBIOS_PATH) && defined(VC_BOOT_GAMES_DIR)
+    auto rom = readFile(VC_ROMBIOS_PATH);
+    auto packed = readFile(std::string(VC_BOOT_GAMES_DIR) + "/mpuc.n32");
+#else
+    std::vector<u8> rom;
+    std::vector<u8> packed;
+#endif
+    if (rom.empty() || packed.empty()) {
+        SKIP("boot ROM or boot test games not built");
+    }
+    const auto cart = mpucCart(packed);
+
+    Console c;
+    REQUIRE(c.initialize());
+    auto& mem = c.getMemory();
+    auto& mpu = c.getMpu();
+
+    // selector 0 with the asset id: the result, the window kept across the call
+    auto callWith = [&](u32 id) {
+        enterGame(c, rom, cart, SEL_MPUC_CALL, { { MPUC_ID_ADDR, id } });
+        runFrames(c, 2);
+        REQUIRE(mem.read32(MPUC_ASSET_AFTER) == 0x8000'0000);       // CART_ASSET_IN_USE + asset 0
+        REQUIRE(mem.read32(MPUC_WINDOW_AFTER) == 1);
+        REQUIRE(mem.read32(LOADER_LOCK_KEY) == 0);                  // the loader lock is free
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_THREADS + RT_IN_SYSCALL) == 0);
+        return static_cast<int32_t>(mem.read32(MPUC_RESULT_ADDR));
+    };
+
+    SECTION("the boot MPUC of the game is loaded, the MPU stopped") {
+        enterGame(c, rom, cart, 0xFFFF'FFFF);
+        REQUIRE_FALSE(mpu.running());
+        REQUIRE(mpuBytes(c, MPU_P, 16) == mpuLoop());
+        REQUIRE(mpuBytes(c, MPU_P + 0x100, 8) == fill(8, 0));      // no boot flag
+    }
+
+    SECTION("an MPUC is copied to P, X and Y, returns 0") {
+        REQUIRE(callWith(ID_GOOD) == 0);
+        REQUIRE(mpuBytes(c, MPU_P + 0x100, 24) == fill(24, 0x10));
+        REQUIRE(mpuBytes(c, MPU_X + 0x40, 20) == fill(20, 0x20));
+        REQUIRE(mpuBytes(c, MPU_X + 0x54, 4) == fill(4, 0));
+        REQUIRE(mpuBytes(c, MPU_Y + 0x80, 12) == fill(12, 0x30));
+        REQUIRE_FALSE(mpu.running());                               // never started by the ROM
+    }
+
+    SECTION("40 KiB of X: three staging blocks") {
+        REQUIRE(callWith(ID_BIG) == 0);
+        REQUIRE(mpuBytes(c, MPU_X + 0x2000, 40 * 1024) == pattern(40 * 1024, 7, 3));
+        REQUIRE(mpuBytes(c, MPU_X + 0x2000 + 40 * 1024, 4) == fill(4, 0));
+    }
+
+    // -1 LD_ERR_NO_CART cannot happen here: a game runs only from a valid
+    // cartridge, and U cannot change CART_STATUS
+
+    SECTION("-2: an id past the INDX count") {
+        REQUIRE(callWith(ID_COUNT) == -2);
+    }
+
+    SECTION("-3: not an MPUC (the game program)") {
+        REQUIRE(callWith(ID_RSCV) == -3);
+    }
+
+    SECTION("-4: a bad section kind, nothing copied") {
+        REQUIRE(callWith(ID_BAD_KIND) == -4);
+        REQUIRE(mpuBytes(c, MPU_Y + 0x200, 16) == fill(16, 0));
+        REQUIRE(mpuBytes(c, MPU_X, 4) == fill(4, 0));
+    }
+
+    SECTION("-5: X one byte past its end, nothing copied") {
+        REQUIRE(callWith(ID_BAD_RANGE) == -5);
+        REQUIRE(mpuBytes(c, MPU_Y + 0x200, 16) == fill(16, 0));
+        REQUIRE(mpuBytes(c, MPU_X_END - 4, 4) == fill(4, 0));
+    }
+
+    SECTION("the MPU keeps running during the load") {
+        enterGame(c, rom, cart, SEL_MPUC_RUNNING, { { MPUC_ID_ADDR, ID_Y_A } });
+        runFrames(c, 2);
+        REQUIRE(mem.read32(MPUC_RESULT_ADDR) == 0);
+        REQUIRE(mpu.running());
+        REQUIRE(mpu.errorCode() == 0);
+        REQUIRE(mpuBytes(c, MPU_Y + 0x1000, 4096) == pattern(4096, 3, 1));
+    }
+
+    SECTION("two threads at once: the loader lock") {
+        // thread 0 copies 40 KiB and sleeps on the DMA; thread 1 then finds the
+        // lock taken and sleeps on its key until thread 0 releases it
+        enterGame(c, rom, cart, SEL_MPUC_THREADS, { { MPUC_ID_ADDR, ID_BIG }, { MPUC_ID2_ADDR, ID_Y_B } });
+        runFrames(c, 1);
+        mem.write32(MPUC_GO_ADDR, 1);
+        const auto& t1 = c.getCPU().getThread(1);
+        bool waited = false;
+        for (int slice = 0; slice < 900; ++slice) {
+            c.run(1000);
+            if (t1.getState() == ThreadState::Sleeping && t1.getWaitKey() == LOADER_LOCK_KEY) {
+                waited = true;
+                REQUIRE(mem.read32(LOADER_LOCK_KEY) == 1);
+            }
+        }
+        REQUIRE(waited);
+        REQUIRE(mem.read32(MPUC_RESULT_ADDR) == 0);
+        REQUIRE(mem.read32(MPUC_RESULT2_ADDR) == 0);
+        REQUIRE(mpuBytes(c, MPU_X + 0x2000, 40 * 1024) == pattern(40 * 1024, 7, 3));
+        REQUIRE(mpuBytes(c, MPU_Y + 0x4000, 8192) == pattern(8192, 5, 2));
+        REQUIRE(mem.read32(LOADER_LOCK_KEY) == 0);
+        REQUIRE(c.getCPU().getThread(1).getCartState().asset == 0);  // thread 1's window back
+    }
+
+    SECTION("load_mpuc keeps every register but a0") {
+        enterGame(c, rom, cart, SEL_MPUC_REGS, { { MPUC_ID_ADDR, ID_Y_A } });
+        runFrames(c, 2);
+        REQUIRE(mpuBytes(c, MPU_Y + 0x1000, 4096) == pattern(4096, 3, 1));
+        const u32 base = REGS_SP - 128;
+        for (u32 n = 1; n < 32; ++n) {
+            u32 expected = 0x1111'1100 + (n / 10) * 0x10 + n % 10;
+            if (n == 2) {
+                expected = REGS_SP;
+            } else if (n == 10) {
+                expected = 0;                           // a0 = the result
+            } else if (n == 17) {
+                expected = 0x011;                       // a7 = SYS_NR_LOAD_MPUC
+            }
+            INFO("x" << n);
+            REQUIRE(mem.read32(base + 4 * n) == expected);
+        }
+    }
+
+    SECTION("a DMA refused: crash screen DMA REFUSED") {
+        // channel 2 without its device: the start is refused with code 8
+        enterGame(c, rom, cart, SEL_MPUC_WAIT_GO, { { MPUC_ID_ADDR, ID_Y_A } });
+        runFrames(c, 1);
+        c.getDma().setMpu(nullptr);
+        mem.write32(MPUC_GO_ADDR, 1);
+        runFrames(c, 2);
+        const u16* fb = c.getFramebuffer();
+        REQUIRE(fb[0] == COLOR_ERROR);
+        REQUIRE(readScreenText(fb, 0, mem) == "SYSTEM ERROR");
+        REQUIRE(readScreenText(fb, 1, mem) == "CAUSE  08  DMA REFUSED");
+        REQUIRE(readScreenText(fb, 2, mem) == "THREAD 0");
+        REQUIRE(readScreenText(fb, 3, mem) == hexLine("PC", MPUC_CALL_PC));
+        REQUIRE(readScreenText(fb, 4, mem) == hexLine("ADDR", ID_Y_A));
+        REQUIRE(c.getCPU().getState() != CPUState::Halted);
+        c.getDma().setMpu(&mpu);
     }
 }

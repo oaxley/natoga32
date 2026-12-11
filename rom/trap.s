@@ -485,7 +485,7 @@ syscall_group0:
     .word 0, 0, 0, 0, 0, 0, 0, 0        ; 0x001-0x008: free
     .word 0, 0, 0, 0, 0, 0, 0           ; 0x009-0x00F: free
     .word 0                             ; 0x010: load_module, not in this ROM
-    .word 0                             ; 0x011: load_mpuc (14 step 8)
+    .word load_mpuc                     ; 0x011
 
 msg_bad_syscall:
     .string "BAD SYSCALL"

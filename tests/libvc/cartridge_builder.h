@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <initializer_list>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -140,6 +141,19 @@ inline std::vector<u8> rscvBss(u32 load, u32 size) {
     put32(s, 4, load);
     put32(s, 8, size);
     return s;
+}
+
+//----- MPU programs (MPUC) (14 3.5, 3.11)
+
+/// An MPUC asset: the 8-byte asset header (all 0), then the sections (rscvSection,
+/// kind 1 P, 2 X, 3 Y, load = the device offset)
+inline std::vector<u8> mpucAsset(std::initializer_list<std::vector<u8>> sections)
+{
+    std::vector<u8> a(8, 0);
+    for (const auto& s : sections) {
+        a.insert(a.end(), s.begin(), s.end());
+    }
+    return a;
 }
 
 //----- builder

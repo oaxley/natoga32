@@ -25,6 +25,8 @@
 #include "core/cpu/csr.h"
 #include "rom_screen.h"
 #include "cartridge_builder.h"
+#include "core/mpu/mpu.h"
+#include "core/mpu/mpu_decode.h"
 
 using namespace vc;
 
@@ -101,6 +103,38 @@ std::vector<u8> smallGame()
     append(rscv, dataWord(DATA_START, DATA_VALUE));
     append(rscv, test::rscvBss(BSS_START, 64));
     return rscv;
+}
+
+// MPU memories: device offsets of DMA channel 2 (11 3.9)
+constexpr u32 MPU_P = 0x0'0000;
+constexpr u32 MPU_X = 0x1'0000;
+constexpr u32 MPU_Y = 0x2'0000;
+constexpr u32 MPU_X_END = 0x2'0000;
+
+// n bytes of `value`
+std::vector<u8> fill(u32 n, u8 value)
+{
+    return std::vector<u8>(n, value);
+}
+
+// an MPU program that loops forever at 0: nop, jmp 0
+std::vector<u8> mpuLoop()
+{
+    std::vector<u8> p(16);
+    const u64 words[2] = { mpu::encodeL(mpu::OP_NOP), mpu::encodeL(mpu::OP_JMP, 0, 0, 0, 0) };
+    for (u32 i = 0; i < 2; ++i) {
+        test::put32(p, 8 * i, static_cast<u32>(words[i]));
+        test::put32(p, 8 * i + 4, static_cast<u32>(words[i] >> 32));
+    }
+    return p;
+}
+
+// n bytes of MPU memory at a device offset
+std::vector<u8> mpuBytes(const Console& c, u32 offset, u32 n)
+{
+    std::vector<u8> out(n);
+    c.getMpu().readDevice(offset, out);
+    return out;
 }
 
 // pixel-pair table of the logo fade: PAIR_TABLE in rom/rom.inc
@@ -738,6 +772,114 @@ TEST_CASE("Boot ROM", "[rom]") {
         c.runFrame();
         REQUIRE(c.getCPU().getThread(0).getMode() == Mode::U);
         REQUIRE(c.getCPU().getThread(0).getPC() < TEXT_START + 16);
+    }
+
+    // boots a cartridge with the small game and these chunks after it
+    auto bootChunks = [&](const std::vector<test::CartChunk>& chunks) {
+        test::CartBuilder b;
+        b.setRscv(smallGame());
+        b.setEntry(TEXT_START);
+        for (const auto& chunk : chunks) {
+            b.chunks.push_back(chunk);
+        }
+        auto file = b.build();
+        REQUIRE(c.loadCartridge(file.data(), file.size()));
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        REQUIRE(c.getCartridgeStatus() == 3);
+        c.getInput().setPadConnected(3, true, false);
+        c.getInput().setPadState(3, PAD_START, 0, 0, 0);
+    };
+
+    SECTION("boot MPUC: every boot MPUC in INDX order, the MPU left stopped") {
+        // A: P, X and Y; B overlaps the end of A's X; C has no boot flag; a boot TILS
+        auto a = test::mpucAsset({ test::rscvSection(1, MPU_P, mpuLoop()),
+                                   test::rscvSection(2, MPU_X, fill(64, 0x11)),
+                                   test::rscvSection(3, MPU_Y + 0x40, fill(16, 0x33)) });
+        auto bx = test::mpucAsset({ test::rscvSection(2, MPU_X + 0x20, fill(64, 0x22)) });
+        auto cy = test::mpucAsset({ test::rscvSection(3, MPU_Y + 0x100, fill(16, 0x44)) });
+        bootChunks({ { "MPUC", a, 1 }, { "TILS", fill(32, 0xEE), 1 }, { "MPUC", bx, 1 }, { "MPUC", cy, 0 } });
+
+        // the MPU runs a loop of the host during the splash: the ROM stops it
+        auto& mpu = c.getMpu();
+        mpu.writeDevice(MPU_P, mpuLoop());
+        c.runFrame();
+        bool event = false;
+        mpu.writeRegister(MPU_PC, 4, 0, event);
+        mpu.writeRegister(MPU_CTRL, 4, MPU_CTRL_START, event);
+        c.runFrame();
+        REQUIRE(mpu.running());
+
+        REQUIRE(runUntilRunning(10) < 10);
+        c.runFrame();
+        REQUIRE_FALSE(mpu.running());
+        REQUIRE(mpuBytes(c, MPU_P, 16) == mpuLoop());
+        REQUIRE(mpuBytes(c, MPU_X, 32) == fill(32, 0x11));
+        REQUIRE(mpuBytes(c, MPU_X + 0x20, 64) == fill(64, 0x22));        // B wins in the overlap
+        REQUIRE(mpuBytes(c, MPU_X + 0x60, 4) == fill(4, 0));
+        REQUIRE(mpuBytes(c, MPU_Y + 0x40, 16) == fill(16, 0x33));
+        REQUIRE(mpuBytes(c, MPU_Y + 0x100, 16) == fill(16, 0));          // C: no boot flag
+        REQUIRE(c.getCPU().getThread(0).getCartState().asset == 0);
+        REQUIRE(c.getMemory().read32(BSS_START + 4) == 0x55);           // the game runs
+    }
+
+    SECTION("boot MPUC: a full MPU image within the splash") {
+        std::vector<u8> p(0x8000), x(0x1'0000), y(0x1'0000);
+        for (u32 i = 0; i < x.size(); ++i) {
+            if (i < p.size()) {
+                p[i] = static_cast<u8>(i * 3 + 1);
+            }
+            x[i] = static_cast<u8>(i * 5 + 2);
+            y[i] = static_cast<u8>(i * 7 + 3);
+        }
+        auto image = test::mpucAsset({ test::rscvSection(1, MPU_P, p), test::rscvSection(2, MPU_X, x),
+                                       test::rscvSection(3, MPU_Y, y) });
+        bootChunks({ { "MPUC", image, 1 } });
+        REQUIRE(runUntilRunning(10) < 10);
+        c.runFrame();
+        REQUIRE(mpuBytes(c, MPU_P, 0x8000) == p);
+        REQUIRE(mpuBytes(c, MPU_X, 0x1'0000) == x);
+        REQUIRE(mpuBytes(c, MPU_Y, 0x1'0000) == y);
+        REQUIRE(c.getMemory().read32(BSS_START + 4) == 0x55);
+    }
+
+    SECTION("boot MPUC: a bad one shows BAD GAME PROGRAM, nothing copied") {
+        struct BadCase {
+            const char* name;
+            std::vector<u8> asset;
+        };
+        std::vector<BadCase> cases;
+        cases.push_back({ "kind 4", test::mpucAsset({ test::rscvSection(4, MPU_X, fill(4, 1)) }) });
+        cases.push_back({ "X one byte past its end", test::mpucAsset({ test::rscvSection(2, MPU_X_END - 4, fill(5, 1)) }) });
+        {
+            auto bad = test::mpucAsset({ test::rscvSection(2, MPU_X, fill(4, 1)) });
+            bad[0] = 1;
+            cases.push_back({ "asset header not 0", bad });
+        }
+        {
+            auto bad = test::mpucAsset({ test::rscvSection(2, MPU_X, fill(4, 1)) });
+            bad[8 + 1] = 1;
+            cases.push_back({ "flags not 0", bad });
+        }
+        {
+            auto bad = test::mpucAsset({ test::rscvSection(2, MPU_X, fill(4, 1)) });
+            bad.resize(bad.size() + 4, 0);
+            cases.push_back({ "not filling the asset", bad });
+        }
+
+        auto good = test::mpucAsset({ test::rscvSection(3, MPU_Y, fill(16, 0x55)) });
+        for (const auto& bad : cases) {
+            CAPTURE(bad.name);
+            bootChunks({ { "MPUC", good, 1 }, { "MPUC", bad.asset, 1 } });
+            runFrames(c, 5);
+            const auto& mem = c.getMemory();
+            REQUIRE(readStopText(c.getFramebuffer(), 1, mem) == "BAD GAME PROGRAM");
+            REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_STOPPED);
+            REQUIRE(mpuBytes(c, MPU_Y, 16) == fill(16, 0));             // checked before any copy
+            REQUIRE(mpuBytes(c, MPU_X, 4) == fill(4, 0));
+            REQUIRE_FALSE(c.getMpu().running());
+        }
     }
 
     SECTION("the assembled entry game sees a clean state at its entry") {

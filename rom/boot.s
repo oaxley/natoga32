@@ -124,8 +124,12 @@ splash_check_end:
     li t0, SPLASH_FRAMES
     blt s0, t0, splash_loop
 
-    ; a loaded game starts; anything else shows its stop screen
+    ; a loaded game starts, after its boot MPU programs (14 3.5); anything
+    ; else shows its stop screen
 splash_end:
+    bnez s1, splash_stop
+    call boot_mpuc
+    mv s1, a0
     bnez s1, splash_stop
     j game_entry                        ; too far for a branch
 

@@ -48,6 +48,7 @@
 .equ INPUT_REGS,        IO_BASE + IO_SLOT_INPUTS * IO_SLOT_SIZE
 .equ DMA_REGS,          IO_BASE + IO_SLOT_DMA * IO_SLOT_SIZE
 .equ DMA_CART_REGS,     DMA_REGS + DMA_CH_BASE + DMA_CH_CART * DMA_CH_SIZE     ; channel 0
+.equ DMA_MPU_REGS,      DMA_REGS + DMA_CH_BASE + DMA_CH_MPU * DMA_CH_SIZE      ; channel 2
 
 ;----- Cartridge header seen through CH (14 3.4)
 
@@ -58,8 +59,12 @@
 
 ; INDX entry, 16 bytes; entry 0 is the game program (asset 0)
 .equ INDX_TYPE,         0               ; 4 ASCII bytes
+.equ INDX_FLAGS,        6               ; half: bit 0 = boot flag
 .equ INDX_LENGTH,       12              ; data length
+.equ INDX_ENTRY_SHIFT,  4               ; id << INDX_ENTRY_SHIFT = offset of its entry (16 bytes)
+.equ INDX_BOOT,         0x1             ; boot flag (11 3.12)
 .equ INDX_RSCV,         0x56435352      ; "RSCV" read as a little-endian word
+.equ INDX_MPUC,         0x4355504D      ; "MPUC" read as a little-endian word
 
 ;----- Game program: RSCV sections (14 3.4)
 
@@ -85,6 +90,14 @@
 .equ SEC_BSS_END,       MMAP_BSS + MMAP_BSS_SIZE        ; 0x0120_0000
 
 .equ LOAD_STEP_MAX,     0x80000         ; at most 512 KiB copied per frame (14 3.2)
+
+;----- MPU programs: MPUC assets (14 3.5, 3.11)
+
+; 8-byte asset header (all 0), then sections in the RSCV format, kinds 1-3
+.equ MPUC_HEADER_SIZE,  8
+.equ MPUC_P,            1               ; program memory
+.equ MPUC_X,            2               ; X data memory
+.equ MPUC_Y,            3               ; Y data memory
 
 ;----- Game entry (14 3.6)
 

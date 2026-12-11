@@ -31,7 +31,7 @@
 .equ CRASH_SP_VALUE, MMAP_STACK_BASE + MMAP_STACK_SLOT_SIZE - MMAP_THREAD_STACK_SIZE    ; bottom of the stack of thread 0
 .equ BAD_A0,         0x2468ACE0             ; a0 of a bad syscall number
 .equ REGS_SP,        MMAP_STACK_BASE + MMAP_STACK_SLOT_SIZE - 0x100     ; sp of selector 1
-.equ ROM_RAM_ADDR,   MMAP_ROM_RAM + 0x8000  ; M only: the ROM state
+.equ ROM_RAM_ADDR,   ROMRAM_STATE           ; M only: the ROM state
 .equ GUARD_ADDR,     CRASH_SP_VALUE - 4     ; top word of the guard of thread 0
 
 .data
@@ -199,7 +199,7 @@ ecall_1:
     ecall
 
 .org ECALL_BASE + 2 * ECALL_STEP
-    li a7, SYS_NR_LOAD_MPUC                 ; 0x011: empty in this ROM build
+    li a7, 0x001                            ; 0x001: a free slot
     li a0, BAD_A0
     j ecall_2
 .org ECALL_BASE + 2 * ECALL_STEP + ECALL_AT
