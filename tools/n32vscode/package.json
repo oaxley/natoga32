@@ -1,0 +1,37 @@
+{
+  "name": "n32vscode",
+  "displayName": "n32vscode",
+  "description": "Syntax highlighting for n32asm (CPU) and n32mpu (MPU) sources",
+  "version": "0.1.0",
+  "publisher": "natoga32",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "natoga32-asm",
+        "aliases": [
+          "NATOGA32 Assembly"
+        ],
+        "extensions": [
+          ".s",
+          ".inc",
+          ".asm"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "natoga32-asm",
+        "scopeName": "source.natoga32",
+        "path": "./syntaxes/natoga32.tmLanguage.json"
+      }
+    ]
+  }
+}

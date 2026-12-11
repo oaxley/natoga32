@@ -1,0 +1,258 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "NATOGA32 Assembly",
+  "scopeName": "source.natoga32",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#labels"
+    },
+    {
+      "include": "#directives"
+    },
+    {
+      "include": "#instructions"
+    },
+    {
+      "include": "#registers"
+    },
+    {
+      "include": "#memory"
+    },
+    {
+      "include": "#modifiers"
+    },
+    {
+      "include": "#preprocessor"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "match": ";.*$",
+          "name": "comment.line.semicolon.natoga32"
+        },
+        {
+          "match": "(?<!#)#(?!#).*$",
+          "name": "comment.line.number-sign.natoga32"
+        },
+        {
+          "match": "//.*$",
+          "name": "comment.line.double-slash.natoga32"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "begin": "\"",
+          "end": "\"|$",
+          "name": "string.quoted.double.natoga32",
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        },
+        {
+          "match": "'(?:\\\\x[0-9A-Fa-f]{2}|\\\\.|[^'\\\\])'",
+          "name": "string.quoted.single.natoga32"
+        }
+      ]
+    },
+    "escapes": {
+      "patterns": [
+        {
+          "match": "\\\\(?:x[0-9A-Fa-f]{2}|[ntr0\\\\\\'\"])",
+          "name": "constant.character.escape.natoga32"
+        },
+        {
+          "match": "\\\\.",
+          "name": "invalid.illegal.escape.natoga32"
+        }
+      ]
+    },
+    "labels": {
+      "patterns": [
+        {
+          "begin": "^\\s*(?![xXyY]:)([A-Za-z_][A-Za-z0-9_.]*)(:)",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.function.label.natoga32"
+            },
+            "2": {
+              "name": "punctuation.separator.label.natoga32"
+            }
+          },
+          "end": "$",
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        }
+      ]
+    },
+    "directives": {
+      "patterns": [
+        {
+          "match": "(\\.macro)\\s+([A-Za-z_][A-Za-z0-9_.]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.directive.natoga32"
+            },
+            "2": {
+              "name": "entity.name.function.macro.natoga32"
+            }
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])\\.(?:endmacro|include|define|ifndef|incbin|endif|ifdef|macro|else|endf|endm|dup|for|if)(?![A-Za-z0-9_.])",
+          "name": "keyword.control.directive.natoga32"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])\\.(?:rodata|data|text|bss|rom|p|x|y)(?![A-Za-z0-9_.])",
+          "name": "keyword.other.section.natoga32"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])\\.(?:global|string|align|ascii|asciz|float|globl|short|space|byte|half|skip|word|equ|org|set)(?![A-Za-z0-9_.])",
+          "name": "storage.type.directive.natoga32"
+        }
+      ]
+    },
+    "instructions": {
+      "patterns": [
+        {
+          "match": "(?:^|\\G)\\s*(enddo|beqz|bgeu|bgez|bgtu|bgtz|bleu|blez|bltu|bltz|bnez|call|jalr|tail|beq|bge|bgt|ble|blt|bne|jal|jeq|jge|jgt|jle|jlt|jmp|jne|jor|jsr|jun|rep|ret|rts|do|jr|j)(?![A-Za-z0-9_.:])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.flow.natoga32"
+            }
+          }
+        },
+        {
+          "match": "(?:^|\\G)\\s*(rdinstreth|rdinstret|rdcycleh|fence\\.i|rdcycle|rdtimeh|sleep\\.t|syscall|yield\\.t|csrrci|csrrsi|csrrwi|ebreak|rdtime|signal|wake\\.t|csrci|csrrc|csrrs|csrrw|csrsi|csrwi|ecall|end\\.t|fence|new\\.t|unimp|csrc|csrr|csrs|csrw|halt|id\\.t|mret|wait|wfi)(?![A-Za-z0-9_.:])",
+          "captures": {
+            "1": {
+              "name": "support.function.system.natoga32"
+            }
+          }
+        },
+        {
+          "match": "(?:^|\\G)\\s*(seqz|sgtz|sltz|snez|neg|nop|not|la|li|mv)(?![A-Za-z0-9_.:])",
+          "captures": {
+            "1": {
+              "name": "support.function.pseudo.natoga32"
+            }
+          }
+        },
+        {
+          "match": "(?:^|\\G)\\s*(czero\\.eqz|czero\\.nez|fcvt\\.f16h|fcvt\\.f16|fcvt\\.f32|fcvt\\.x16|fcvt\\.x32|ffloor|frsqrt|mulhsu|sext\\.b|sext\\.h|sh1add|sh2add|sh3add|zext\\.h|auipc|bclri|bexti|binvi|bseti|ffrac|fpack|fsqrt|mulhu|orc\\.b|packh|sltiu|addi|andi|andn|bclr|bext|binv|bset|cpop|divu|fabs|fadd|fclr|fcmp|fcos|fdiv|fmac|fmax|fmin|fmov|fmsc|fmul|fneg|frcp|fsin|fsub|ftst|maxu|minu|move|mulh|pack|remu|rev8|rori|slli|slti|sltu|srai|srli|xnor|xori|add|and|clz|cmp|ctz|div|lbu|lhu|lui|max|min|mov|mul|ori|orn|rem|rol|ror|sll|slt|sra|srl|sub|xor|lb|lh|lw|or|sb|sh|sw)(?![A-Za-z0-9_.:])",
+          "captures": {
+            "1": {
+              "name": "keyword.mnemonic.natoga32"
+            }
+          }
+        },
+        {
+          "match": "(?:^|\\G)\\s*([A-Za-z_][A-Za-z0-9_.]*)(?![A-Za-z0-9_.:#])(?!\\s*=)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.macro.natoga32"
+            }
+          }
+        }
+      ]
+    },
+    "registers": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_.\\\\])(?i:zero|ra|sp|gp|tp|fp|x(?:3[01]|[12]?[0-9])|a[0-7]|s(?:1[01]|[0-9])|t[0-6])(?![A-Za-z0-9_.:#])",
+          "name": "variable.language.register.natoga32"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_.\\\\])(?i:f(?:1[0-5]|[0-9])|(?:i|r|n|m|in|out)[0-7])(?![A-Za-z0-9_.:#])",
+          "name": "variable.language.register.mpu.natoga32"
+        }
+      ]
+    },
+    "memory": {
+      "match": "(?<![A-Za-z0-9_.])([xXyY])(:)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.memory.natoga32"
+        },
+        "2": {
+          "name": "punctuation.separator.memory.natoga32"
+        }
+      }
+    },
+    "modifiers": {
+      "match": "%(?i:pcrel_hi|pcrel_lo|hi|lo)(?![A-Za-z0-9_])",
+      "name": "support.function.relocation.natoga32"
+    },
+    "preprocessor": {
+      "patterns": [
+        {
+          "match": "\\\\[A-Za-z_][A-Za-z0-9_]*",
+          "name": "variable.parameter.macro.natoga32"
+        },
+        {
+          "match": "\\$\\[[^\\]]*\\]",
+          "name": "variable.other.environment.natoga32"
+        },
+        {
+          "match": "##",
+          "name": "keyword.operator.paste.natoga32"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_.])0[xX][0-9A-Fa-f](?:_?[0-9A-Fa-f])*(?![A-Za-z0-9_])",
+          "name": "constant.numeric.hex.natoga32"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_.])0[bB][01](?:_?[01])*(?![A-Za-z0-9_])",
+          "name": "constant.numeric.binary.natoga32"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_.])0[oO][0-7](?:_?[0-7])*(?![A-Za-z0-9_])",
+          "name": "constant.numeric.octal.natoga32"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_.])[0-9](?:_?[0-9])*(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?(?![A-Za-z0-9_])",
+          "name": "constant.numeric.decimal.natoga32"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_.])[A-Z][A-Z0-9_]+(?![A-Za-z0-9_.])",
+          "name": "constant.other.natoga32"
+        }
+      ]
+    },
+    "operators": {
+      "match": "<<|>>|<=|>=|==|!=|&&|\\|\\||[-+*/%&|^~!<>=]|\\$",
+      "name": "keyword.operator.natoga32"
+    }
+  }
+}
