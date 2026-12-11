@@ -25,8 +25,6 @@
 #include "core/cpu/csr.h"
 #include "rom_screen.h"
 #include "cartridge_builder.h"
-#include "core/mpu/mpu.h"
-#include "core/mpu/mpu_decode.h"
 
 using namespace vc;
 
@@ -105,37 +103,12 @@ std::vector<u8> smallGame()
     return rscv;
 }
 
-// MPU memories: device offsets of DMA channel 2 (11 3.9)
-constexpr u32 MPU_P = 0x0'0000;
-constexpr u32 MPU_X = 0x1'0000;
-constexpr u32 MPU_Y = 0x2'0000;
-constexpr u32 MPU_X_END = 0x2'0000;
-
-// n bytes of `value`
-std::vector<u8> fill(u32 n, u8 value)
-{
-    return std::vector<u8>(n, value);
-}
-
-// an MPU program that loops forever at 0: nop, jmp 0
-std::vector<u8> mpuLoop()
-{
-    std::vector<u8> p(16);
-    const u64 words[2] = { mpu::encodeL(mpu::OP_NOP), mpu::encodeL(mpu::OP_JMP, 0, 0, 0, 0) };
-    for (u32 i = 0; i < 2; ++i) {
-        test::put32(p, 8 * i, static_cast<u32>(words[i]));
-        test::put32(p, 8 * i + 4, static_cast<u32>(words[i] >> 32));
-    }
-    return p;
-}
-
-// n bytes of MPU memory at a device offset
-std::vector<u8> mpuBytes(const Console& c, u32 offset, u32 n)
-{
-    std::vector<u8> out(n);
-    c.getMpu().readDevice(offset, out);
-    return out;
-}
+using test::MPU_P;
+using test::MPU_X;
+using test::MPU_Y;
+using test::MPU_X_END;
+using test::fill;
+using test::mpuLoop;
 
 // pixel-pair table of the logo fade: PAIR_TABLE in rom/rom.inc
 constexpr u32 PAIR_TABLE_OFFSET = 0x040;
@@ -814,12 +787,12 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(runUntilRunning(10) < 10);
         c.runFrame();
         REQUIRE_FALSE(mpu.running());
-        REQUIRE(mpuBytes(c, MPU_P, 16) == mpuLoop());
-        REQUIRE(mpuBytes(c, MPU_X, 32) == fill(32, 0x11));
-        REQUIRE(mpuBytes(c, MPU_X + 0x20, 64) == fill(64, 0x22));        // B wins in the overlap
-        REQUIRE(mpuBytes(c, MPU_X + 0x60, 4) == fill(4, 0));
-        REQUIRE(mpuBytes(c, MPU_Y + 0x40, 16) == fill(16, 0x33));
-        REQUIRE(mpuBytes(c, MPU_Y + 0x100, 16) == fill(16, 0));          // C: no boot flag
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_P, 16) == mpuLoop());
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_X, 32) == fill(32, 0x11));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_X + 0x20, 64) == fill(64, 0x22));        // B wins in the overlap
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_X + 0x60, 4) == fill(4, 0));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_Y + 0x40, 16) == fill(16, 0x33));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_Y + 0x100, 16) == fill(16, 0));          // C: no boot flag
         REQUIRE(c.getCPU().getThread(0).getCartState().asset == 0);
         REQUIRE(c.getMemory().read32(BSS_START + 4) == 0x55);           // the game runs
     }
@@ -838,9 +811,9 @@ TEST_CASE("Boot ROM", "[rom]") {
         bootChunks({ { "MPUC", image, 1 } });
         REQUIRE(runUntilRunning(10) < 10);
         c.runFrame();
-        REQUIRE(mpuBytes(c, MPU_P, 0x8000) == p);
-        REQUIRE(mpuBytes(c, MPU_X, 0x1'0000) == x);
-        REQUIRE(mpuBytes(c, MPU_Y, 0x1'0000) == y);
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_P, 0x8000) == p);
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_X, 0x1'0000) == x);
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_Y, 0x1'0000) == y);
         REQUIRE(c.getMemory().read32(BSS_START + 4) == 0x55);
     }
 
@@ -876,8 +849,8 @@ TEST_CASE("Boot ROM", "[rom]") {
             const auto& mem = c.getMemory();
             REQUIRE(readStopText(c.getFramebuffer(), 1, mem) == "BAD GAME PROGRAM");
             REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_STOPPED);
-            REQUIRE(mpuBytes(c, MPU_Y, 16) == fill(16, 0));             // checked before any copy
-            REQUIRE(mpuBytes(c, MPU_X, 4) == fill(4, 0));
+            REQUIRE(test::mpuBytes(c.getMpu(), MPU_Y, 16) == fill(16, 0));             // checked before any copy
+            REQUIRE(test::mpuBytes(c.getMpu(), MPU_X, 4) == fill(4, 0));
             REQUIRE_FALSE(c.getMpu().running());
         }
     }

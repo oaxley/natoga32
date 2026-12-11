@@ -26,8 +26,6 @@
 #include "core/cpu/csr.h"
 #include "rom_screen.h"
 #include "cartridge_builder.h"
-#include "core/mpu/mpu.h"
-#include "core/mpu/mpu_decode.h"
 
 using namespace vc;
 
@@ -437,11 +435,12 @@ constexpr u32 SEL_MPUC_WAIT_GO = 4;
 // loader lock word, also its sleep.t key: ROMRAM_STATE + RS_LOADER_LOCK (rom/rom.inc)
 constexpr u32 LOADER_LOCK_KEY = ROMRAM_STATE + 0x0C;
 
-// MPU memories: device offsets of DMA channel 2 (11 3.9)
-constexpr u32 MPU_P = 0x0'0000;
-constexpr u32 MPU_X = 0x1'0000;
-constexpr u32 MPU_Y = 0x2'0000;
-constexpr u32 MPU_X_END = 0x2'0000;
+using test::MPU_P;
+using test::MPU_X;
+using test::MPU_Y;
+using test::MPU_X_END;
+using test::fill;
+using test::mpuLoop;
 
 // the assets of the load_mpuc cartridge, by INDX id
 enum : u32 {
@@ -456,11 +455,6 @@ enum : u32 {
     ID_COUNT
 };
 
-std::vector<u8> fill(u32 n, u8 value)
-{
-    return std::vector<u8>(n, value);
-}
-
 std::vector<u8> pattern(u32 n, u32 mul, u32 add)
 {
     std::vector<u8> v(n);
@@ -468,25 +462,6 @@ std::vector<u8> pattern(u32 n, u32 mul, u32 add)
         v[i] = static_cast<u8>(i * mul + add);
     }
     return v;
-}
-
-// an MPU program that loops forever at 0: nop, jmp 0
-std::vector<u8> mpuLoop()
-{
-    std::vector<u8> p(16);
-    const u64 words[2] = { mpu::encodeL(mpu::OP_NOP), mpu::encodeL(mpu::OP_JMP, 0, 0, 0, 0) };
-    for (u32 i = 0; i < 2; ++i) {
-        test::put32(p, 8 * i, static_cast<u32>(words[i]));
-        test::put32(p, 8 * i + 4, static_cast<u32>(words[i] >> 32));
-    }
-    return p;
-}
-
-std::vector<u8> mpuBytes(const Console& c, u32 offset, u32 n)
-{
-    std::vector<u8> out(n);
-    c.getMpu().readDevice(offset, out);
-    return out;
 }
 
 // the mpuc.n32 game program and entry, with the MPUC assets of the enum
@@ -547,23 +522,23 @@ TEST_CASE("Boot ROM load_mpuc", "[rom][syscalls]") {
     SECTION("the boot MPUC of the game is loaded, the MPU stopped") {
         enterGame(c, rom, cart, 0xFFFF'FFFF);
         REQUIRE_FALSE(mpu.running());
-        REQUIRE(mpuBytes(c, MPU_P, 16) == mpuLoop());
-        REQUIRE(mpuBytes(c, MPU_P + 0x100, 8) == fill(8, 0));      // no boot flag
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_P, 16) == mpuLoop());
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_P + 0x100, 8) == fill(8, 0));      // no boot flag
     }
 
     SECTION("an MPUC is copied to P, X and Y, returns 0") {
         REQUIRE(callWith(ID_GOOD) == 0);
-        REQUIRE(mpuBytes(c, MPU_P + 0x100, 24) == fill(24, 0x10));
-        REQUIRE(mpuBytes(c, MPU_X + 0x40, 20) == fill(20, 0x20));
-        REQUIRE(mpuBytes(c, MPU_X + 0x54, 4) == fill(4, 0));
-        REQUIRE(mpuBytes(c, MPU_Y + 0x80, 12) == fill(12, 0x30));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_P + 0x100, 24) == fill(24, 0x10));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_X + 0x40, 20) == fill(20, 0x20));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_X + 0x54, 4) == fill(4, 0));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_Y + 0x80, 12) == fill(12, 0x30));
         REQUIRE_FALSE(mpu.running());                               // never started by the ROM
     }
 
     SECTION("40 KiB of X: three staging blocks") {
         REQUIRE(callWith(ID_BIG) == 0);
-        REQUIRE(mpuBytes(c, MPU_X + 0x2000, 40 * 1024) == pattern(40 * 1024, 7, 3));
-        REQUIRE(mpuBytes(c, MPU_X + 0x2000 + 40 * 1024, 4) == fill(4, 0));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_X + 0x2000, 40 * 1024) == pattern(40 * 1024, 7, 3));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_X + 0x2000 + 40 * 1024, 4) == fill(4, 0));
     }
 
     // -1 LD_ERR_NO_CART cannot happen here: a game runs only from a valid
@@ -579,14 +554,14 @@ TEST_CASE("Boot ROM load_mpuc", "[rom][syscalls]") {
 
     SECTION("-4: a bad section kind, nothing copied") {
         REQUIRE(callWith(ID_BAD_KIND) == -4);
-        REQUIRE(mpuBytes(c, MPU_Y + 0x200, 16) == fill(16, 0));
-        REQUIRE(mpuBytes(c, MPU_X, 4) == fill(4, 0));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_Y + 0x200, 16) == fill(16, 0));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_X, 4) == fill(4, 0));
     }
 
     SECTION("-5: X one byte past its end, nothing copied") {
         REQUIRE(callWith(ID_BAD_RANGE) == -5);
-        REQUIRE(mpuBytes(c, MPU_Y + 0x200, 16) == fill(16, 0));
-        REQUIRE(mpuBytes(c, MPU_X_END - 4, 4) == fill(4, 0));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_Y + 0x200, 16) == fill(16, 0));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_X_END - 4, 4) == fill(4, 0));
     }
 
     SECTION("the MPU keeps running during the load") {
@@ -595,7 +570,7 @@ TEST_CASE("Boot ROM load_mpuc", "[rom][syscalls]") {
         REQUIRE(mem.read32(MPUC_RESULT_ADDR) == 0);
         REQUIRE(mpu.running());
         REQUIRE(mpu.errorCode() == 0);
-        REQUIRE(mpuBytes(c, MPU_Y + 0x1000, 4096) == pattern(4096, 3, 1));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_Y + 0x1000, 4096) == pattern(4096, 3, 1));
     }
 
     SECTION("two threads at once: the loader lock") {
@@ -605,6 +580,12 @@ TEST_CASE("Boot ROM load_mpuc", "[rom][syscalls]") {
         runFrames(c, 1);
         mem.write32(MPUC_GO_ADDR, 1);
         const auto& t1 = c.getCPU().getThread(1);
+        // 1000-cycle slices, so the wait on the lock is seen; 900 slices = 3 frames.
+        // Thread 0 takes the lock at once and holds it for its 3 blocks of 16 KiB
+        // (2 DMA transfers each, about 4,100 cycles per transfer, plus the vblank
+        // the game slept on first). Measured: thread 1 sleeps on the lock key
+        // in slices 0-20 and its call ends in slice 25. The loop runs far longer
+        // so that both calls are done
         bool waited = false;
         for (int slice = 0; slice < 900; ++slice) {
             c.run(1000);
@@ -616,8 +597,8 @@ TEST_CASE("Boot ROM load_mpuc", "[rom][syscalls]") {
         REQUIRE(waited);
         REQUIRE(mem.read32(MPUC_RESULT_ADDR) == 0);
         REQUIRE(mem.read32(MPUC_RESULT2_ADDR) == 0);
-        REQUIRE(mpuBytes(c, MPU_X + 0x2000, 40 * 1024) == pattern(40 * 1024, 7, 3));
-        REQUIRE(mpuBytes(c, MPU_Y + 0x4000, 8192) == pattern(8192, 5, 2));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_X + 0x2000, 40 * 1024) == pattern(40 * 1024, 7, 3));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_Y + 0x4000, 8192) == pattern(8192, 5, 2));
         REQUIRE(mem.read32(LOADER_LOCK_KEY) == 0);
         REQUIRE(c.getCPU().getThread(1).getCartState().asset == 0);  // thread 1's window back
     }
@@ -625,7 +606,7 @@ TEST_CASE("Boot ROM load_mpuc", "[rom][syscalls]") {
     SECTION("load_mpuc keeps every register but a0") {
         enterGame(c, rom, cart, SEL_MPUC_REGS, { { MPUC_ID_ADDR, ID_Y_A } });
         runFrames(c, 2);
-        REQUIRE(mpuBytes(c, MPU_Y + 0x1000, 4096) == pattern(4096, 3, 1));
+        REQUIRE(test::mpuBytes(c.getMpu(), MPU_Y + 0x1000, 4096) == pattern(4096, 3, 1));
         const u32 base = REGS_SP - 128;
         for (u32 n = 1; n < 32; ++n) {
             u32 expected = 0x1111'1100 + (n / 10) * 0x10 + n % 10;

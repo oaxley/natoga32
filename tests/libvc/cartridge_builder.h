@@ -28,6 +28,8 @@
 #include "vc/types.h"
 #include "core/cartridge/cartridge.h"
 #include "core/crc32.h"
+#include "core/mpu/mpu.h"
+#include "core/mpu/mpu_decode.h"
 
 
 namespace test {
@@ -154,6 +156,38 @@ inline std::vector<u8> mpucAsset(std::initializer_list<std::vector<u8>> sections
         a.insert(a.end(), s.begin(), s.end());
     }
     return a;
+}
+
+// MPU memories: device offsets of DMA channel 2 (11 3.9)
+constexpr u32 MPU_P = vc::MPU_DEV_P;
+constexpr u32 MPU_X = vc::MPU_DEV_X;
+constexpr u32 MPU_Y = vc::MPU_DEV_Y;
+constexpr u32 MPU_X_END = vc::MPU_DEV_X + vc::MPU_DEV_X_SIZE;
+
+/// n bytes of `value`
+inline std::vector<u8> fill(u32 n, u8 value)
+{
+    return std::vector<u8>(n, value);
+}
+
+/// An MPU program that loops forever at 0: nop, jmp 0 (two 64-bit words, little-endian)
+inline std::vector<u8> mpuLoop()
+{
+    std::vector<u8> p(16);
+    const vc::u64 words[2] = { vc::mpu::encodeL(vc::mpu::OP_NOP), vc::mpu::encodeL(vc::mpu::OP_JMP, 0, 0, 0, 0) };
+    for (u32 i = 0; i < 2; ++i) {
+        put32(p, 8 * i, static_cast<u32>(words[i]));
+        put32(p, 8 * i + 4, static_cast<u32>(words[i] >> 32));
+    }
+    return p;
+}
+
+/// n bytes of MPU memory at a device offset
+inline std::vector<u8> mpuBytes(const vc::Mpu& mpu, u32 offset, u32 n)
+{
+    std::vector<u8> out(n);
+    mpu.readDevice(offset, out);
+    return out;
 }
 
 //----- builder

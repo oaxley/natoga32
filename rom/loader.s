@@ -339,7 +339,7 @@ mpuc_select:
 
 ;----- mpuc_check(a0 = id of an MPUC entry): checks of an MPU program, before
 ; any copy (14 3.5, 3.11). The asset is left in the window.
-; returns a0 = 0, LD_ERR_FORMAT or LD_ERR_RANGE
+; returns a0 = 0, LD_ERR_FORMAT or LD_ERR_RANGE. Uses a2-a6 and t0-t6
 
 mpuc_check:
     addi sp, sp, -16
