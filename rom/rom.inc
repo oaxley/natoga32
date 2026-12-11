@@ -37,6 +37,7 @@
 .equ CSR_MHARTID,       0xF14
 
 .equ MSTATUS_MPP,       0x1800          ; bits 11-12: mode before the trap, 0 = U
+.equ MSTATUS_MPRV,      0x20000         ; bit 17: loads and stores in M use the rights of MPP
 
 ;----- I/O registers
 
@@ -108,15 +109,19 @@
 .equ TRAP_FRAME_SIZE,   128
 .equ TF_RA,             4
 .equ TF_SP,             8
+.equ TF_A0,             40              ; x10: the syscall result is written here
 
 .equ CAUSE_ECALL_U,     8
+
+; kernel stack of thread n: [ROMRAM_KSTACKS + n * KSTACK_SIZE, KSTACK_TOP(n))
+.equ KSTACK_SHIFT,      12              ; tid << KSTACK_SHIFT = tid * KSTACK_SIZE
 
 ;----- ROM state block at ROMRAM_STATE (14 3.13)
 
 .equ RS_BOOT_STATE,     0x00            ; 0 booting, 1 running, 2 stopped
 .equ RS_SKIP,           0x04            ; skip flag
 .equ RS_FRAMES,         0x08            ; splash frame count
-.equ RS_LOCK,           0x0C            ; loader lock (14 3.9)
+.equ RS_LOADER_LOCK,    0x0C            ; loader lock (14 3.9): 0 free, 1 taken
 .equ RS_LOAD_CURSOR,    0x10            ; load cursor: offset in the RSCV of the next section or byte
 .equ RS_LOAD_REMAIN,    0x14            ; load remaining: bytes left in the current section
 .equ RS_LOAD_DST,       0x18            ; load destination of the next byte
@@ -128,6 +133,7 @@
 ; per-thread syscall state: ROMRAM_STATE + RS_THREADS + tid * RS_THREAD_SIZE
 .equ RS_THREADS,        0x100
 .equ RS_THREAD_SIZE,    32
+.equ RS_THREAD_SHIFT,   5               ; tid << RS_THREAD_SHIFT = tid * RS_THREAD_SIZE
 .equ RT_IN_SYSCALL,     0               ; in-syscall flag
 .equ RT_CALL,           4               ; call number
 .equ RT_EPC,            8               ; game ecall PC
@@ -135,13 +141,13 @@
 .equ RT_CART_WINDOW,    16              ; saved CART_WINDOW_POS
 
 ; loader lock: sleep.t / wake.t key is the address of the lock word
-.equ LOADER_LOCK_KEY,   ROMRAM_STATE + RS_LOCK
+.equ LOADER_LOCK_KEY,   ROMRAM_STATE + RS_LOADER_LOCK
 
 ;----- Crash and screen scratch at ROMRAM_SCRATCH (14 3.13)
 
 .equ FADE_TABLE,        ROMRAM_SCRATCH + 0x000      ; 16 halfwords: colour of each level
 .equ PAIR_TABLE,        ROMRAM_SCRATCH + 0x040      ; 256 words: colours of a logo byte
-.equ VERSION_TEXT,      ROMRAM_SCRATCH + 0x460      ; "ROM x.y " + name + NUL (41 bytes)
+.equ VERSION_TEXT,      ROMRAM_SCRATCH + 0x460      ; "ROM x.y " + name + NUL (up to 49 bytes)
 .equ CRASH_SAVE,        ROMRAM_SCRATCH + 0x4A0      ; saved crash registers (below)
 .equ LINE_BUFFER,       ROMRAM_SCRATCH + 0x4C0      ; one text line of a screen + NUL (64 bytes)
 
@@ -150,9 +156,15 @@
 .equ CRASH_THREAD,      4               ; mhartid
 .equ CRASH_NAME,        8               ; address of the name of the cause
 .equ CRASH_PC,          12              ; mepc, or the game ecall PC
-.equ CRASH_ADDR,        16              ; mtval
+.equ CRASH_ADDR,        16              ; mtval, or the game pointer of a ROM error
 .equ CRASH_RA,          20              ; ra of the trapped thread
 .equ CRASH_SP,          24              ; sp of the trapped thread
+
+;----- Syscall table (14 3.9)
+
+.equ SYS_GROUPS,        2               ; group 0 system / cartridge, group 1 memory card
+.equ SYS_GROUP0_COUNT,  SYS_NR_LOAD_MPUC + 1    ; 0x000-0x011
+.equ SYS_GROUP1_COUNT,  0               ; no memory card call in this ROM
 
 ;----- Stacks
 

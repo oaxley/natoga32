@@ -126,9 +126,11 @@ splash_check_end:
 
     ; a loaded game starts; anything else shows its stop screen
 splash_end:
-    beqz s1, game_entry
+    bnez s1, splash_stop
+    j game_entry                        ; too far for a branch
 
     ; stop screen, until reset (14 3.3)
+splash_stop:
     li t0, BOOT_STOPPED
     sw t0, RS_BOOT_STATE(s4)
     mv a0, s1

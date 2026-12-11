@@ -35,6 +35,7 @@
 .equ SYS_INFO_NAME,         0x08        ; 32 bytes, casual name, zero-padded
 .equ SYS_INFO_MAX_SYS,      0x28        ; highest system / cartridge syscall number
 .equ SYS_INFO_MAX_MC,       0x2C        ; highest memory card syscall number
+.equ SYS_INFO_RESERVED,     0x30        ; 16 bytes, 0
 .equ SYS_INFO_SIZE,         64
 
 ; sys_info features: masks of bit 0, 1 and 2 of SYS_INFO_FEATURES (not bit numbers)
