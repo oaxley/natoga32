@@ -59,7 +59,7 @@ The comparison with `INDX` (12) is made last, when the walk reaches `IEND`.
 - The content of `RSCV`, of the asset chunks and of `dSYM`. See [Chunks](chunks.md).
 - The reserved byte `+0x05` of the file header.
 - That a chunk such as `RSCV` is present, or that the boot flags of `INDX` are set.
-- The minimum boot ROM version and the regions of `IHDR`. They are not compared with anything.
+- The minimum boot ROM version and the regions of `IHDR`. The boot ROM compares the minimum version with its own; nothing checks the regions.
 - The meaning of the graphics mode in the flags.
 
 `n32pack` checks the CRC and the content of the chunks when it builds the cartridge.
@@ -77,8 +77,8 @@ CH and CW in each case:
 An invalid cartridge is not an error of the console: the state stays Ready, and the CPU starts as usual.
 Only the status register tells the program.
 
-The boot ROM does not read the cartridge yet.
-It always shows its "insert a cartridge" message, even with a valid cartridge inserted.
+The boot ROM reads `CART_STATUS` at reset. With no cartridge or an invalid one, it shows a stop screen after its splash. With a valid one, it checks and loads the game.
+See [Boot ROM: cartridge checks](../../rom/README.md#cartridge-checks).
 
 ## Host access
 
@@ -92,7 +92,7 @@ For example, `vc_cartcheck` in the tests resets the console and prints them.
 
 ## Not built
 
-The boot ROM has no cartridge loader: no check of the minimum boot ROM version or of the regions, no loading of the sections, no jump to the entry point of the game.
+Nothing checks the regions of `IHDR`.
 
 ## See also
 
