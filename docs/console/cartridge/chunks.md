@@ -108,7 +108,10 @@ The rules, checked by `n32pack`:
 - The sections must fill the payload exactly. A payload with no section is allowed.
 
 The boot flag (`"boot": true` in the manifest) marks a program for the boot loader. The boot ROM checks every `MPUC` with the boot flag and copies it to the MPU memories before the game starts, see [Boot ROM: boot MPU programs](../../rom/README.md#boot-mpu-programs).
-A game loads any other `MPUC` with the [`load_mpuc`](../../rom/syscalls.md#load_mpuc-0x011) syscall. The boot ROM checks the same rules, except the overlap rule, which only `n32pack` checks.
+A game loads any other `MPUC` with the [`load_mpuc`](../../rom/syscalls.md#load_mpuc-0x011) syscall. The boot ROM checks the same rules, with two exceptions, which only `n32pack` checks:
+
+- the overlap rule;
+- the whole-words rule: the ROM accepts any section size, copies that many bytes, and skips the padding to the next multiple of 4.
 The MPU is never started by a load: the game starts the routine it needs, see [MPU: CPU interface](../mpu/cpu-interface.md).
 
 Example, the payload of `tools/n32mpu/testdata/dot.s`:

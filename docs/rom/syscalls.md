@@ -193,7 +193,7 @@ A refused start is fatal: crash screen `DMA REFUSED` with the DMA error code. Se
 ### Time
 
 Each 16 KiB block costs about 2 x 4,100 cycles of DMA.
-A full 224 KiB MPU image (P, X and Y full) takes about 115,000 cycles, about 0.4 frame.
+A full MPU image of 160 KiB (P 32 KiB, X 64 KiB and Y 64 KiB, all full) takes about 82,000 cycles, about 0.3 frame.
 Other threads run while the calling thread sleeps on the DMA.
 
 ### Errors

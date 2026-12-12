@@ -113,7 +113,7 @@ The committed `rom/assets/jingle.n32t` is a placeholder, made by `rom/tools/make
 | Speed, tempo | 6 ticks per row, 125 BPM |
 | Orders, patterns | 1 order, 1 pattern of 16 rows |
 | Notes | C-4, E-4, G-4 and C-5 every 4 rows, key off at row 15 |
-| Instrument | 1 `N32F` patch, 2 operators (a carrier and a modulator), algorithm 0 |
+| Instrument | 1 `N32F` patch, algorithm 0 (4 → 3 → 2 → 1 → out): operator 2 modulates the carrier, operator 1. Operators 3 and 4 are silent (TL 127) |
 | Loop | None: no position jump, the track ends by itself |
 | Duration | About 1.9 s |
 
@@ -132,9 +132,11 @@ To use another sound, replace `rom/assets/jingle.n32t` and build again. The file
 - an `N32T` track with FM channels only;
 - at most 64 KiB;
 - without a loop: no position jump back, so the track ends by itself;
-- a length that is a multiple of 4. The length field at `+0x1C` of the track must equal the file size.
+- with a length field at `+0x1C` equal to the file size.
 
 The ROM copies the number of bytes given at `+0x1C` to Audio RAM offset 0, and later clears that many bytes, rounded up to 4 KiB.
+A length that is not a multiple of 4 works: DMA channel 3 accepts any length, and the track check of the audio chip has no alignment rule.
+The 64 KiB limit comes from the spec: it bounds the time of the clear (16 steps of 4 KiB). The ROM does not enforce it.
 The build does not check these rules. A track that breaks them plays wrong, or makes the audio chip refuse it: the splash then has no sound.
 The `rom_make_jingle` test checks the placeholder: the committed file must equal the output of `make_jingle.py`, and be at most 1 KiB. After a replacement, update `test_equals_the_script_output` and `test_at_most_1_kib` in `rom/tools/test_make_jingle.py`.
 

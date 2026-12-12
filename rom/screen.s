@@ -134,9 +134,9 @@ draw_logo_loop:
     ret
 
 ;----- splash_step(a0 = splash frame, from 1): logo fade-in (14 3.2)
-; frames 1-45: step s = (frame - 1) / 3 + 1 of 15; the first frame of a step
-; builds its table and draws the top of the logo, the second the bottom.
-; Nothing to do after frame 45
+; frames 1-90: step s = (frame - 1) / 6 + 1 of 15 (FADE_FRAMES = 6); the first
+; frame of a step builds its table and draws the top of the logo, the second
+; the bottom, the other four nothing. Nothing to do after frame 90 (FADE_END)
 
 splash_step:
     li t0, FADE_END

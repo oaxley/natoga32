@@ -205,7 +205,7 @@ When the splash ends with the game program loaded, the ROM loads the boot MPU pr
 - `CART_ASSET` and `CART_WINDOW_POS` of thread 0 are set back to 0.
 
 The copy goes through the 16 KiB staging buffer of the ROM RAM: DMA channel 0 copies a block of the asset to the buffer, then channel 2 copies it to the MPU memory.
-Each 16 KiB block costs about 2 x 4,100 cycles. A full 224 KiB MPU image takes about 115,000 cycles.
+Each 16 KiB block costs about 2 x 4,100 cycles. A full MPU image of 160 KiB (P 32 KiB, X 64 KiB, Y 64 KiB) takes about 82,000 cycles.
 The boot programs are copied after the splash, before the game entry, not during the splash.
 
 ## Game entry
@@ -428,7 +428,8 @@ Screen and crash scratch, at `0x0020_F000`:
 | `+0x4A0` | 28 | Saved crash values: cause, thread, address of the name, PC, ADDR, RA, SP |
 | `+0x4C0` | 64 | One text line of a screen, with a 0 at the end |
 
-The crash path and the stop screens use only the crash stack and this scratch, so they work whatever the game did to its own memory.
+The crash path uses only the crash stack and this scratch, so it works whatever the game did to its own memory.
+The stop screens run before any game code, on the kernel stack of thread 0, and use this scratch.
 
 ## Waiting for a frame
 
