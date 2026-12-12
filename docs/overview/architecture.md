@@ -90,7 +90,7 @@ The workflow is described in [n32pack](../tools/n32pack/README.md).
 
 `vc_loadCartridgeFile` only stores the file. The cartridge device checks it at the next `vc_reset()`.
 An invalid file does not stop the console: the status register of the device tells what is wrong.
-The boot ROM does not read the cartridge yet: it always shows its "insert a cartridge" message.
+The boot ROM checks the cartridge, loads the game program and the boot MPU programs, and starts the game. See [Boot ROM](../rom/README.md).
 
 ## See also
 

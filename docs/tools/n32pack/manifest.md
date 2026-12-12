@@ -113,6 +113,7 @@ n32pack checks:
 - No two sections of the same memory overlap.
 
 `boot: true` marks the program for the boot loader, which loads it into the MPU before the game starts.
+Only `MPUC` entries with the boot flag are loaded by the boot loader; for the other kinds the flag is set in `INDX` but currently ignored.
 
 ## assets.inc
 
@@ -164,7 +165,7 @@ This is the manifest of the sample cartridge, `tests/cartridge/hello.json`:
 - `date` is fixed, so the cartridge is always the same bytes.
 - `graphics_mode` 1 gives the header flags `0x0009`.
 - `entry` is the label `main`, found in `hello.sym`.
-- The cartridge has 3 chunks in `INDX`: `RSCV` (id 0), `TILS` (id 1, boot flag) and `dSYM` (id 2).
+- The cartridge has 3 chunks in `INDX`: `RSCV` (id 0), `TILS` (id 1, boot flag, ignored by the boot loader for now) and `dSYM` (id 2).
   The [file format](../../console/cartridge/file-format.md#file-header-16-bytes) page shows the first 16 bytes of the result.
 
 The commands that build it are on the [n32pack](README.md#workflow) page.

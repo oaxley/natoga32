@@ -1,0 +1,10 @@
+{
+    "name": "Boot mpuc",
+    "date": "2026-12-10T00:00:00Z",
+    "regions": ["americas", "europe", "asia"],
+    "languages": ["english"],
+    "graphics_mode": 1,
+    "rscv": "mpuc.rscv",
+    "dsym": "mpuc.sym",
+    "entry": "main"
+}

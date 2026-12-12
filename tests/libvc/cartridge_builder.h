@@ -17,15 +17,19 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <initializer_list>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 // program-specific headers
 #include "vc/types.h"
 #include "core/cartridge/cartridge.h"
 #include "core/crc32.h"
+#include "core/mpu/mpu.h"
+#include "core/mpu/mpu_decode.h"
 
 
 namespace test {
@@ -120,6 +124,72 @@ inline void swapChunks(std::vector<u8>& file, int index) {
     std::rotate(file.begin() + first, file.begin() + second, file.begin() + end);
 }
 
+//----- game program (RSCV) sections (14 3.4)
+
+/// One RSCV section: 12-byte header (kind, flags 0, reserved 0, load, size), then the data padded to 4
+inline std::vector<u8> rscvSection(u8 kind, u32 load, std::span<const u8> bytes) {
+    std::vector<u8> s(12 + align4(static_cast<u32>(bytes.size())), 0);
+    s[0] = kind;
+    put32(s, 4, load);
+    put32(s, 8, static_cast<u32>(bytes.size()));
+    std::copy(bytes.begin(), bytes.end(), s.begin() + 12);
+    return s;
+}
+
+/// A .bss section (kind 4): header only, no data
+inline std::vector<u8> rscvBss(u32 load, u32 size) {
+    std::vector<u8> s(12, 0);
+    s[0] = 4;
+    put32(s, 4, load);
+    put32(s, 8, size);
+    return s;
+}
+
+//----- MPU programs (MPUC) (14 3.5, 3.11)
+
+/// An MPUC asset: the 8-byte asset header (all 0), then the sections (rscvSection,
+/// kind 1 P, 2 X, 3 Y, load = the device offset)
+inline std::vector<u8> mpucAsset(std::initializer_list<std::vector<u8>> sections)
+{
+    std::vector<u8> a(8, 0);
+    for (const auto& s : sections) {
+        a.insert(a.end(), s.begin(), s.end());
+    }
+    return a;
+}
+
+// MPU memories: device offsets of DMA channel 2 (11 3.9)
+constexpr u32 MPU_P = vc::MPU_DEV_P;
+constexpr u32 MPU_X = vc::MPU_DEV_X;
+constexpr u32 MPU_Y = vc::MPU_DEV_Y;
+constexpr u32 MPU_X_END = vc::MPU_DEV_X + vc::MPU_DEV_X_SIZE;
+
+/// n bytes of `value`
+inline std::vector<u8> fill(u32 n, u8 value)
+{
+    return std::vector<u8>(n, value);
+}
+
+/// An MPU program that loops forever at 0: nop, jmp 0 (two 64-bit words, little-endian)
+inline std::vector<u8> mpuLoop()
+{
+    std::vector<u8> p(16);
+    const vc::u64 words[2] = { vc::mpu::encodeL(vc::mpu::OP_NOP), vc::mpu::encodeL(vc::mpu::OP_JMP, 0, 0, 0, 0) };
+    for (u32 i = 0; i < 2; ++i) {
+        put32(p, 8 * i, static_cast<u32>(words[i]));
+        put32(p, 8 * i + 4, static_cast<u32>(words[i] >> 32));
+    }
+    return p;
+}
+
+/// n bytes of MPU memory at a device offset
+inline std::vector<u8> mpuBytes(const vc::Mpu& mpu, u32 offset, u32 n)
+{
+    std::vector<u8> out(n);
+    mpu.readDevice(offset, out);
+    return out;
+}
+
 //----- builder
 
 struct CartChunk {
@@ -140,6 +210,22 @@ public:
         put32le(0x0C, 0x01A0'0000);
         std::memcpy(&ihdr[0x18], "TEST", 4);
         chunks.push_back({ "RSCV", std::vector<u8>(16, 0), 1 });
+    }
+
+    /// Minimum boot ROM version the game needs (IHDR +0x02 major, +0x03 minor, 14 3.4)
+    void setMinRom(u8 major, u8 minor) {
+        ihdr[0x02] = major;
+        ihdr[0x03] = minor;
+    }
+
+    /// Data of the game program (chunk 0, RSCV)
+    void setRscv(std::vector<u8> data) {
+        chunks[0].data = std::move(data);
+    }
+
+    /// Game entry address (IHDR +0x0C)
+    void setEntry(u32 entry) {
+        put32le(0x0C, entry);
     }
 
     std::vector<u8> build() const {

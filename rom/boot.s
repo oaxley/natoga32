@@ -8,54 +8,37 @@
 ; @author   Sebastien LEGRAND
 ; @license  MIT License
 ;
-; @brief    NATOGA32 boot ROM: logo fade-in and "insert a cartridge" message
+; @brief    NATOGA32 boot ROM: boot sequence, splash loop and stop screens
 ;
-; Every routine is a leaf that only uses a0-a7 and t0-t6, so main keeps its
-; state in s0-s11 and no stack is needed.
+; This file holds the header and the entry point; it includes the screen
+; routines (screen.s), the trap handler (trap.s) and the loader (loader.s).
+; Every routine main calls uses a0-a7 and t0-t6 (and sp, ra when it calls
+; another), and saves any s-register it uses: jingle_clear and boot_mpuc
+; (s6, s7), mpuc_copy (s0-s5); the syscalls load_mpuc and sys_info save s0, s1.
+; So main keeps its state in s0-s11.
 
 ;----- Constants
 
 .include "n32hw.inc"                    ; hardware constants, generated from sdk/n32hw.json (05 3.9)
-
-.equ CSR_MTVEC,         0x305
-.equ CSR_MCAUSE,        0x342
-
-.equ VIDEO_RAM,         VRAM_FB_A       ; framebuffer A, 640x384 RGB565
-.equ VIDEO_ROW_BYTES,   1280
-.equ VIDEO_WORDS,       122880          ; 640 * 384 / 2
-.equ HEAP,              MMAP_HEAP
-.equ STACK_TOP,         MMAP_STACK_BASE + MMAP_STACK_SLOT_SIZE  ; top of the thread 0 stack (05 3.5)
-
-.equ FADE_TABLE,        0x00800000      ; 16 halfwords: colour of each level
-.equ PAIR_TABLE,        0x00800040      ; 256 words: colours of a logo byte
-.equ HEX_BUFFER,        0x00800440      ; 8 hex digits + NUL
-
-.equ COLOR_BACKGROUND,  0x0843
-.equ COLOR_MESSAGE,     0xCE5A
-.equ COLOR_ERROR,       0xF800
-.equ COLOR_WHITE,       0xFFFF
-
-.equ LOGO_ROW_BYTES,    280             ; 560 pixels at 4 bpp
-.equ LOGO_HEIGHT,       205
-.equ LOGO_DEST,         VIDEO_RAM + 60 * 1280 + 40 * 2
-
-.equ FADE_STEPS,        15
-.equ FADE_FRAMES,       3               ; frames shown per fade step
-.equ BLINK_FRAMES,      30
-.equ WAITKEY_VBLANK,    HW_VBLANK
+.include "n32sys.inc"                   ; ROM software interface (16 3.4)
+.include "rom.inc"                      ; ROM-only names (14 3.15)
 
 .rom
 
-;----- Header
+;----- Header (14 3.14)
 
 .org 0x000
     .ascii "N32R"
-    .half 0, 1                          ; version major, minor
+    .half ROM_VERSION_MAJOR, ROM_VERSION_MINOR
     .word 0x100                         ; entry point
     .word trap_handler
-    .word 0
+    .word syscall_table
     .word logo
     .word font
+    .word jingle
+.org ROM_HDR_NAME
+.include "rom_name.inc"                 ; casual name, from ROM_NAME in rom/CMakeLists.txt
+.org ROM_HDR_RESERVED                   ; reserved, 0 up to the entry point
 
 ;----- Entry point
 
@@ -63,258 +46,199 @@
 _start:
     la t0, trap_handler
     csrw CSR_MTVEC, t0
+    csrw CSR_MSCRATCH, zero             ; thread 0 runs in M (14 3.7)
+    li sp, ROM_STACK_TOP                ; KSTACK_TOP(0) (14 3.1)
 
-    ; navy background
+    ; main keeps: s0 = splash frame, s1 = stop screen (STOP_*), s2 = device
+    ; error code, s4 = ROM state block, s5 = 1 once the game is loaded
+    li s4, ROMRAM_STATE
+    li t0, BOOT_BOOTING
+    sw t0, RS_BOOT_STATE(s4)
+
+    ; frame 0: navy background
     li a0, COLOR_BACKGROUND
     li a1, 0
-    li a2, 384
+    li a2, VIDEO_MODE0_H
     call fill_rows
 
-    ; logo fade-in, FADE_FRAMES frames per step
-    li s0, 1
-    li s1, FADE_STEPS
-fade_loop:
-    mv a0, s0
-    call build_fade_table
-    call draw_logo
-    li s2, FADE_FRAMES
-fade_wait:
-    call wait_vblank
-    addi s2, s2, -1
-    bnez s2, fade_wait
-    addi s0, s0, 1
-    ble s0, s1, fade_loop
-
-    ; blinking message: 30 frames on, 30 frames off
-blink_loop:
-    la a0, msg_cartridge
-    li a1, 48
-    li a2, 310
+    ; "ROM <major>.<minor> <name>" at the bottom left (14 3.14)
+    call build_version_text
+    li a0, VERSION_TEXT
+    li a1, VERSION_X
+    li a2, VERSION_Y
     li a3, COLOR_MESSAGE
-    call draw_text
-    li s2, BLINK_FRAMES
+    call draw_text_small
+
+    ; the jingle, on player 0 of the audio chip (14 3.1 step 4)
+    call jingle_start
+
+    ; cartridge status and ROM checks (14 3.1 steps 5-6)
+    call check_cartridge
+    mv s1, a0
+    mv s2, a1
+
+    ; game program checks, before any copy (14 3.4)
+    bnez s1, splash_start
+    call check_rscv
+    mv s1, a0
+
+splash_start:
+    li s5, 0
+
+    ; splash loop: one step per frame, on the vblank (14 3.2)
+    li s0, 0
+splash_loop:
+    call wait_vblank
+    addi s0, s0, 1
+    sw s0, RS_FRAMES(s4)
+
+    ; 3a. load step, while a game is being loaded: start one transfer first,
+    ; so it runs while the logo is drawn
+    bnez s1, splash_draw
+    bnez s5, splash_draw
+    li a0, 1
+    call load_next
+    mv s1, a0
+    mv s5, a1
+
+    ; 1. splash step: logo fade-in
+splash_draw:
+    mv a0, s0
+    call splash_step
+
+    ; 2. skip inputs, read after the first vblank only; a press is remembered
+    call read_skip
+    beqz a0, splash_load
+    li t0, 1
+    sw t0, RS_SKIP(s4)
+
+    ; 3b. end of the load step: wait for the transfer, then is the load done?
+splash_load:
+    bnez s1, splash_check_end           ; no game, or DMA refused: bad game program
+    bnez s5, splash_check_end
+    call load_wait
+    li a0, 0
+    call load_next
+    mv s5, a1
+    beqz s5, splash_loop                ; a skip waits for the end of the load
+
+    ; end of the splash: frame 180, or earlier on a skip, once the load is done
+splash_check_end:
+    lw t0, RS_SKIP(s4)
+    bnez t0, splash_end
+    li t0, SPLASH_FRAMES
+    blt s0, t0, splash_loop
+
+    ; a loaded game starts, after its boot MPU programs (14 3.5); anything
+    ; else shows its stop screen
+splash_end:
+    bnez s1, splash_stop
+    call boot_mpuc
+    mv s1, a0
+    bnez s1, splash_stop
+    j game_entry                        ; too far for a branch
+
+    ; stop screen, until reset (14 3.3)
+splash_stop:
+    li t0, BOOT_STOPPED
+    sw t0, RS_BOOT_STATE(s4)
+    mv a0, s1
+    mv a1, s2
+    call draw_stop_screen
+    li t0, STOP_INSERT
+    beq s1, t0, blink_loop
+stop_loop:
+    call wait_vblank
+    j stop_loop
+
+    ; the insert screen blinks its message: 30 frames on, 30 frames off
+blink_loop:
+    li s3, BLINK_FRAMES
 blink_on:
     call wait_vblank
-    addi s2, s2, -1
-    bnez s2, blink_on
+    addi s3, s3, -1
+    bnez s3, blink_on
 
-    la a0, msg_cartridge
-    li a1, 48
-    li a2, 310
+    la a0, msg_insert
+    li a1, STOP_TEXT_X
+    li a2, STOP_LINE1_Y
     li a3, COLOR_BACKGROUND
     call draw_text
-    li s2, BLINK_FRAMES
+    li s3, BLINK_FRAMES
 blink_off:
     call wait_vblank
-    addi s2, s2, -1
-    bnez s2, blink_off
+    addi s3, s3, -1
+    bnez s3, blink_off
+
+    la a0, msg_insert
+    li a1, STOP_TEXT_X
+    li a2, STOP_LINE1_Y
+    li a3, COLOR_MESSAGE
+    call draw_text
     j blink_loop
 
-;----- wait_vblank: sleep until the next vblank event (clobbers a0, a1)
+;----- check_cartridge: CART_STATUS, then the minimum boot ROM version (14 3.4)
+; returns a0 = stop screen (STOP_NONE for a game), a1 = device error code
 
-wait_vblank:
-    li a0, WAITKEY_VBLANK
-    sleep.t a0, zero
-    ret
-
-;----- fill_rows(a0 = colour, a1 = first row, a2 = row count)
-
-fill_rows:
-    slli t0, a0, 16
-    or t0, t0, a0                       ; two pixels per word
-    li t1, VIDEO_ROW_BYTES
-    mul t2, a1, t1
-    li t3, VIDEO_RAM
-    add t2, t2, t3                      ; first word
-    mul t4, a2, t1
-    add t4, t4, t2                      ; end (a row is 80 x 16 bytes)
-fill_rows_loop:
-    sw t0, 0(t2)
-    sw t0, 4(t2)
-    sw t0, 8(t2)
-    sw t0, 12(t2)
-    addi t2, t2, 16
-    bltu t2, t4, fill_rows_loop
-    ret
-
-;----- build_fade_table(a0 = step 1..15)
-; level v colour: R5 = 1 + 30*v*s/225, G6 = 2 + 61*v*s/225, B5 = 3 + 28*v*s/225
-; then the pair table: for each logo byte, left pixel (high nibble) in the low
-; halfword, right pixel (low nibble) in the high halfword
-
-build_fade_table:
-    li t0, 0                            ; v * s
-    li t1, FADE_TABLE
-    addi t2, t1, 32                     ; end of the 16 halfwords
-    li t3, 225
-fade_level_loop:
-    li t4, 30
-    mul t4, t4, t0
-    divu t4, t4, t3
-    addi t4, t4, 1
-    slli t5, t4, 11                     ; R5
-
-    li t4, 61
-    mul t4, t4, t0
-    divu t4, t4, t3
-    addi t4, t4, 2
-    slli t4, t4, 5
-    or t5, t5, t4                       ; G6
-
-    li t4, 28
-    mul t4, t4, t0
-    divu t4, t4, t3
-    addi t4, t4, 3
-    or t5, t5, t4                       ; B5
-
-    sh t5, 0(t1)
-    add t0, t0, a0
-    addi t1, t1, 2
-    bne t1, t2, fade_level_loop
-
-    li t0, 0                            ; logo byte value
-    li t1, FADE_TABLE
-    li t2, PAIR_TABLE
-    li t3, 256
-fade_pair_loop:
-    srli t4, t0, 4
-    slli t4, t4, 1
-    add t4, t4, t1
-    lhu t4, 0(t4)                       ; left pixel
-    andi t5, t0, 15
-    slli t5, t5, 1
-    add t5, t5, t1
-    lhu t5, 0(t5)                       ; right pixel
-    slli t5, t5, 16
-    or t4, t4, t5
-    sw t4, 0(t2)
-    addi t2, t2, 4
-    addi t0, t0, 1
-    bne t0, t3, fade_pair_loop
-    ret
-
-;----- draw_logo: draw the logo at (40, 60) with the current pair table
-
-draw_logo:
-    la a0, logo                         ; source
-    li a1, LOGO_DEST                    ; destination
-    li a2, PAIR_TABLE
-    li a3, LOGO_HEIGHT
-draw_logo_row:
-    addi a4, a0, LOGO_ROW_BYTES         ; end of the source row
-draw_logo_loop:
-    lbu t0, 0(a0)
-    lbu t1, 1(a0)
-    slli t0, t0, 2
-    slli t1, t1, 2
-    add t0, t0, a2
-    add t1, t1, a2
-    lw t0, 0(t0)
-    lw t1, 0(t1)
-    sw t0, 0(a1)
-    sw t1, 4(a1)
-    addi a0, a0, 2
-    addi a1, a1, 8
-    bne a0, a4, draw_logo_loop
-
-    addi a1, a1, 160                    ; 1280 - 560 * 2
-    addi a3, a3, -1
-    bnez a3, draw_logo_row
-    ret
-
-;----- draw_text(a0 = string, a1 = x, a2 = y, a3 = colour)
-; font8x8 glyphs 0x20-0x5F scaled x2, only the set pixels are drawn
-; (x must be even so that two pixels fit a word)
-
-draw_text:
-    slli t6, a3, 16
-    or t6, t6, a3                       ; two pixels per word
-    li t0, VIDEO_ROW_BYTES
-    mul a2, a2, t0
-    slli a1, a1, 1
-    add a1, a1, a2
-    li t0, VIDEO_RAM
-    add a1, a1, t0                      ; top-left of the current glyph
-    la a4, font
-draw_text_char:
-    lbu t0, 0(a0)
-    beqz t0, draw_text_done
-    addi t0, t0, -0x20
-    slli t0, t0, 3
-    add t0, t0, a4                      ; glyph
-    mv t1, a1                           ; destination row
-    addi t2, t0, 8                      ; end of the glyph
-draw_text_row:
-    lbu t3, 0(t0)                       ; bit 0 = leftmost pixel
-    mv t4, t1
-draw_text_pixel:
-    andi t5, t3, 1
-    beqz t5, draw_text_next
-    sw t6, 0(t4)
-    sw t6, VIDEO_ROW_BYTES(t4)
-draw_text_next:
-    srli t3, t3, 1
-    addi t4, t4, 4
-    bnez t3, draw_text_pixel
-    addi t0, t0, 1
-    addi t1, t1, VIDEO_ROW_BYTES        ; two framebuffer rows
-    addi t1, t1, VIDEO_ROW_BYTES
-    bne t0, t2, draw_text_row
-    addi a0, a0, 1
-    addi a1, a1, 32                     ; 16 pixels
-    j draw_text_char
-draw_text_done:
-    ret
-
-;----- Trap handler: red band, "SYSTEM ERROR" and mcause, then idle forever
-
-trap_handler:
-    li sp, STACK_TOP
-
-    li a0, COLOR_ERROR
+check_cartridge:
+    li t0, CART_REGS
+    lw t0, CART_STATUS(t0)
     li a1, 0
-    li a2, 64
-    call fill_rows
+    li a0, STOP_INSERT
+    beqz t0, check_cartridge_done       ; no cartridge
+    li t1, CART_STATUS_OK
+    beq t0, t1, check_cartridge_version
+    srli a1, t0, CART_STATUS_ERROR_SHIFT
+    andi a1, a1, 0xFF
+    li a0, STOP_DEVICE                  ; refused by the device
+    ret
 
-    la a0, msg_error
-    li a1, 16
-    li a2, 16
-    li a3, COLOR_WHITE
-    call draw_text
+check_cartridge_version:
+    ; the game needs (IHDR +0x02, +0x03); refused if greater than this ROM
+    li t0, IHDR_MIN_ROM_MAJOR
+    lbu t1, 0(t0)
+    li t0, IHDR_MIN_ROM_MINOR
+    lbu t2, 0(t0)
+    lhu t3, ROM_HDR_VERSION_MAJOR(zero)
+    lhu t4, ROM_HDR_VERSION_MINOR(zero)
+    li a0, STOP_OLD_ROM
+    bgtu t1, t3, check_cartridge_done
+    bltu t1, t3, check_cartridge_ok
+    bgtu t2, t4, check_cartridge_done
+check_cartridge_ok:
+    li a0, STOP_NONE
+check_cartridge_done:
+    ret
 
-    ; mcause as 8 hex digits
-    csrr t0, CSR_MCAUSE
-    li t1, HEX_BUFFER
-    addi t2, t1, 8
-    li t3, 10
-trap_hex_loop:
-    srli t4, t0, 28
-    slli t0, t0, 4
-    addi t5, t4, '0'
-    blt t4, t3, trap_hex_store
-    addi t5, t4, 'A' - 10
-trap_hex_store:
-    sb t5, 0(t1)
-    addi t1, t1, 1
-    bne t1, t2, trap_hex_loop
-    sb zero, 0(t1)
+;----- read_skip: a0 = 1 when Start or A is held on a pad, or Enter or Space
+; on the keyboard (14 3.2), else 0
 
-    li a0, HEX_BUFFER
-    li a1, 16
-    li a2, 40
-    li a3, COLOR_WHITE
-    call draw_text
+read_skip:
+    li t0, INPUT_REGS + INPUT_PAD_BASE + PAD_BUTTONS
+    li t4, INPUT_PAD_BASE + INPUT_PADS * INPUT_PAD_SIZE + PAD_BUTTONS
+    li t1, 0
+    li t3, INPUT_REGS
+    add t4, t4, t3                      ; end of the pads
+read_skip_pad:
+    lw t2, 0(t0)
+    or t1, t1, t2
+    addi t0, t0, INPUT_PAD_SIZE
+    bne t0, t4, read_skip_pad
+    li t0, INPUT_REGS
+    li t2, SKIP_PAD_MASK
+    and t1, t1, t2
+    lw t3, KEY_HELD1(t0)
+    li t2, SKIP_KEY_MASK
+    and t3, t3, t2
+    or t1, t1, t3
+    snez a0, t1
+    ret
 
-trap_idle:
-    call wait_vblank
-    j trap_idle
+;----- Routines
 
-;----- Data
-
-msg_cartridge:
-    .string "INSERT A CARTRIDGE AND PRESS RESET"
-msg_error:
-    .string "SYSTEM ERROR"
+.include "screen.s"
+.include "trap.s"
+.include "loader.s"
 
 .align 4
 logo:
@@ -323,3 +247,7 @@ logo:
 .align 4
 font:
     .incbin "font.raw"
+
+.align 4
+jingle:
+    .incbin "jingle.n32t"               ; rom/assets/jingle.n32t (14 3.2)

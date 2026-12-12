@@ -54,7 +54,7 @@ The addresses and sizes of this page are constants in `sdk/n32hw.json`, see [n32
 | Zone | Start | End | Size | Access rules |
 |------|-------|-----|------|--------------|
 | ROM / boot loader | `0x0000_0000` | `0x001F_FFFF` | 2 MiB | M: load and fetch. A store faults. See [ROM](#rom). |
-| ROM RAM | `0x0020_0000` | `0x0021_FFFF` | 128 KiB | M only, never executable. Kernel stacks at its start, see [Traps](cpu/traps.md#kernel-stacks). |
+| ROM RAM | `0x0020_0000` | `0x0021_FFFF` | 128 KiB | M only, never executable. Kernel stacks at its start, see [Traps](cpu/traps.md#kernel-stacks). Layout in [Boot ROM: ROM RAM](../rom/README.md#rom-ram). |
 | Cartridge Header (CH) | `0x0022_0000` | `0x0022_FFFF` | 64 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
 | Cartridge Window (CW) | `0x0023_0000` | `0x0026_FFFF` | 256 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
 | Card RAM | `0x0027_0000` | `0x0029_FFFF` | 192 KiB | M only, never executable. Reserved for the memory card, not used yet. |
@@ -128,14 +128,18 @@ The console does not read or check it.
 | Offset | Type | Field |
 |--------|------|-------|
 | `+0x00` | u32 | Magic `N32R` (`0x5232334E`) |
-| `+0x04` | u16 | Version major (0) |
-| `+0x06` | u16 | Version minor (1) |
+| `+0x04` | u16 | Version major (1) |
+| `+0x06` | u16 | Version minor (0) |
 | `+0x08` | u32 | Entry point (`0x0000_0100`) |
 | `+0x0C` | u32 | Address of the trap handler |
-| `+0x10` | u32 | Address of the syscall table (0 = none) |
+| `+0x10` | u32 | Address of the syscall table |
 | `+0x14` | u32 | Address of the logo |
 | `+0x18` | u32 | Address of the font |
-| `+0x1C` | | Reserved, zero up to `+0xFF` |
+| `+0x1C` | u32 | Address of the jingle (`N32T` track) |
+| `+0x20` | 32 bytes | Casual name, ASCII, padded with zeros |
+| `+0x40` | | Reserved, zero up to `+0xFF` |
+
+See [Boot ROM: ROM header](../rom/README.md#rom-header).
 
 ## CSRs and thread state
 

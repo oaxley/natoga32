@@ -115,6 +115,7 @@ The chunk is at the file offset 16, so its data starts at the file offset `0x18`
 
 The game name has no terminator when it is 32 bytes long.
 The device does not compare the minimum boot ROM version or the regions with anything: it only checks the rules of the last column.
+The boot ROM compares the minimum version with its own, and refuses a game that needs a newer ROM. See [Boot ROM: cartridge checks](../../rom/README.md#cartridge-checks).
 The `IHDR` chunk must have a length of exactly 64, and a valid CRC.
 
 ## INDX
@@ -133,7 +134,7 @@ It has one 16-byte entry per chunk:
 - The number of entries is `length / 16`. The length must be a multiple of 16.
 - The maximum is **4,091** entries: the Cartridge Header zone is 64 KiB, the file header and `IHDR` take 80 bytes, and `(65,536 - 80) / 16 = 4,091`. `n32pack` refuses more.
 - The asset id is the position of the entry. It is a consistency check, and it is the number a game uses.
-- The boot flag marks a chunk that the loader should load at start-up. `n32pack` sets it on `RSCV`, and on the assets that have `"boot": true`. No boot loader is built, so nothing reads it today.
+- The boot flag marks a chunk that the loader should load at start-up. `n32pack` sets it on `RSCV`, and on the assets that have `"boot": true`. The boot ROM reads it for `MPUC` assets: it loads every `MPUC` with the boot flag before the game starts. It loads `RSCV` (entry 0) whatever its flag. Other assets with the boot flag are not loaded. See [Boot ROM](../../rom/README.md#boot-mpu-programs).
 - `dSYM` is listed like any other chunk, without the boot flag.
 
 The device compares the index with the real chunks: type, id, offset, length, and the number of entries.

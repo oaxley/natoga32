@@ -162,8 +162,16 @@ A call behaves like a function call:
 - `a0` (and `a1` when used) receive the result;
 - every other register is preserved, including `ra`, `sp`, `gp`, `tp` and `s0` to `s11`.
 
-Syscall numbers are not defined yet.
-The [boot ROM](../../rom/README.md) has no syscall handler: its trap handler shows an error screen and the value of `mcause`, for every trap.
+The boot ROM gives more than this: its calls return one value in `a0` and preserve every other register, including `t0` to `t6`.
+
+### Syscalls of the boot ROM
+
+The [boot ROM](../../rom/README.md) handles `ecall` from U (cause 8) as a syscall.
+Its trap handler saves the registers of the game on the kernel stack of the thread, runs the call in M, writes `a0`, adds 4 to `mepc` and returns with `mret`.
+The numbers, the errors and the calls are in [Boot ROM syscalls](../../rom/syscalls.md).
+
+Every other trap, from U or from M, is fatal: the ROM shows a red crash screen with the cause, its name, the thread, `mepc`, `mtval`, `ra` and `sp`, then stops.
+`ecall` from M (cause 11) is one of these. See [Boot ROM: crash screen](../../rom/README.md#crash-screen).
 
 **Rule for every syscall.** Every address a game passes to a syscall (buffer, string, structure, with its full length) is accessed with U rights, never with M rights: with MPRV = 1 and MPP = U, or after a check of the whole range against the U rights. Otherwise a game could make the ROM write a protected zone for it.
 
@@ -212,6 +220,7 @@ The ROM RAM holds one 4 KiB kernel stack per thread slot. Its top is `KSTACK_TOP
 - The CPU writes `KSTACK_TOP(n)` into `mscratch` of thread `n` at reset (thread 0) and at `new.t` (the new thread).
 - U cannot read or write `mscratch`.
 - The handler switches stacks itself, the RISC-V way: its first instruction is `csrrw sp, mscratch, sp`, and it swaps back before `mret`.
+- The boot ROM keeps `mscratch` at 0 while a thread runs in M (boot, syscall, crash), so after the swap `sp` = 0 tells a trap from M. See [Boot ROM: trap handler](../../rom/README.md#trap-handler).
 
 ## Example: a handler for ecall
 

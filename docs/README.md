@@ -24,13 +24,13 @@ The project has four parts:
 - A DMA: 4 channels running alongside the CPU, cartridge assets, MPU memory and memory to memory, with the rights of the starting mode and an end event per channel.
 - An MPU: a maths coprocessor with 32-bit floats, its own program and X / Y memories, running alongside the CPU and called through a mailbox.
 - An audio chip: 8 FM voices and 16 sample voices, 4 players for MOD, FM and mixed tracks with macros, an echo, stereo 48 kHz output through SDL3.
-- A boot ROM that draws a logo with a fade-in and an "insert a cartridge" message in Framebuffer A (640x384, RGB565), and a trap screen.
+- A boot ROM: a splash with a logo fade-in and a jingle, cartridge checks and stop screens, the load of the game program and of the boot MPU programs, the start of the game in U mode, two syscalls (`sys_info`, `load_mpuc`) and a crash screen.
 - `vchost`: window or headless run at 18 MHz and 60 fps, with the boot ROM and a cartridge given on the command line.
 - `n32asm`: assembler and disassembler with a preprocessor, and the `rscv` and `rom` outputs.
 - `n32mpu`: assembler of the MPU, with an include file of its labels for the RISC-V code and a listing.
 - `n32pack`: builds a `.n32` cartridge from a JSON manifest, the chunks of `n32asm`, the MPU programs of `n32mpu` and asset files, and converts `.mod` and `.wav` files for the audio chip.
 
-Everything else (memory card) is not built and is not documented here.
+Everything else (memory card, code modules) is not built and is not documented here.
 
 ## Pages
 
@@ -87,8 +87,9 @@ Everything else (memory card) is not built and is not documented here.
 
 | Page | Content |
 |------|---------|
-| [Boot ROM](rom/README.md) | The ROM header, the start-up code, the logo fade-in and the trap screen |
-| [ROM assets](rom/assets.md) | How the logo and the font are converted and included |
+| [Boot ROM](rom/README.md) | The boot sequence, the splash, the stop screens, the game load and entry, the crash screen, the ROM header and the ROM RAM |
+| [Boot ROM syscalls](rom/syscalls.md) | The syscall convention, the numbers, the errors, `sys_info` and `load_mpuc` |
+| [ROM assets](rom/assets.md) | How the logo and the font are converted, and the jingle |
 
 ### Host
 

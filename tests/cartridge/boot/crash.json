@@ -1,0 +1,10 @@
+{
+    "name": "Boot crash",
+    "date": "2026-12-10T00:00:00Z",
+    "regions": ["americas", "europe", "asia"],
+    "languages": ["english"],
+    "graphics_mode": 1,
+    "rscv": "crash.rscv",
+    "dsym": "crash.sym",
+    "entry": "main"
+}

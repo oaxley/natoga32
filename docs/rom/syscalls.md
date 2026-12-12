@@ -1,0 +1,236 @@
+# Boot ROM syscalls
+
+This page describes the calls a game makes to the boot ROM with `ecall`: the calling convention, the numbers, the errors, `sys_info` and `load_mpuc`.
+
+## Overview
+
+After the game starts, the ROM runs only inside a trap.
+A game calls it with `ecall` in U mode. The CPU takes trap 8 and jumps to the ROM trap handler, which runs the call in M and returns to the game with `mret`.
+See [Traps: ecall](../console/cpu/traps.md#ecall) for the CPU side, and [Boot ROM: trap handler](README.md#trap-handler) for the handler.
+
+The numbers, the error codes and the `sys_info` offsets are in `sdk/include/n32sys.inc`:
+
+```asm
+.include "n32sys.inc"
+```
+
+Pass `-I sdk/include` to `n32asm`.
+
+## Calling convention
+
+| Register | Role |
+|----------|------|
+| `a7` | Call number |
+| `a0` to `a6` | Arguments. No call uses more than one today |
+| `a0` | Result: 0 or more = success, less than 0 = an error of the call |
+
+- Every other register is preserved, including `t0` to `t6`. The handler saves `x1` to `x31` on the kernel stack of the thread and restores them, except `a0`.
+- The game resumes at the instruction after the `ecall`.
+- `ecall` from M (cause 11) is a ROM bug: it goes to the crash screen with the name `UNKNOWN`.
+
+Example:
+
+```asm
+.include "n32sys.inc"
+
+    li   a0, ASSET_ENEMY_AI     # asset id, from assets.inc
+    li   a7, SYS_NR_LOAD_MPUC
+    ecall
+    bltz a0, load_failed        # a0 = 0, or LD_ERR_*
+```
+
+## Numbers
+
+| Number | Name | Arguments | Result |
+|--------|------|-----------|--------|
+| `0x000` | [`sys_info`](#sys_info-0x000) | `a0` = pointer to a 64-byte struct | 0 |
+| `0x001` to `0x00F` | free | | `BAD SYSCALL` |
+| `0x010` | `load_module` | reserved, see [Reserved numbers](#reserved-numbers) | `BAD SYSCALL` |
+| `0x011` | [`load_mpuc`](#load_mpuc-0x011) | `a0` = asset id | 0, or an `LD_ERR_*` code |
+| `0x012` and more | free | | `BAD SYSCALL` |
+| `0x100` to `0x1FF` | group 1, memory card: no call in this ROM | | `BAD SYSCALL` |
+
+| Name in `n32sys.inc` | Value |
+|----------------------|-------|
+| `SYS_NR_INFO` | `0x000` |
+| `SYS_NR_LOAD_MODULE` | `0x010` |
+| `SYS_NR_LOAD_MPUC` | `0x011` |
+
+### Dispatch
+
+`a7` is read this way:
+
+| Bits | Content |
+|------|---------|
+| 0 to 7 | Index in the group |
+| 8 to 11 | Group: 0 = system and cartridge, 1 = memory card |
+| 12 to 31 | Must be 0 |
+
+The ROM has a table with the number of groups, then for each group its number of calls and the list of its routines.
+The ROM header field `+0x10` points to this table. Games cannot read it: U cannot read the ROM.
+
+| Group | Calls | Content |
+|-------|-------|---------|
+| 0 | 18 (`0x000` to `0x011`) | `sys_info` at 0, `load_mpuc` at `0x11`. The other 16 slots are empty |
+| 1 | 0 | none |
+
+The call is a `BAD SYSCALL` when bits 12 to 31 are not 0, the group is 2 or more, the index is not below the number of calls of the group, or the slot is empty.
+
+### Reserved numbers
+
+`0x010` is reserved for `load_module`, which loads a code module.
+This ROM does not have it: its slot is empty, and a call gives `BAD SYSCALL`.
+`sys_info` tells it: bit 0 of the features is 0.
+
+The memory card calls (`0x100` and more) are not built: group 1 has no call.
+
+## Fatal errors
+
+Some errors are not returned: they stop the console with the [crash screen](README.md#crash-screen).
+The screen shows the address of the game's `ecall` as `PC`, and the game's `ra` and `sp`.
+
+| Error | Screen | Cause number shown | `ADDR` |
+|-------|--------|--------------------|--------|
+| Unknown number | `BAD SYSCALL` | The call number (`a7`), in decimal | `a0` of the call |
+| A game pointer that the game cannot read or write | `LOAD FAULT` or `STORE FAULT` | 5 or 7 | The faulting address |
+| A game pointer that is not a multiple of 4 | `MISALIGNED STORE` | 6 | The pointer |
+| A DMA start of the ROM that is refused during a call | `DMA REFUSED` | The DMA error code | `a0` of the call (the asset id for `load_mpuc`) |
+
+A game that calls a number the ROM does not have is broken. Check the ROM with `sys_info` first.
+
+### Game pointers
+
+The ROM accesses every game pointer with the rights of the game:
+around each access it sets `mstatus.MPP` to U and `mstatus.MPRV` to 1, then clears MPRV right after.
+There is no range check in software: the memory rights do the check.
+A pointer into the ROM RAM, into `.text` (for a store), into a stack guard or into a zone the game cannot reach faults in M, and the ROM shows the crash screen.
+See [Traps: access faults](../console/cpu/traps.md#access-faults).
+
+## sys_info (0x000)
+
+`sys_info` writes a 64-byte struct at the address in `a0`, and returns 0.
+Each word is written with the rights of the game: `a0` must be a multiple of 4.
+
+| Offset | Size | Name in `n32sys.inc` | Content |
+|--------|------|----------------------|---------|
+| `+0x00` | 2 | `SYS_INFO_VER_MAJOR` | ROM version major (1) |
+| `+0x02` | 2 | `SYS_INFO_VER_MINOR` | ROM version minor (0) |
+| `+0x04` | 4 | `SYS_INFO_FEATURES` | Features, see below |
+| `+0x08` | 32 | `SYS_INFO_NAME` | Casual name of the ROM, padded with zeros, from the [ROM header](README.md#rom-header) |
+| `+0x28` | 4 | `SYS_INFO_MAX_SYS` | Highest system and cartridge call number: `0x011` |
+| `+0x2C` | 4 | `SYS_INFO_MAX_MC` | Highest memory card call number: 0 (none in this ROM) |
+| `+0x30` | 16 | `SYS_INFO_RESERVED` | 0 |
+
+`SYS_INFO_SIZE` is 64.
+
+| Feature bit | Mask in `n32sys.inc` | Meaning | This ROM |
+|-------------|----------------------|---------|----------|
+| 0 | `SYS_FEAT_MODULES` (`0x1`) | `load_module` is available | 0 |
+| 1 | `SYS_FEAT_MPUC` (`0x2`) | `load_mpuc` is available | 1 |
+| 2 | `SYS_FEAT_MC` (`0x4`) | Memory card calls are available | 0 |
+
+The other bits are 0.
+`SYS_FEAT_*` are masks, not bit numbers: test with `andi t0, t0, SYS_FEAT_MPUC`.
+
+Example:
+
+```asm
+.include "n32sys.inc"
+
+.bss
+info:   .space SYS_INFO_SIZE
+
+.text
+    la   a0, info
+    li   a7, SYS_NR_INFO
+    ecall
+    la   t0, info
+    lw   t1, SYS_INFO_FEATURES(t0)
+    andi t1, t1, SYS_FEAT_MPUC
+    beqz t1, no_mpuc
+```
+
+## load_mpuc (0x011)
+
+`load_mpuc` copies an `MPUC` asset of the cartridge to the MPU memories. `a0` is the asset id.
+It returns 0 when the copy is done, or an error code. On an error nothing is copied: every check runs before the first copy.
+
+The asset format is in [Chunks: MPUC](../console/cartridge/chunks.md#mpuc).
+
+### Steps
+
+1. It takes the loader lock (see [Loader lock](#loader-lock)).
+2. It saves `CART_ASSET` and `CART_WINDOW_POS` of the calling thread.
+3. It checks the cartridge, the id and the type of the asset.
+4. It checks the asset through the cartridge window:
+   - the 8-byte asset header is all 0;
+   - each section has a kind 1 (P), 2 (X) or 3 (Y), its flags byte and reserved bytes 0, and its data, padded to 4 bytes, inside the asset;
+   - each section lies inside its MPU memory, as a DMA channel 2 device offset, with no 32-bit overflow;
+   - the sections fill the asset exactly. An asset with no section is accepted.
+5. It copies each section in blocks of at most 16 KiB, through the staging buffer of the ROM RAM:
+   DMA channel 0 copies a block from the asset to the buffer, then channel 2 copies it from the buffer to the MPU memory.
+6. It restores `CART_ASSET` and `CART_WINDOW_POS`, releases the lock, and returns.
+
+| Kind | Memory | Device offsets |
+|------|--------|----------------|
+| 1 | P | `0x0_0000` to `0x0_7FFF` |
+| 2 | X | `0x1_0000` to `0x1_FFFF` |
+| 3 | Y | `0x2_0000` to `0x2_FFFF` |
+
+- `load_mpuc` never stops or starts the MPU. A load into X or Y while the MPU runs is allowed, for example new data for a resident program. If the new code replaces the program that runs, the game stops the MPU first.
+- The boot flag of the asset does not matter here. Any `MPUC` asset can be loaded.
+- The call is synchronous: it returns when the last block is in the MPU memory.
+
+### DMA channels
+
+Channel 0 is also a channel of the game, and channel 2 may be too.
+Before each start, the ROM sleeps on `HW_DMA0` or `HW_DMA2` while the channel is busy.
+It reads the error code of `DMA_STATUS` right after the start store, then sleeps on the event until the copy ends.
+Every wake is checked again, because a wake may be spurious.
+
+A refused start is fatal: crash screen `DMA REFUSED` with the DMA error code. See [DMA: checks and error codes](../console/dma.md#checks-and-error-codes).
+
+### Time
+
+Each 16 KiB block costs about 2 x 4,100 cycles of DMA.
+A full MPU image of 160 KiB (P 32 KiB, X 64 KiB and Y 64 KiB, all full) takes about 82,000 cycles, about 0.3 frame.
+Other threads run while the calling thread sleeps on the DMA.
+
+### Errors
+
+| Value | Name in `n32sys.inc` | Meaning |
+|-------|----------------------|---------|
+| −1 | `LD_ERR_NO_CART` | No valid cartridge: `CART_STATUS` is not 3 |
+| −2 | `LD_ERR_ID` | The asset id is not below `CART_INDX_COUNT` |
+| −3 | `LD_ERR_TYPE` | The asset is not an `MPUC` |
+| −4 | `LD_ERR_FORMAT` | Bad asset: asset header not 0, bad kind, flags or reserved bytes not 0, a section past the end of the asset, or sections that do not fill the asset |
+| −5 | `LD_ERR_RANGE` | A section is outside its MPU memory |
+
+The checks run in the order of the table, then section by section: the first failure gives the code.
+
+## Loader lock
+
+The loader routines share the 16 KiB staging buffer, so only one thread runs them at a time.
+The lock is a word of the ROM state, at `0x0020_800C`: 0 free, 1 taken.
+
+- A thread that finds the lock taken runs `sleep.t` with the address of the lock word as waitkey, then tests again.
+- The release writes 0, then runs `wake.t` on the same address.
+
+Threads are cooperative: nothing runs between the test and the set, so a flag is enough.
+A game that runs `wake.t` on `0x0020_800C` only causes a spurious wake, which the ROM handles.
+
+## Syscalls and threads
+
+Any thread can call the ROM. Each thread has its own kernel stack and its own syscall state in the ROM RAM.
+
+- A call can sleep (on a DMA event or on the loader lock). Other threads run meanwhile, and may trap or call the ROM too.
+- The ROM keeps, for each thread, the address of its `ecall`, the call number and an "in syscall" flag. The crash screen uses them when a fault happens inside a call.
+
+## See also
+
+- [Boot ROM](README.md)
+- [Traps](../console/cpu/traps.md)
+- [Cartridge chunks: MPUC](../console/cartridge/chunks.md#mpuc)
+- [MPU: CPU interface](../console/mpu/cpu-interface.md)
+- [DMA](../console/dma.md)
+- [Thread instructions](../console/cpu/instructions.md)

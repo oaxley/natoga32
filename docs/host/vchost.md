@@ -15,7 +15,7 @@ At start-up it does these steps:
 4. It resets the console and resumes it.
 5. It runs the frames, in a window or without one.
 
-Without a cartridge, the console shows the [boot ROM](../rom/README.md) screen.
+Without a cartridge, the [boot ROM](../rom/README.md) shows its splash, then the insert screen.
 The build puts `rombios.sys` next to `vchost`, see [Building](../overview/building.md#build-outputs).
 
 ## Command line
@@ -63,7 +63,18 @@ A file that is not a valid cartridge is accepted.
 The cartridge device reports it in its status register, and the console runs as usual.
 See [Cartridge insertion](../console/cartridge/insertion.md#no-cartridge-or-an-invalid-one).
 
-The boot ROM does not read the cartridge yet: the screen is the same with or without one.
+The boot ROM shows its splash, then checks the cartridge and starts the game.
+When it cannot, it shows a stop screen after the splash:
+
+| Case | Text |
+|------|------|
+| No cartridge | `INSERT A CARTRIDGE AND PRESS RESET`, blinking |
+| Refused by the device | `CARTRIDGE ERROR nn`, then `PRESS RESET` |
+| The game needs a newer boot ROM | `THIS GAME NEEDS A NEWER BOOT ROM`, then `PRESS RESET` |
+| A bad game program or boot MPU program | `BAD GAME PROGRAM`, then `PRESS RESET` |
+| No game program | `NO GAME PROGRAM`, then `PRESS RESET` |
+
+See [Boot ROM: stop screens](../rom/README.md#stop-screens).
 
 ## Window
 

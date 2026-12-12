@@ -220,7 +220,7 @@ Notes:
 - `rdcycle`, `rdtime` and `rdinstret` read the low 32 bits of the counters, the `h` forms the high 32 bits.
 - `unimp` writes `cycle`, a read-only CSR, so the CPU raises an illegal-instruction trap. Use it to mark code that must never run.
 - `--disasm --pseudo` prints `csrrs rd, csr, x0` as `rdcycle rd` (and the other counters), `csrr rd, csr` for other CSRs, and `0xC000_1073` as `unimp`. `tail` is two words and is printed as `auipc` + `jalr`, like `call`.
-- `syscall` with no operand is a plain `ecall`: set `a7` (`x17`) before it. More than one operand stops with `syscall expects 0 or 1 operand ([N or rs]), got 2`. The console defines no syscall numbers.
+- `syscall` with no operand is a plain `ecall`: set `a7` (`x17`) before it. More than one operand stops with `syscall expects 0 or 1 operand ([N or rs]), got 2`. The CPU defines no syscall numbers: the boot ROM does, see [Boot ROM syscalls](../../rom/syscalls.md).
 - Each pseudo-instruction takes exactly the operands of the table. A wrong count stops with, for example, `beqz expects 2 operands (rs, label), got 1`; extra operands are never ignored.
 - `jal label` is `jal ra, label`: it jumps to `label` and puts the return address in `ra`. `jal` with no operand or more than two stops with `jal expects 1 or 2 operands ([rd,] target)`.
 

@@ -61,7 +61,7 @@ Example, the `RSCV` data of the sample cartridge (the sample has 12 bytes of cod
 | `.rodata` | `03 00 0000`, `0x0120_0000`, `0x0000_0004` | 4 bytes |
 | `.bss` | `04 00 0000`, `0x0100_0000`, `0x0000_0010` | none |
 
-Nothing loads these sections today: the boot ROM has no cartridge loader.
+The boot ROM checks these sections and copies them at boot, before the game starts. `.bss` is not copied: the reset has already cleared it. See [Boot ROM: game program](../../rom/README.md#game-program).
 
 ## Asset chunks
 
@@ -107,7 +107,11 @@ The rules, checked by `n32pack`:
 - Two sections of the same memory must not overlap.
 - The sections must fill the payload exactly. A payload with no section is allowed.
 
-The boot flag (`"boot": true` in the manifest) marks a program for the boot loader. Nothing loads `MPUC` assets today: the boot ROM has no cartridge loader.
+The boot flag (`"boot": true` in the manifest) marks a program for the boot loader. The boot ROM checks every `MPUC` with the boot flag and copies it to the MPU memories before the game starts, see [Boot ROM: boot MPU programs](../../rom/README.md#boot-mpu-programs).
+A game loads any other `MPUC` with the [`load_mpuc`](../../rom/syscalls.md#load_mpuc-0x011) syscall. The boot ROM checks the same rules, with two exceptions, which only `n32pack` checks:
+
+- the overlap rule;
+- the whole-words rule: the ROM accepts any section size, copies that many bytes, and skips the padding to the next multiple of 4.
 The MPU is never started by a load: the game starts the routine it needs, see [MPU: CPU interface](../mpu/cpu-interface.md).
 
 Example, the payload of `tools/n32mpu/testdata/dot.s`:

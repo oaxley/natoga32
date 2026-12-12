@@ -33,6 +33,7 @@ add_executable(vctests
     libvc/test_console.cpp
     libvc/test_host_api.cpp
     libvc/test_bootrom.cpp
+    libvc/test_syscalls.cpp
     libvc/test_crc32.cpp
     libvc/test_cartridge.cpp
     libvc/test_video.cpp
@@ -115,6 +116,28 @@ if(TARGET inputs_rom)
     add_dependencies(vctests inputs_rom)
 endif()
 
+# boot ROM jingle: the committed rom/assets/jingle.n32t is a valid N32T and
+# equals the output of rom/tools/make_jingle.py (14 3.2)
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME rom_make_jingle
+        COMMAND ${Python3_EXECUTABLE} -m unittest -v test_make_jingle
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/rom/tools)
+
+    # boot ROM assets: rom/tools/make_assets.py converts the logo and the font
+    # (14 3.3); needs Pillow, the same check as the ROM build (rom/CMakeLists.txt)
+    execute_process(
+        COMMAND ${Python3_EXECUTABLE} -c "import PIL"
+        RESULT_VARIABLE VC_TESTS_PILLOW_RESULT
+        OUTPUT_QUIET ERROR_QUIET
+    )
+    if(VC_TESTS_PILLOW_RESULT EQUAL 0)
+        add_test(NAME rom_make_assets
+            COMMAND ${Python3_EXECUTABLE} -m unittest -v test_make_assets
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/rom/tools)
+    endif()
+endif()
+
 # Catch2 tests auto-discovery
 include(CTest)
 include(Catch)
@@ -177,6 +200,38 @@ if(TARGET vc_n32asm AND TARGET vc_n32pack)
         COMMAND vc_cartcheck ${VC_CART_DIR}/hello.rscv)
     set_tests_properties(cartridge_check_rejects_rscv_message PROPERTIES
         PASS_REGULAR_EXPRESSION "cartridge invalid: error 1")
+
+    # boot test games, run by vctests through the boot ROM (14 3.6, 3.8)
+    set(VC_BOOT_SRC ${VC_CART_SRC}/boot)
+    set(VC_BOOT_DIR ${VC_CART_DIR}/boot)
+    set(VC_BOOT_CARTS)
+    foreach(VC_BOOT_GAME entry crash sys mpuc)
+        configure_file(${VC_BOOT_SRC}/${VC_BOOT_GAME}.s ${VC_BOOT_DIR}/${VC_BOOT_GAME}.s COPYONLY)
+        configure_file(${VC_BOOT_SRC}/${VC_BOOT_GAME}.json ${VC_BOOT_DIR}/${VC_BOOT_GAME}.json COPYONLY)
+        add_custom_command(
+            OUTPUT ${VC_BOOT_DIR}/${VC_BOOT_GAME}.rscv ${VC_BOOT_DIR}/${VC_BOOT_GAME}.sym
+            COMMAND ${VC_N32ASM_EXECUTABLE} ${VC_BOOT_GAME}.s -I ${PROJECT_SOURCE_DIR}/sdk/include
+                    -f rscv -o ${VC_BOOT_GAME}.rscv --sym ${VC_BOOT_GAME}.sym
+            WORKING_DIRECTORY ${VC_BOOT_DIR}
+            DEPENDS vc_n32asm ${VC_N32ASM_EXECUTABLE} ${VC_BOOT_DIR}/${VC_BOOT_GAME}.s
+                    ${PROJECT_SOURCE_DIR}/sdk/include/n32hw.inc ${PROJECT_SOURCE_DIR}/sdk/include/n32sys.inc
+            COMMENT "Assembling the boot test game ${VC_BOOT_GAME}"
+            VERBATIM
+        )
+        add_custom_command(
+            OUTPUT ${VC_BOOT_DIR}/${VC_BOOT_GAME}.n32
+            COMMAND ${VC_N32PACK_EXECUTABLE} -o ${VC_BOOT_GAME}.n32 ${VC_BOOT_GAME}.json
+            WORKING_DIRECTORY ${VC_BOOT_DIR}
+            DEPENDS vc_n32pack ${VC_N32PACK_EXECUTABLE} ${VC_BOOT_DIR}/${VC_BOOT_GAME}.json
+                    ${VC_BOOT_DIR}/${VC_BOOT_GAME}.rscv ${VC_BOOT_DIR}/${VC_BOOT_GAME}.sym
+            COMMENT "Packing the boot test game ${VC_BOOT_GAME}"
+            VERBATIM
+        )
+        list(APPEND VC_BOOT_CARTS ${VC_BOOT_DIR}/${VC_BOOT_GAME}.n32)
+    endforeach()
+    add_custom_target(boot_test_games ALL DEPENDS ${VC_BOOT_CARTS})
+    add_dependencies(vctests boot_test_games)
+    target_compile_definitions(vctests PRIVATE VC_BOOT_GAMES_DIR="${VC_BOOT_DIR}")
 endif()
 
 # vchost headless runs (no SDL call when --frames is given)
