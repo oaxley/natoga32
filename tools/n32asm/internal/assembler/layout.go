@@ -231,13 +231,5 @@ func usesCurrentPC(expr ast.Expression) bool {
 
 // newSectionManager returns a section manager with the NATOGA32 memory map
 func newSectionManager() *section.Manager {
-	sections := section.NewManager()
-	sections.SetBaseAddresses(
-		MMAP_TEXT_SEGMENT,
-		MMAP_DATA_SEGMENT,
-		MMAP_BSS_SEGMENT,
-		MMAP_ROM_SEGMENT,
-		MMAP_RODATA_SEGMENT,
-	)
-	return sections
+	return newSectionManagerAt(defaultBases())
 }

@@ -11,7 +11,8 @@ import (
 const maxRomSize = 2 * 1024 * 1024
 
 // writeOutput writes the assembled output to a file
-func writeOutput(sections *section.Manager, filename, format string) error {
+// (module: a code module placed with --sections, see checkRscv)
+func writeOutput(sections *section.Manager, filename, format string, module bool) error {
 	// validate the format and the ROM image before creating the output file
 	switch format {
 	case "rscv", "rom":
@@ -30,7 +31,7 @@ func writeOutput(sections *section.Manager, filename, format string) error {
 	var rscv []byte
 	if format == "rscv" {
 		var err error
-		if rscv, err = buildRscv(sections); err != nil {
+		if rscv, err = buildRscvModule(sections, module); err != nil {
 			return err
 		}
 	}

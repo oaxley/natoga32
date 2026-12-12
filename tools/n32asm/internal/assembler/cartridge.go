@@ -49,9 +49,10 @@ func chunk(fourcc string, data []byte) []byte {
 	return binary.LittleEndian.AppendUint32(out, crc)
 }
 
-// checkRscv rejects sections that can't make a cartridge
-func checkRscv(sections *section.Manager) error {
-	if text := sections.Get(".text"); text == nil || text.Size == 0 {
+// checkRscv rejects sections that can't make a cartridge; a code module
+// (module, placed with --sections) may hold only data
+func checkRscv(sections *section.Manager, module bool) error {
+	if text := sections.Get(".text"); !module && (text == nil || text.Size == 0) {
 		return fmt.Errorf("no .text section: a cartridge needs code")
 	}
 	if rom := sections.Get(".rom"); rom != nil && rom.Size > 0 {
@@ -68,9 +69,15 @@ func checkRscv(sections *section.Manager) error {
 	return nil
 }
 
-// buildRscv returns the RSCV chunk of the assembled sections (.text, .data, .rodata, .bss order, non-empty only)
+// buildRscv returns the RSCV chunk of the assembled sections of a program
 func buildRscv(sections *section.Manager) ([]byte, error) {
-	if err := checkRscv(sections); err != nil {
+	return buildRscvModule(sections, false)
+}
+
+// buildRscvModule returns the RSCV chunk of the assembled sections (.text, .data, .rodata, .bss order,
+// non-empty only); module is true for a code module (--sections), which may have no .text
+func buildRscvModule(sections *section.Manager, module bool) ([]byte, error) {
+	if err := checkRscv(sections, module); err != nil {
 		return nil, err
 	}
 
