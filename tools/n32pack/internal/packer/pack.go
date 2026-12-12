@@ -63,6 +63,13 @@ func pack(m *Manifest, now time.Time) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", m.path(m.Rscv), err)
 	}
+	overlay, err := m.Overlay.starts()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", m.file, err)
+	}
+	if err := checkResident(sections, overlay); err != nil {
+		return nil, fmt.Errorf("%s: %w", m.path(m.Rscv), err)
+	}
 	var dsym []byte
 	var symbols map[string]uint32
 	if m.Dsym != "" {
@@ -85,9 +92,20 @@ func pack(m *Manifest, now time.Time) ([]byte, error) {
 	chunks := make([]packChunk, 0, entries)
 	chunks = append(chunks, packChunk{"RSCV", rscv, 1})
 	for _, a := range m.Assets {
-		payload, err := os.ReadFile(m.path(a.File))
+		var payload []byte
+		if a.Type == "CODE" {
+			// an RSCV chunk file written by n32asm: the payload is its section list
+			payload, err = readChunkFile(m.path(a.File), "RSCV")
+		} else {
+			payload, err = os.ReadFile(m.path(a.File))
+		}
 		if err != nil {
 			return nil, fmt.Errorf("asset %q: %w", a.Name, err)
+		}
+		if a.Type == "CODE" {
+			if err := checkCode(payload, overlay); err != nil {
+				return nil, fmt.Errorf("asset %q: %s: %w", a.Name, a.File, err)
+			}
 		}
 		if a.Type == "MPUC" {
 			if err := checkMpuc(payload); err != nil {

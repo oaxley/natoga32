@@ -45,37 +45,44 @@ var regions = map[uint8]region{
 
 // parseRscv checks the RSCV chunk data and returns its sections
 func parseRscv(data []byte) ([]Section, error) {
+	return parseSectionList(data, "RSCV", true)
+}
+
+// parseSectionList checks a section list (RSCV chunk data, or CODE payload) and
+// returns its sections; what names the list in the messages, needText requires
+// a .text section
+func parseSectionList(data []byte, what string, needText bool) ([]Section, error) {
 	var sections []Section
 	hasText := false
 	for off, n := uint64(0), 0; off < uint64(len(data)); n++ {
 		rest := uint64(len(data)) - off
 		if rest < rscvHeaderSize {
-			return nil, fmt.Errorf("RSCV: section %d runs past the end of the chunk", n)
+			return nil, fmt.Errorf("%s: section %d runs past the end of the chunk", what, n)
 		}
 		h := data[off : off+rscvHeaderSize]
 		sec := Section{Kind: h[0], Addr: binary.LittleEndian.Uint32(h[4:]), Size: binary.LittleEndian.Uint32(h[8:])}
 		reg, ok := regions[sec.Kind]
 		if !ok {
-			return nil, fmt.Errorf("RSCV: section %d: unknown kind 0x%02X", n, sec.Kind)
+			return nil, fmt.Errorf("%s: section %d: unknown kind 0x%02X", what, n, sec.Kind)
 		}
 		if h[1] != 0 || h[2] != 0 || h[3] != 0 {
-			return nil, fmt.Errorf("RSCV: section %d: reserved fields must be 0", n)
+			return nil, fmt.Errorf("%s: section %d: reserved fields must be 0", what, n)
 		}
 		total := uint64(rscvHeaderSize)
 		if sec.Kind != kindBss {
 			total += align4(uint64(sec.Size))
 		}
 		if total > rest {
-			return nil, fmt.Errorf("RSCV: section %d runs past the end of the chunk", n)
+			return nil, fmt.Errorf("%s: section %d runs past the end of the chunk", what, n)
 		}
 		end := uint64(sec.Addr) + uint64(sec.Size)
 		if uint64(sec.Addr) < reg.start || end > reg.end {
-			return nil, fmt.Errorf("RSCV: section %d (%s at 0x%08X, %d bytes) is outside its region 0x%08X-0x%08X",
-				n, reg.name, sec.Addr, sec.Size, reg.start, reg.end-1)
+			return nil, fmt.Errorf("%s: section %d (%s at 0x%08X, %d bytes) is outside its region 0x%08X-0x%08X",
+				what, n, reg.name, sec.Addr, sec.Size, reg.start, reg.end-1)
 		}
 		for k, prev := range sections {
 			if overlaps(prev, sec) {
-				return nil, fmt.Errorf("RSCV: section %d overlaps section %d", n, k)
+				return nil, fmt.Errorf("%s: section %d overlaps section %d", what, n, k)
 			}
 		}
 		if sec.Kind == kindText {
@@ -84,8 +91,8 @@ func parseRscv(data []byte) ([]Section, error) {
 		sections = append(sections, sec)
 		off += total
 	}
-	if !hasText {
-		return nil, fmt.Errorf("RSCV: no .text section")
+	if needText && !hasText {
+		return nil, fmt.Errorf("%s: no .text section", what)
 	}
 	return sections, nil
 }
