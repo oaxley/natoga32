@@ -17,6 +17,7 @@
 ;   4       load_module(id2), then load_module(id); the test reads the
 ;           overlay back
 ;   5       wait until the test writes go, then as selector 0
+;   6       load_module(id2), wait until the test writes go, then load_module(id)
 ; Every selector but 1 stores the load_module result in `result`.
 ; An unknown selector sleeps on the vblank forever.
 
@@ -75,9 +76,33 @@ main:
     beq t1, t2, replace_call
     li t2, 5
     beq t1, t2, wait_go
+    li t2, 6
+    beq t1, t2, replace_wait
 
     ; unknown selector: sleep on the vblank forever
     li a0, HW_VBLANK
+    j idle_loop
+
+; 6: load_module(id2), wait for go, load_module(id)
+replace_wait:
+    la t0, module_id2
+    lw a0, 0(t0)
+    li a7, SYS_NR_LOAD_MODULE
+    ecall
+    la t0, result
+    sw a0, 0(t0)
+replace_wait_go:
+    li a0, HW_VBLANK
+    sleep.t a0, zero
+    la t0, go
+    lw t1, 0(t0)
+    beqz t1, replace_wait_go
+    la t0, module_id
+    lw a0, 0(t0)
+    li a7, SYS_NR_LOAD_MODULE
+    ecall
+    la t0, result
+    sw a0, 0(t0)
     j idle_loop
 
 ; 5: sleep on the vblank until the test writes go, then as selector 0

@@ -466,6 +466,7 @@ constexpr u32 SEL_MODULE_BUSY   = 2;   // channel 0 busy: ROM waits then loads
 constexpr u32 SEL_MODULE_JUMP   = 3;   // call through the jump table
 constexpr u32 SEL_MODULE_REPLACE= 4;   // module B replaces module A
 constexpr u32 SEL_MODULE_WAIT_GO = 5;  // as 0, once MODULE_GO is set
+constexpr u32 SEL_MODULE_REPLACE_GO = 6; // load id2, wait for MODULE_GO, load id
 
 constexpr u32 SEL_MPUC_CALL = 0;
 constexpr u32 SEL_MPUC_REGS = 1;
@@ -620,11 +621,36 @@ TEST_CASE("Boot ROM load_module", "[rom][syscalls]") {
     }
 
     SECTION("a module replaces the previous one") {
+        // module 1 (.data 8 bytes, .bss 16), then module 2 (.data 4, .bss 4): the ROM
+        // does not clear the rest of the overlay (plan edge case 4)
+        const auto cart = moduleCart(packed, { code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(8, 0x11)),
+                                                      test::rscvBss(MODULE_OVERLAY_BSS, 16) }),
+                                               code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(4, 0x22)),
+                                                      test::rscvBss(MODULE_OVERLAY_BSS, 4) }) });
+        REQUIRE(run(cart, SEL_MODULE_REPLACE_GO, { { MODULE_ID2_ADDR, 1 }, { MODULE_ID_ADDR, 2 } }) == 0);
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA, 8) == fill(8, 0x11));
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_BSS, 16) == fill(16, 0));
+        for (u32 off = 0; off < 16; off += 4) {
+            mem.write32(MODULE_OVERLAY_BSS + off, AA);
+        }
+        mem.write32(MODULE_RESULT, AA);
+        mem.write32(MODULE_GO, 1);
+        runFrames(c, 2);
+        REQUIRE(mem.read32(MODULE_RESULT) == 0);
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA, 4) == fill(4, 0x22));
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA + 4, 4) == fill(4, 0x11));   // past module 2: kept
+        REQUIRE(mem.read32(MODULE_OVERLAY_BSS) == 0);
+        for (u32 off = 4; off < 16; off += 4) {
+            REQUIRE(mem.read32(MODULE_OVERLAY_BSS + off) == AA);              // past module 2's .bss: kept
+        }
+    }
+
+    SECTION("two loads in a row: the second one wins") {
         const auto cart = moduleCart(packed, { code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(8, 0x11)) }),
                                                code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(4, 0x22)) }) });
         REQUIRE(run(cart, SEL_MODULE_REPLACE, { { MODULE_ID2_ADDR, 1 }, { MODULE_ID_ADDR, 2 } }) == 0);
         REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA, 4) == fill(4, 0x22));
-        REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA + 4, 4) == fill(4, 0x11));   // the module does not clear
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA + 4, 4) == fill(4, 0x11));
     }
 
     SECTION("jump table: entry 0 at the overlay .text start") {
