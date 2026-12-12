@@ -14,17 +14,21 @@
 ; Fault n sits at FAULT_BASE + n * FAULT_STEP + FAULT_AT, so the test knows
 ; its address. Before the fault, ra = CRASH_RA and sp = CRASH_SP_VALUE.
 ; An unknown selector sleeps on the vblank forever.
+; Fault 9 first starts a long channel 3 copy into framebuffer A and stores
+; its status in data_word: the crash screen must wait for it (14 3.8 step 5).
 
 .include "n32hw.inc"
 
 .equ FAULT_BASE,     MMAP_CODE + 0x1000
 .equ FAULT_STEP,     0x100
 .equ FAULT_AT,       0x80                   ; the faulting instruction, in its slot
-.equ FAULT_COUNT,    9
+.equ FAULT_COUNT,    10
 .equ CRASH_RA,       0x13572468
 .equ CRASH_SP_VALUE, MMAP_STACK_BASE + MMAP_STACK_SLOT_SIZE - MMAP_THREAD_STACK_SIZE    ; bottom of the stack of thread 0
 .equ HEAP_ADDR,      MMAP_HEAP              ; no fetch in U
 .equ ROM_RAM_ADDR,   MMAP_ROM_RAM           ; M only
+.equ DMA3_REGS,      IO_BASE + IO_SLOT_DMA * IO_SLOT_SIZE + DMA_CH_BASE + DMA_CH_MEM * DMA_CH_SIZE
+.equ DMA_LONG_LEN,   MMAP_VRAM_SIZE         ; 4 MiB, about 3.5 frames
 
 .data
 selector:
@@ -124,3 +128,23 @@ fault_7:
 .org FAULT_BASE + 8 * FAULT_STEP + FAULT_AT
 fault_8:
     sw zero, -4(sp)
+
+; 9: breakpoint while a channel 3 copy (heap -> framebuffer A, 4 MiB) runs
+.org FAULT_BASE + 9 * FAULT_STEP
+    li t0, DMA3_REGS
+    li t1, MMAP_HEAP
+    sw t1, DMA_SRC(t0)
+    sw zero, DMA_SRC_OFFSET(t0)
+    li t1, VRAM_FB_A
+    sw t1, DMA_DST(t0)
+    li t1, DMA_LONG_LEN
+    sw t1, DMA_LEN(t0)
+    li t1, DMA_CTL_START
+    sw t1, DMA_CTL(t0)
+    lw t1, DMA_STATUS(t0)
+    la t2, data_word
+    sw t1, 0(t2)
+    j fault_9
+.org FAULT_BASE + 9 * FAULT_STEP + FAULT_AT
+fault_9:
+    ebreak

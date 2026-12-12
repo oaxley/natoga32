@@ -123,6 +123,19 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME rom_make_jingle
         COMMAND ${Python3_EXECUTABLE} -m unittest -v test_make_jingle
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/rom/tools)
+
+    # boot ROM assets: rom/tools/make_assets.py converts the logo and the font
+    # (14 3.3); needs Pillow, the same check as the ROM build (rom/CMakeLists.txt)
+    execute_process(
+        COMMAND ${Python3_EXECUTABLE} -c "import PIL"
+        RESULT_VARIABLE VC_TESTS_PILLOW_RESULT
+        OUTPUT_QUIET ERROR_QUIET
+    )
+    if(VC_TESTS_PILLOW_RESULT EQUAL 0)
+        add_test(NAME rom_make_assets
+            COMMAND ${Python3_EXECUTABLE} -m unittest -v test_make_assets
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/rom/tools)
+    endif()
 endif()
 
 # Catch2 tests auto-discovery

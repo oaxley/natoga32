@@ -282,7 +282,7 @@ The crash screen is shown for every fatal trap, and for the two errors the ROM r
 2. `sp` = `0x0020_E000`, the top of the crash stack in the ROM RAM.
 3. The ROM saves `mcause`, `mhartid`, `mepc`, `mtval`, and the `ra` and `sp` of the trapped thread.
 4. Audio: master volume 0, the 4 players stopped, every voice of the game released.
-5. MPU: stopped.
+5. MPU: stopped. DMA: the ROM waits until channels 0 to 3 are idle (there is no cancel), so a copy of the game into Framebuffer A cannot overwrite the crash screen.
 6. Video: every register written by a game back to its reset value: every layer off, mode 0, no double buffering, Framebuffer A shown.
 7. The ROM fills Framebuffer A with red `0xF800` and draws 7 lines in white `0xFFFF`.
 8. It loops forever on a busy loop. It never calls `sleep.t` or `yield.t`, so no other thread runs again.

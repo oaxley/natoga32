@@ -5,7 +5,8 @@ Usage: make_jingle.py <output>
 Writes a track the audio chip's player 0 plays during the splash (14 3.2):
 pitch mode 0, one FM channel, no sample channel, speed 6, 125 BPM, one order,
 one pattern of 16 rows (C-4, E-4, G-4, C-5 every 4 rows, key off at row 15)
-and one FM instrument (a simple 2-operator N32F patch, 10 3.7). There is no
+and one FM instrument (a simple 4-operator N32F patch, 10 3.7: operator 2
+modulates operator 1, operators 3 and 4 are silent). There is no
 position jump: the track ends by itself after about 1.9 s.
 
 The output is committed as rom/assets/jingle.n32t; the user may replace it

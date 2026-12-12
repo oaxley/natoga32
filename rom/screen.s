@@ -201,7 +201,7 @@ jingle_stop:
 
 ;----- jingle_clear: stop the jingle, then clear the Audio RAM bytes it used,
 ; from the zero block, in 4 KiB steps with DMA channel 3 (14 3.1 step 10, 3.2).
-; Uses a0-a6, t0-t2
+; Uses a0-a6, t0, t1; keeps s6, s7
 
 jingle_clear:
     addi sp, sp, -16

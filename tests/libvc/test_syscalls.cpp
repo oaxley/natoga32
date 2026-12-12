@@ -215,6 +215,20 @@ TEST_CASE("Boot ROM crash screen from U", "[rom][syscalls]") {
         crashWith(8);
         checkCrash({ 8, 7, "STORE FAULT", faultPc(8), CRASH_SP - 4 });
     }
+
+    SECTION("a copy of the game into framebuffer A ends before the crash screen") {
+        // fault 9: a 4 MiB channel 3 copy (about 3.5 frames) runs at the breakpoint
+        crashWith(9);
+        auto& mem = c.getMemory();
+        REQUIRE((mem.read32(SELECTOR_ADDR + 4) & 0xFF01) == DMA_STATUS_BUSY);    // started, no error
+        for (int frame = 0; frame < 5; ++frame) {
+            c.runFrame();
+        }
+        for (u32 ch = 0; ch < DMA_CHANNELS; ++ch) {
+            REQUIRE_FALSE(c.getDma().isBusy(ch));
+        }
+        checkCrash({ 9, 3, "BREAKPOINT", faultPc(9), faultPc(9) });
+    }
 }
 
 

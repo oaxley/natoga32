@@ -249,13 +249,14 @@ game_entry:
     call fill_rows
 
     ; thread 0 now runs in U: its kernel stack, then mret to the IHDR entry
-    li t0, ROM_STACK_TOP
-    csrw CSR_MSCRATCH, t0
+    ; mscratch last: once it is set, a trap would be taken as coming from U
     li t0, MSTATUS_MPP
     csrc CSR_MSTATUS, t0
     li t0, IHDR_ENTRY
     lw t0, 0(t0)
     csrw CSR_MEPC, t0
+    li t0, ROM_STACK_TOP
+    csrw CSR_MSCRATCH, t0
 
     ; every register 0, except sp at the top of the stack of thread 0
     li ra, 0

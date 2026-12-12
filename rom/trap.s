@@ -152,6 +152,17 @@ crash_player_loop:
     li t1, MPU_CTRL_STOP
     sw t1, MPU_CTRL(t0)
 
+    ; DMA: there is no cancel, so wait until channels 0-3 are idle; a copy of
+    ; the game into framebuffer A would otherwise overwrite the crash screen
+    li t0, DMA_REGS + DMA_CH_BASE
+    li t2, DMA_REGS + DMA_CH_BASE + DMA_CHANNELS * DMA_CH_SIZE
+crash_dma_loop:
+    lw t1, DMA_STATUS(t0)
+    andi t1, t1, DMA_STATUS_BUSY
+    bnez t1, crash_dma_loop
+    addi t0, t0, DMA_CH_SIZE
+    bne t0, t2, crash_dma_loop
+
     ; video registers back to their reset values: every layer off, mode 0,
     ; no double buffering, framebuffer A shown (09 3.3)
     li t0, VIDEO_REGS
