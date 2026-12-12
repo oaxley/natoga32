@@ -71,6 +71,7 @@
 .equ INDX_BOOT,         0x1             ; boot flag (11 3.12)
 .equ INDX_RSCV,         0x56435352      ; "RSCV" read as a little-endian word
 .equ INDX_MPUC,         0x4355504D      ; "MPUC" read as a little-endian word
+.equ INDX_CODE,         0x45444F43      ; "CODE" read as a little-endian word
 
 ;----- Game program: RSCV sections (14 3.4)
 

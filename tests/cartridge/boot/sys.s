@@ -191,7 +191,7 @@ ecall_0:
     ecall
 
 .org ECALL_BASE + 1 * ECALL_STEP
-    li a7, SYS_NR_LOAD_MODULE               ; 0x010: empty slot
+    li a7, 0x00F                            ; 0x00F: the last free slot
     li a0, BAD_A0
     j ecall_1
 .org ECALL_BASE + 1 * ECALL_STEP + ECALL_AT

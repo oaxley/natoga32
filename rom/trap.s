@@ -441,7 +441,7 @@ sys_info:
     call rom_store_u32_u
 
     addi a0, s0, SYS_INFO_FEATURES
-    li a1, SYS_FEAT_MPUC
+    li a1, SYS_FEAT_MODULES | SYS_FEAT_MPUC
     call rom_store_u32_u
 
     ; casual name: the 32 bytes of the ROM header, zero-padded there
@@ -495,7 +495,7 @@ syscall_group0:
     .word sys_info                      ; 0x000
     .word 0, 0, 0, 0, 0, 0, 0, 0        ; 0x001-0x008: free
     .word 0, 0, 0, 0, 0, 0, 0           ; 0x009-0x00F: free
-    .word 0                             ; 0x010: load_module, not in this ROM
+    .word load_module                   ; 0x010
     .word load_mpuc                     ; 0x011
 
 msg_bad_syscall:

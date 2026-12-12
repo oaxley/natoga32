@@ -205,7 +205,7 @@ if(TARGET vc_n32asm AND TARGET vc_n32pack)
     set(VC_BOOT_SRC ${VC_CART_SRC}/boot)
     set(VC_BOOT_DIR ${VC_CART_DIR}/boot)
     set(VC_BOOT_CARTS)
-    foreach(VC_BOOT_GAME entry crash sys mpuc)
+    foreach(VC_BOOT_GAME entry crash sys mpuc module)
         configure_file(${VC_BOOT_SRC}/${VC_BOOT_GAME}.s ${VC_BOOT_DIR}/${VC_BOOT_GAME}.s COPYONLY)
         configure_file(${VC_BOOT_SRC}/${VC_BOOT_GAME}.json ${VC_BOOT_DIR}/${VC_BOOT_GAME}.json COPYONLY)
         add_custom_command(

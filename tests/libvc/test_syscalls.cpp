@@ -270,7 +270,7 @@ std::vector<u8> expectedInfo()
 {
     std::vector<u8> info(64, 0);
     info[0x00] = 1;                         // version 1.0
-    info[0x04] = 0x2;                       // SYS_FEAT_MPUC only
+    info[0x04] = 0x3;                       // SYS_FEAT_MODULES | SYS_FEAT_MPUC
     const char name[] = "NATOGA32";
     for (u32 i = 0; i < sizeof(name) - 1; ++i) {
         info[0x08 + i] = static_cast<u8>(name[i]);
@@ -359,8 +359,8 @@ TEST_CASE("Boot ROM syscalls", "[rom][syscalls]") {
         checkBadCall({ 0, 0x012 });
     }
 
-    SECTION("BAD SYSCALL: 0x010, an empty slot") {
-        checkBadCall({ 1, 0x010 });
+    SECTION("BAD SYSCALL: 0x00F, the last free slot") {
+        checkBadCall({ 1, 0x00F });
     }
 
     SECTION("BAD SYSCALL: 0x001, a free slot") {
@@ -449,6 +449,24 @@ constexpr u32 MPUC_WINDOW_AFTER = 0x0140'0018;
 constexpr u32 MPUC_GO_ADDR = 0x0140'001C;
 constexpr u32 MPUC_CALL_PC = 0x01A0'1000;
 
+// tests/cartridge/boot/module.s: .data words
+constexpr u32 MODULE_ID_ADDR   = 0x0140'0004;
+constexpr u32 MODULE_ID2_ADDR  = 0x0140'0008;
+constexpr u32 MODULE_RESULT    = 0x0140'000C;
+constexpr u32 MODULE_ASSET_AFT = 0x0140'0010;
+constexpr u32 MODULE_WINDOW_AFT= 0x0140'0014;
+constexpr u32 MODULE_GO        = 0x0140'0018;
+constexpr u32 MODULE_MARKER    = 0x0140'001C;
+constexpr u32 MODULE_BUSY_DATA = 0x0100'0010;   // .bss: the 4 KiB destination of selector 2
+constexpr u32 MODULE_BUSY_OK   = 0x0100'1010;   // .bss: DMA status right after its start
+
+constexpr u32 SEL_MODULE_CALL   = 0;   // basic load, window kept
+constexpr u32 SEL_MODULE_REGS   = 1;   // every register preserved
+constexpr u32 SEL_MODULE_BUSY   = 2;   // channel 0 busy: ROM waits then loads
+constexpr u32 SEL_MODULE_JUMP   = 3;   // call through the jump table
+constexpr u32 SEL_MODULE_REPLACE= 4;   // module B replaces module A
+constexpr u32 SEL_MODULE_WAIT_GO = 5;  // as 0, once MODULE_GO is set
+
 constexpr u32 SEL_MPUC_CALL = 0;
 constexpr u32 SEL_MPUC_REGS = 1;
 constexpr u32 SEL_MPUC_RUNNING = 2;
@@ -510,8 +528,250 @@ std::vector<u8> mpucCart(const std::vector<u8>& packed)
     return b.build();
 }
 
+
+// the module.n32 game program and entry, with the given CODE assets (ids 1, 2, ...)
+std::vector<u8> moduleCart(const std::vector<u8>& packed, std::initializer_list<std::vector<u8>> modules)
+{
+    const u32 ihdr = test::chunkOffset(packed, 0);
+    const u32 rscv = test::chunkOffset(packed, 2);
+    const u32 length = test::get32(packed, rscv);
+    test::CartBuilder b;
+    b.setRscv(std::vector<u8>(packed.begin() + rscv + 8, packed.begin() + rscv + 8 + length));
+    b.setEntry(test::get32(packed, ihdr + 8 + 0x0C));
+    for (const auto& m : modules) {
+        b.chunks.push_back({ "CODE", m, 0 });
+    }
+    return b.build();
+}
+
 } // namespace
 
+// the module.n32 game program, for load_module tests
+constexpr u32 MODULE_OVERLAY_TEXT = 0x01B0'0000;   // MMAP_CODE + 0x10'0000
+constexpr u32 MODULE_OVERLAY_DATA = 0x0150'0000;   // MMAP_DATA + 0x10'0000
+constexpr u32 MODULE_OVERLAY_RODATA = 0x0130'0000; // MMAP_RODATA + 0x10'0000
+constexpr u32 MODULE_OVERLAY_BSS  = 0x0110'0000;   // MMAP_BSS + 0x10'0000
+
+TEST_CASE("Boot ROM load_module", "[rom][syscalls]") {
+#if defined(VC_ROMBIOS_PATH) && defined(VC_BOOT_GAMES_DIR)
+    auto rom = readFile(VC_ROMBIOS_PATH);
+    auto packed = readFile(std::string(VC_BOOT_GAMES_DIR) + "/module.n32");
+#else
+    std::vector<u8> rom;
+    std::vector<u8> packed;
+#endif
+    if (rom.empty() || packed.empty()) {
+        SKIP("boot ROM or boot test games not built");
+    }
+
+    Console c;
+    REQUIRE(c.initialize());
+    auto& mem = c.getMemory();
+    const u32 AA = 0xAAAA'AAAA;
+
+    // enter the game with the selector and words, run it, check the ROM state after the call
+    auto run = [&](const std::vector<u8>& cart, u32 selector, std::initializer_list<std::pair<u32, u32>> words,
+                   int frames = 2) {
+        enterGame(c, rom, cart, selector, words);
+        runFrames(c, frames);
+        REQUIRE(mem.read32(LOADER_LOCK_KEY) == 0);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_THREADS + RT_IN_SYSCALL) == 0);
+        return static_cast<int32_t>(mem.read32(MODULE_RESULT));
+    };
+    // selector 0: the result, the window kept across the call; the overlay .data
+    // and .bss starts filled with 0xAA first
+    auto callWith = [&](const std::vector<u8>& cart, u32 id) {
+        const int32_t result = run(cart, SEL_MODULE_CALL, { { MODULE_ID_ADDR, id },
+            { MODULE_OVERLAY_DATA, AA }, { MODULE_OVERLAY_DATA + 4, AA }, { MODULE_OVERLAY_DATA + 8, AA },
+            { MODULE_OVERLAY_BSS, AA }, { MODULE_OVERLAY_BSS + 4, AA }, { MODULE_OVERLAY_BSS + 8, AA },
+            { MODULE_OVERLAY_BSS + 12, AA }, { MODULE_OVERLAY_BSS + 16, AA } });
+        REQUIRE(mem.read32(MODULE_ASSET_AFT) == CART_ASSET_IN_USE);   // asset 0
+        REQUIRE(mem.read32(MODULE_WINDOW_AFT) == 1);
+        return result;
+    };
+    const auto code = [](std::initializer_list<std::vector<u8>> sections) { return test::codeAsset(sections); };
+
+    SECTION("a module is copied, its .bss zeroed") {
+        const auto cart = moduleCart(packed, { code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(8, 0x11)),
+                                                      test::rscvSection(3, MODULE_OVERLAY_RODATA, fill(4, 0x22)),
+                                                      test::rscvBss(MODULE_OVERLAY_BSS, 14) }) });
+        REQUIRE(callWith(cart, 1) == 0);
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA, 8) == fill(8, 0x11));
+        REQUIRE(mem.read32(MODULE_OVERLAY_DATA + 8) == AA);
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_RODATA, 4) == fill(4, 0x22));
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_BSS, 16) == fill(16, 0));   // 14 bytes, rounded up to words
+        REQUIRE(mem.read32(MODULE_OVERLAY_BSS + 16) == AA);
+    }
+
+    SECTION("a module without .text is accepted") {
+        const auto cart = moduleCart(packed, { code({ test::rscvSection(3, MODULE_OVERLAY_RODATA, fill(16, 0x33)) }) });
+        REQUIRE(callWith(cart, 1) == 0);
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_RODATA, 16) == fill(16, 0x33));
+    }
+
+    SECTION("size-0 sections are skipped") {
+        const auto cart = moduleCart(packed, { code({ test::rscvSection(2, MODULE_OVERLAY_DATA, std::vector<u8>{}),
+                                                      test::rscvBss(MODULE_OVERLAY_BSS, 0),
+                                                      test::rscvBss(MODULE_OVERLAY_BSS + 8, 4) }) });
+        REQUIRE(callWith(cart, 1) == 0);
+        REQUIRE(mem.read32(MODULE_OVERLAY_DATA) == AA);
+        REQUIRE(mem.read32(MODULE_OVERLAY_BSS) == AA);
+        REQUIRE(mem.read32(MODULE_OVERLAY_BSS + 8) == 0);
+    }
+
+    SECTION("a module replaces the previous one") {
+        const auto cart = moduleCart(packed, { code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(8, 0x11)) }),
+                                               code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(4, 0x22)) }) });
+        REQUIRE(run(cart, SEL_MODULE_REPLACE, { { MODULE_ID2_ADDR, 1 }, { MODULE_ID_ADDR, 2 } }) == 0);
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA, 4) == fill(4, 0x22));
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA + 4, 4) == fill(4, 0x11));   // the module does not clear
+    }
+
+    SECTION("jump table: entry 0 at the overlay .text start") {
+        // entry 0: j +4; then lui t1, 0x01400; li t2, 0x5A; sw t2, 0x1C(t1) (MODULE_MARKER); ret
+        std::vector<u8> text;
+        for (u32 w : { 0x0040'006Fu, 0x0140'0337u, 0x05A0'0393u, 0x0073'2E23u, 0x0000'8067u }) {
+            for (u32 i = 0; i < 4; ++i) {
+                text.push_back(static_cast<u8>(w >> (8 * i)));
+            }
+        }
+        const auto cart = moduleCart(packed, { code({ test::rscvSection(1, MODULE_OVERLAY_TEXT, text) }) });
+        REQUIRE(run(cart, SEL_MODULE_JUMP, { { MODULE_ID_ADDR, 1 } }) == 0);
+        REQUIRE(mem.read32(MODULE_MARKER) == 0x5A);
+    }
+
+    SECTION("keeps every register but a0") {
+        const auto cart = moduleCart(packed, { code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(4, 0x44)) }) });
+        run(cart, SEL_MODULE_REGS, { { MODULE_ID_ADDR, 1 } });
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA, 4) == fill(4, 0x44));
+        const u32 base = REGS_SP - 128;
+        for (u32 n = 1; n < 32; ++n) {
+            u32 expected = 0x1111'1100 + (n / 10) * 0x10 + n % 10;
+            if (n == 2) {
+                expected = REGS_SP;
+            } else if (n == 10) {
+                expected = 0;                           // a0 = the result
+            } else if (n == 17) {
+                expected = 0x010;                       // a7 = SYS_NR_LOAD_MODULE
+            }
+            INFO("x" << n);
+            REQUIRE(mem.read32(base + 4 * n) == expected);
+        }
+    }
+
+    SECTION("channel 0 busy: the ROM waits, then loads") {
+        // selector 2 starts a 4 KiB channel 0 copy of asset 2, then calls load_module(1)
+        const auto cart = moduleCart(packed, { code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(8, 0x11)) }),
+                                               code({ test::rscvSection(2, MODULE_OVERLAY_DATA + 0x100,
+                                                                        pattern(8192, 3, 1)) }) });
+        REQUIRE(run(cart, SEL_MODULE_BUSY, { { MODULE_ID_ADDR, 1 }, { MODULE_ID2_ADDR, 2 } }, 4) == 0);
+        REQUIRE((mem.read32(MODULE_BUSY_OK) & 0xFF01) == 0x0001);   // busy, no error, at the start
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA, 8) == fill(8, 0x11));
+        REQUIRE(mem.read8(MODULE_BUSY_DATA + 4095) != 0);           // the game's copy went on to the end
+    }
+
+    SECTION("a load uses less than the 4 KiB kernel stack") {
+        // as for sys_info: thread 0's kernel stack and thread 1's slot hold a
+        // pattern; the call leaves the bottom 1 KiB and thread 1's slot alone
+        constexpr u32 PATTERN = 0xA5A5'5A5A;
+        const auto cart = moduleCart(packed, { code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(8, 0x11)),
+                                                      test::rscvBss(MODULE_OVERLAY_BSS, 16) }) });
+        enterGame(c, rom, cart, SEL_MODULE_WAIT_GO, { { MODULE_ID_ADDR, 1 } });
+        runFrames(c, 1);
+        const u32 bottom = KSTACK_TOP(0) - KSTACK_SIZE;
+        for (u32 a = bottom; a < KSTACK_TOP(1); a += 4) {
+            mem.write32(a, PATTERN);
+        }
+        mem.write32(MODULE_GO, 1);
+        runFrames(c, 2);
+        REQUIRE(mem.read32(MODULE_RESULT) == 0);
+        REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA, 8) == fill(8, 0x11));
+
+        u32 lowest = KSTACK_TOP(0);
+        for (u32 a = bottom; a < KSTACK_TOP(0); a += 4) {
+            if (mem.read32(a) != PATTERN) {
+                lowest = a;
+                break;
+            }
+        }
+        INFO("kernel stack depth " << (KSTACK_TOP(0) - lowest) << " bytes");
+        REQUIRE(lowest < KSTACK_TOP(0));
+        REQUIRE(lowest >= bottom + 0x400);
+        for (u32 a = KSTACK_TOP(0); a < KSTACK_TOP(1); a += 4) {
+            REQUIRE(mem.read32(a) == PATTERN);
+        }
+    }
+
+    SECTION("-2: an id past the INDX count") {
+        const auto cart = moduleCart(packed, { code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(8, 0x11)) }) });
+        const u32 id = GENERATE(2u, 4095u);
+        REQUIRE(callWith(cart, id) == -2);
+    }
+
+    SECTION("-3: not a CODE asset") {
+        auto cart = moduleCart(packed, { code({ test::rscvSection(2, MODULE_OVERLAY_DATA, fill(8, 0x11)) }) });
+        const u32 id = GENERATE(0u, 1u);                            // the game program, an MPUC
+        if (id == 1) {
+            // the same sections as an MPUC: chunk 3 (IHDR, INDX, RSCV, asset 1) and INDX entry 1
+            test::patchChunkType(cart, 3, "MPUC");
+            const u32 indx = test::chunkOffset(cart, 1);
+            std::memcpy(&cart[indx + 8 + vc::CART_INDX_ENTRY_SIZE], "MPUC", 4);
+            test::fixChunkCrc(cart, indx);
+        }
+        REQUIRE(callWith(cart, id) == -3);
+        REQUIRE(mem.read32(MODULE_OVERLAY_DATA) == AA);
+    }
+
+    SECTION("-4: bad format, nothing copied") {
+        // a good first section, then the bad part: nothing copied at all
+        const auto good = test::rscvSection(2, MODULE_OVERLAY_DATA, fill(8, 0x11));
+        std::vector<u8> asset;
+        SECTION("unknown kind") {
+            asset = code({ good, test::rscvSection(5, MODULE_OVERLAY_DATA, fill(4, 0x55)) });
+        }
+        SECTION("flags not 0") {
+            auto bad = test::rscvSection(2, MODULE_OVERLAY_DATA + 8, fill(4, 0x55));
+            bad[1] = 1;
+            asset = code({ good, bad });
+        }
+        SECTION("asset header not 0") {
+            asset = code({ good });
+            asset[5] = 1;
+        }
+        SECTION("data short by 4 bytes") {
+            asset = code({ good, test::rscvSection(2, MODULE_OVERLAY_DATA + 8, fill(8, 0x55)) });
+            asset.resize(asset.size() - 4);
+        }
+        SECTION("a partial section header") {
+            asset = code({ good });
+            asset.resize(asset.size() + 8, 0);
+        }
+        const auto cart = moduleCart(packed, { asset });
+        REQUIRE(callWith(cart, 1) == -4);
+        REQUIRE(mem.read32(MODULE_OVERLAY_DATA) == AA);
+        REQUIRE(mem.read32(MODULE_OVERLAY_DATA + 8) == AA);
+    }
+
+    SECTION("-5: a section out of its window, nothing copied") {
+        const auto good = test::rscvSection(2, MODULE_OVERLAY_DATA, fill(8, 0x11));
+        std::vector<u8> bad;
+        SECTION(".data below MMAP_DATA") {
+            bad = test::rscvSection(2, MMAP_DATA - 4, fill(4, 0x55));
+        }
+        SECTION(".text past the end of the code window") {
+            bad = test::rscvSection(1, 0x0200'0000 - 4, fill(8, 0x55));
+        }
+        SECTION(".bss past SEC_BSS_END") {
+            bad = test::rscvBss(MMAP_RODATA - 0x10, 0x20);
+        }
+        SECTION("load + size overflows") {
+            bad = test::rscvBss(MODULE_OVERLAY_BSS, 0xFFFF'FFF0);
+        }
+        const auto cart = moduleCart(packed, { code({ good, bad }) });
+        REQUIRE(callWith(cart, 1) == -5);
+        REQUIRE(mem.read32(MODULE_OVERLAY_DATA) == AA);
+    }
+}
 
 TEST_CASE("Boot ROM load_mpuc", "[rom][syscalls]") {
 #if defined(VC_ROMBIOS_PATH) && defined(VC_BOOT_GAMES_DIR)
