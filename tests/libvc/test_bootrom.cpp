@@ -12,7 +12,9 @@
  * @brief	Tests - Boot ROM (logo fade-in, cartridge message, trap handler)
  */
 
+#include <algorithm>
 #include <catch2/catch_all.hpp>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -167,6 +169,42 @@ u32 logoInk(const Console& c)
     return ink;
 }
 
+u32 audioReg(const Console& c, u32 offset)
+{
+    u32 value = 0;
+    REQUIRE(c.getAudio().readRegister(offset, 4, value));
+    return value;
+}
+
+// state of player 0: 0 stopped, 1 playing, 2 paused (10 3.5)
+u32 player0State(const Console& c)
+{
+    return audioReg(c, AUDIO_PLAYER_BASE + PLAY_STATUS) & 3;
+}
+
+// every voice free and silent (10 3.4)
+void checkVoicesOff(const Console& c)
+{
+    REQUIRE(audioReg(c, AUDIO_FREE) == AUDIO_VOICE_MASK);
+    for (u32 v = 0; v < AUDIO_VOICES; ++v) {
+        CAPTURE(v);
+        REQUIRE(audioReg(c, AUDIO_VOICE_BASE + v * AUDIO_VOICE_SIZE + VOICE_STATUS) == 0);
+    }
+}
+
+// largest absolute value of the samples waiting in the output buffer, which it empties
+i32 takePeak(Console& c)
+{
+    std::vector<i16> buf(2 * 4096);
+    i32 peak = 0;
+    while (const size_t frames = c.getAudio().takeSamples(buf.data(), 4096)) {
+        for (size_t i = 0; i < 2 * frames; ++i) {
+            peak = std::max(peak, std::abs(static_cast<i32>(buf[i])));
+        }
+    }
+    return peak;
+}
+
 } // namespace
 
 
@@ -268,7 +306,14 @@ TEST_CASE("Boot ROM", "[rom]") {
             REQUIRE(addr % 4 == 0);
         }
         REQUIRE(font + 256 * 8 <= rom.size());
-        REQUIRE(mem.read32(0x1C) == 0);                 // jingle: none yet
+
+        // jingle: an N32T FM track of its own length, word aligned (14 3.2)
+        const u32 jingle = mem.read32(0x1C);
+        REQUIRE(jingle >= 0x100);
+        REQUIRE(jingle % 4 == 0);
+        REQUIRE(mem.read32(jingle) == 0x5432334E);      // "N32T"
+        REQUIRE(mem.read8(jingle + 6) >= 1);            // FM channels
+        REQUIRE(jingle + mem.read32(jingle + 0x1C) <= rom.size());
 
         // casual name, zero-padded to 32 bytes
         const char name[] = "NATOGA32";
@@ -351,9 +396,8 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(readScreenText(fb, 7, mem).empty());
 
         // audio silenced
-        u32 master = 1;
-        REQUIRE(c.getAudio().readRegister(AUDIO_MASTER, 4, master));
-        REQUIRE(master == 0);
+        REQUIRE(audioReg(c, AUDIO_MASTER) == 0);
+        checkVoicesOff(c);
 
         // more frames: the crash screen stays, the CPU keeps running its busy loop
         c.runFrame();
@@ -381,6 +425,50 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 180);
         REQUIRE(fb[0] == COLOR_BACKGROUND);
         REQUIRE(logoInk(c) == 0);       // the splash is cleared
+        REQUIRE(player0State(c) == 0);  // the jingle is stopped (14 3.3)
+        checkVoicesOff(c);
+    }
+
+    SECTION("the jingle plays on player 0 during the splash") {
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+
+        c.runFrame();
+        REQUIRE(player0State(c) == 1);
+        REQUIRE((audioReg(c, AUDIO_PLAYER_BASE + PLAY_STATUS) >> 8 & 0xFF) == AUDIO_ERR_OK);
+        REQUIRE(audioReg(c, AUDIO_PLAYER_BASE + PLAY_VOICES) != 0);
+        takePeak(c);
+        runFrames(c, 20);
+        REQUIRE(takePeak(c) > 0);
+
+        // the track is copied to Audio RAM offset 0
+        const auto& mem = c.getMemory();
+        const u32 jingle = mem.read32(0x1C);
+        const u32 length = mem.read32(jingle + 0x1C);
+        for (u32 i = 0; i < length; i += 4) {
+            CAPTURE(i);
+            REQUIRE(mem.read32(MMAP_AUDIO_RAM + i) == mem.read32(jingle + i));
+        }
+    }
+
+    SECTION("a crash during the jingle silences every voice") {
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        runFrames(c, 10);
+        REQUIRE(player0State(c) == 1);
+
+        // thread 0 goes on at 0x40, the reserved header: 0 is an illegal instruction
+        c.getCPU().getThread(0).setPC(0x40);
+        runFrames(c, 2);
+        REQUIRE(readScreenText(c.getFramebuffer(), 1, c.getMemory()) == "CAUSE  02  ILLEGAL INSTRUCTION");
+        REQUIRE(audioReg(c, AUDIO_MASTER) == 0);
+        REQUIRE(player0State(c) == 0);
+        checkVoicesOff(c);
+        takePeak(c);
+        c.runFrame();
+        REQUIRE(takePeak(c) == 0);
     }
 
     SECTION("a cartridge refused by the device shows its error code") {
@@ -470,6 +558,10 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(mem.read32(ROMRAM_STATE + RS_FRAMES) == 1);
         REQUIRE(readStopText(c.getFramebuffer(), 1, mem) == "INSERT A CARTRIDGE AND PRESS RESET");
         REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_STOPPED);
+
+        // the stop screen stops the jingle while it plays (14 3.3)
+        REQUIRE(player0State(c) == 0);
+        checkVoicesOff(c);
     }
 
     SECTION("Enter, Space and A each skip the splash") {
@@ -646,12 +738,35 @@ TEST_CASE("Boot ROM", "[rom]") {
             REQUIRE(cpu.getThread(tid).getState() == ThreadState::Free);
         }
         REQUIRE(cpu.peekCSR(CSR_MSCRATCH, 0) == ROM_STACK_TOP);
+
+        // audio as at reset: the jingle stopped, its bytes in Audio RAM cleared (14 3.6)
+        REQUIRE(player0State(c) == 0);
+        checkVoicesOff(c);
+        REQUIRE(audioReg(c, AUDIO_MASTER) == AUDIO_MASTER_MAX);
+        const u32 jingle = mem.read32(0x1C);
+        const u32 cleared = (mem.read32(jingle + 0x1C) + 0xFFF) & ~0xFFFu;
+        for (u32 i = 0; i < cleared; i += 4) {
+            CAPTURE(i);
+            REQUIRE(mem.read32(MMAP_AUDIO_RAM + i) == 0);
+        }
     }
 
     SECTION("the registers are cleared at the game entry, except sp") {
         boot(smallGame(), true);
+        REQUIRE(player0State(c) == 0);
+        c.runFrame();
+        REQUIRE(player0State(c) == 1);      // the jingle plays
         REQUIRE(runUntilRunning(10) < 10);
         c.runFrame();
+
+        // a skip: the jingle was still playing, it is stopped and cleared (14 3.1 step 10)
+        REQUIRE(player0State(c) == 0);
+        checkVoicesOff(c);
+        const auto& mem = c.getMemory();
+        for (u32 i = 0; i < 0x1000; i += 4) {
+            CAPTURE(i);
+            REQUIRE(mem.read32(MMAP_AUDIO_RAM + i) == 0);
+        }
 
         // sp is checked through .bss; the game only writes t0-t3 and a0 (x5-x7, x28, x10)
         const auto& regs = c.getCPU().getThread(0).getRegisters();

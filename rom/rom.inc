@@ -22,6 +22,7 @@
 
 .equ ROM_HDR_VERSION_MAJOR, 0x04        ; half
 .equ ROM_HDR_VERSION_MINOR, 0x06        ; half
+.equ ROM_HDR_JINGLE,    0x1C            ; word: the N32T jingle
 .equ ROM_HDR_NAME,      0x20            ; 32 bytes, zero-padded, no 0 needed when full
 .equ ROM_HDR_NAME_SIZE, 32
 .equ ROM_HDR_RESERVED,  0x40            ; 192 bytes of 0
@@ -49,6 +50,11 @@
 .equ DMA_REGS,          IO_BASE + IO_SLOT_DMA * IO_SLOT_SIZE
 .equ DMA_CART_REGS,     DMA_REGS + DMA_CH_BASE + DMA_CH_CART * DMA_CH_SIZE     ; channel 0
 .equ DMA_MPU_REGS,      DMA_REGS + DMA_CH_BASE + DMA_CH_MPU * DMA_CH_SIZE      ; channel 2
+.equ DMA_MEM_REGS,      DMA_REGS + DMA_CH_BASE + DMA_CH_MEM * DMA_CH_SIZE      ; channel 3
+
+;----- Jingle (14 3.2)
+
+.equ TRACK_LENGTH,      0x1C            ; N32T: total length of the track (10 3.9)
 
 ;----- Cartridge header seen through CH (14 3.4)
 

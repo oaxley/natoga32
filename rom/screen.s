@@ -166,14 +166,85 @@ splash_step_end:
 splash_step_done:
     ret
 
-;----- draw_stop_screen(a0 = STOP_*, a1 = device error code): the splash is
-; cleared, then line 1 at (48, 310) and PRESS RESET at (48, 330) (14 3.3)
+;----- jingle_start: copy the jingle to Audio RAM offset 0 with DMA channel 3,
+; then play it on player 0 from order 0 (14 3.2). Called in M, before any
+; game code runs, so channel 3 is idle. Uses a0-a6, t0, t1
+
+jingle_start:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    li a0, DMA_MEM_REGS
+    lw a1, ROM_HDR_JINGLE(zero)         ; the track, word aligned in the ROM
+    li a2, 0
+    li a3, MMAP_AUDIO_RAM
+    lw a4, TRACK_LENGTH(a1)
+    li a5, DMA_CTL_START
+    li a6, HW_DMA3
+    call dma_run
+    li t0, AUDIO_REGS + AUDIO_PLAYER_BASE
+    sw zero, PLAY_TRACK(t0)
+    sw zero, PLAY_ORDER(t0)
+    li t1, PLAY_CTL_PLAY
+    sw t1, PLAY_CTL(t0)
+    lw ra, 12(sp)
+    addi sp, sp, 16
+    ret
+
+;----- jingle_stop: stop player 0 (harmless if the track has ended); its
+; voices are cut and freed (14 3.2, 3.3). Uses t0, t1
+
+jingle_stop:
+    li t0, AUDIO_REGS + AUDIO_PLAYER_BASE
+    li t1, PLAY_CTL_STOP
+    sw t1, PLAY_CTL(t0)
+    ret
+
+;----- jingle_clear: stop the jingle, then clear the Audio RAM bytes it used,
+; from the zero block, in 4 KiB steps with DMA channel 3 (14 3.1 step 10, 3.2).
+; Uses a0-a6, t0-t2
+
+jingle_clear:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    sw s6, 8(sp)
+    sw s7, 4(sp)
+    call jingle_stop
+    lw t0, ROM_HDR_JINGLE(zero)
+    lw s7, TRACK_LENGTH(t0)             ; s7 = bytes left to clear
+    li s6, MMAP_AUDIO_RAM               ; s6 = next destination
+    li a0, DMA_MEM_REGS
+    li a1, ROMRAM_ZERO
+    li a2, 0
+    li a4, ROMRAM_ZERO_SIZE
+    li a5, DMA_CTL_START
+    li a6, HW_DMA3
+jingle_clear_loop:
+    blez s7, jingle_clear_done
+    mv a3, s6
+    call dma_run
+    li a0, DMA_MEM_REGS                 ; dma_run returns its error code in a0
+    li t0, ROMRAM_ZERO_SIZE
+    add s6, s6, t0
+    sub s7, s7, t0
+    j jingle_clear_loop
+jingle_clear_done:
+    lw ra, 12(sp)
+    lw s6, 8(sp)
+    lw s7, 4(sp)
+    addi sp, sp, 16
+    ret
+
+;----- draw_stop_screen(a0 = STOP_*, a1 = device error code): the jingle is
+; stopped, the splash is cleared, then line 1 at (48, 310) and PRESS RESET at
+; (48, 330) (14 3.3)
 
 draw_stop_screen:
     addi sp, sp, -16
     sw ra, 12(sp)
     sw a0, 8(sp)
     sw a1, 4(sp)
+
+    call jingle_stop
 
     li a0, COLOR_BACKGROUND
     li a1, 0

@@ -116,6 +116,15 @@ if(TARGET inputs_rom)
     add_dependencies(vctests inputs_rom)
 endif()
 
+# boot ROM jingle: the committed rom/assets/jingle.n32t is a valid N32T and
+# equals the output of rom/tools/make_jingle.py (14 3.2)
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME rom_make_jingle
+        COMMAND ${Python3_EXECUTABLE} -m unittest -v test_make_jingle
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/rom/tools)
+endif()
+
 # Catch2 tests auto-discovery
 include(CTest)
 include(Catch)

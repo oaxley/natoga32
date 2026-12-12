@@ -235,6 +235,9 @@ game_entry:
     li t1, BOOT_RUNNING
     sw t1, RS_BOOT_STATE(t0)
 
+    ; jingle stopped, its bytes in Audio RAM cleared
+    call jingle_clear
+
     ; video back to its reset state, framebuffer A black
     li t0, VIDEO_REGS
     sw zero, VIDEO_CTRL(t0)

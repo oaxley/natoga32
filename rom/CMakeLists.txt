@@ -35,6 +35,10 @@ file(GLOB VC_ROM_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.s ${CMA
 set(VC_ROM_ASSET_DIR ${CMAKE_CURRENT_BINARY_DIR})
 set(VC_ROM_LOGO ${VC_ROM_ASSET_DIR}/logo.raw)
 set(VC_ROM_FONT ${VC_ROM_ASSET_DIR}/font.raw)
+# the jingle is committed (rom/assets/jingle.n32t, made by tools/make_jingle.py)
+# so the user can replace it with any N32T FM track (14 3.2, 3.15)
+set(VC_ROM_JINGLE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/assets)
+set(VC_ROM_JINGLE ${VC_ROM_JINGLE_DIR}/jingle.n32t)
 
 # the source is assembled in place: the generated assets are found through
 # -B (.incbin), the hardware constants through -I sdk/include (14 3.15) and
@@ -77,9 +81,10 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/core/host
     COMMAND ${VC_N32ASM_EXECUTABLE} ${VC_ROM_SOURCE} -f rom -o ${VC_ROMBIOS_FILE}
             -I ${VC_ROM_INCLUDE_DIR} -I ${CMAKE_CURRENT_BINARY_DIR} -B ${VC_ROM_ASSET_DIR}
+            -B ${VC_ROM_JINGLE_DIR}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     DEPENDS vc_n32asm ${VC_N32ASM_EXECUTABLE} ${VC_ROM_SOURCES} ${VC_ROM_HW_INC} ${VC_ROM_SYS_INC}
-            ${VC_ROM_NAME_INC} ${VC_ROM_LOGO} ${VC_ROM_FONT}
+            ${VC_ROM_NAME_INC} ${VC_ROM_LOGO} ${VC_ROM_FONT} ${VC_ROM_JINGLE}
     COMMENT "Assembling the boot ROM"
     VERBATIM
 )

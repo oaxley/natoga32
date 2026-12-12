@@ -33,7 +33,7 @@
     .word syscall_table
     .word logo
     .word font
-    .word 0                             ; jingle (14 step 9)
+    .word jingle
 .org ROM_HDR_NAME
 .include "rom_name.inc"                 ; casual name, from ROM_NAME in rom/CMakeLists.txt
 .org ROM_HDR_RESERVED                   ; reserved, 0 up to the entry point
@@ -66,6 +66,9 @@ _start:
     li a2, VERSION_Y
     li a3, COLOR_MESSAGE
     call draw_text_small
+
+    ; the jingle, on player 0 of the audio chip (14 3.1 step 4)
+    call jingle_start
 
     ; cartridge status and ROM checks (14 3.1 steps 5-6)
     call check_cartridge
@@ -242,3 +245,7 @@ logo:
 .align 4
 font:
     .incbin "font.raw"
+
+.align 4
+jingle:
+    .incbin "jingle.n32t"               ; rom/assets/jingle.n32t (14 3.2)

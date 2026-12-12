@@ -134,6 +134,15 @@ void checkCrashScreen(Console& c, u32 causeNumber, const char* name, u32 pc, u32
     REQUIRE(readScreenText(fb, 5, mem) == hexLine("RA", CRASH_RA));
     REQUIRE(readScreenText(fb, 6, mem) == hexLine("SP", CRASH_SP));
     REQUIRE(readScreenText(fb, 7, mem).empty());
+
+    // audio silenced: master volume 0, every voice off (14 3.8 step 5)
+    u32 value = 1;
+    REQUIRE(c.getAudio().readRegister(AUDIO_MASTER, 4, value));
+    REQUIRE(value == 0);
+    REQUIRE(c.getAudio().readRegister(AUDIO_FREE, 4, value));
+    REQUIRE(value == AUDIO_VOICE_MASK);
+    REQUIRE(c.getAudio().readRegister(AUDIO_PLAYER_BASE + PLAY_STATUS, 4, value));
+    REQUIRE((value & 3) == 0);
 }
 
 } // namespace
