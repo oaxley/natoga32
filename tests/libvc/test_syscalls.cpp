@@ -807,6 +807,46 @@ TEST_CASE("Boot ROM load_module", "[rom][syscalls]") {
     }
 }
 
+// tests/cartridge/boot/modgame.s: .data words of the main program
+constexpr u32 MODGAME_COUNTER = 0x0140'0000;
+constexpr u32 MODGAME_RESULT = 0x0140'0004;
+constexpr u32 MODGAME_DONE = 0x0140'0008;
+
+TEST_CASE("Boot ROM code modules end to end", "[rom][syscalls]") {
+#if defined(VC_ROMBIOS_PATH) && defined(VC_BOOT_GAMES_DIR)
+    auto rom = readFile(VC_ROMBIOS_PATH);
+    auto cart = readFile(std::string(VC_BOOT_GAMES_DIR) + "/modgame.n32");
+#else
+    std::vector<u8> rom;
+    std::vector<u8> cart;
+#endif
+    if (rom.empty() || cart.empty()) {
+        SKIP("boot ROM or boot test games not built");
+    }
+
+    // n32asm --export, n32asm --sections, n32pack CODE + overlay, then the ROM:
+    // module A, then module B over it, both call back the main program
+    Console c;
+    REQUIRE(c.initialize());
+    REQUIRE(c.loadCartridge(cart.data(), cart.size()));
+    REQUIRE(c.loadROM(rom.data(), rom.size()));
+    c.reset();
+    c.resume();
+    REQUIRE(c.getCartridgeStatus() == 3);
+    c.getInput().setPadConnected(0, true, false);
+    c.getInput().setPadState(0, PAD_START, 0, 0, 0);          // Start skips the splash
+    auto& mem = c.getMemory();
+    for (int frame = 0; frame < 30 && mem.read32(MODGAME_DONE) == 0; ++frame) {
+        c.runFrame();
+    }
+    REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_RUNNING);
+    REQUIRE(c.getCPU().getState() != CPUState::Halted);
+    REQUIRE(readScreenText(c.getFramebuffer(), 0, mem) != "SYSTEM ERROR");
+    REQUIRE(mem.read32(MODGAME_DONE) == 1);
+    REQUIRE(mem.read32(MODGAME_RESULT) == 11);
+    REQUIRE(mem.read32(MODGAME_COUNTER) == 11);
+}
+
 TEST_CASE("Boot ROM load_mpuc", "[rom][syscalls]") {
 #if defined(VC_ROMBIOS_PATH) && defined(VC_BOOT_GAMES_DIR)
     auto rom = readFile(VC_ROMBIOS_PATH);

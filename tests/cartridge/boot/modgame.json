@@ -1,0 +1,20 @@
+{
+    "name": "Boot modgame",
+    "date": "2026-12-12T00:00:00Z",
+    "regions": ["americas", "europe", "asia"],
+    "languages": ["english"],
+    "graphics_mode": 1,
+    "rscv": "modgame.rscv",
+    "dsym": "modgame.sym",
+    "entry": "main",
+    "overlay": {
+        "text": "0x01B00000",
+        "data": "0x01500000",
+        "rodata": "0x01300000",
+        "bss": "0x01100000"
+    },
+    "assets": [
+        { "name": "MOD_A", "type": "CODE", "file": "modgame_a.rscv" },
+        { "name": "MOD_B", "type": "CODE", "file": "modgame_b.rscv" }
+    ]
+}
