@@ -205,7 +205,7 @@ if(TARGET vc_n32asm AND TARGET vc_n32pack)
     set(VC_BOOT_SRC ${VC_CART_SRC}/boot)
     set(VC_BOOT_DIR ${VC_CART_DIR}/boot)
     set(VC_BOOT_CARTS)
-    foreach(VC_BOOT_GAME entry crash sys mpuc)
+    foreach(VC_BOOT_GAME entry crash sys mpuc module)
         configure_file(${VC_BOOT_SRC}/${VC_BOOT_GAME}.s ${VC_BOOT_DIR}/${VC_BOOT_GAME}.s COPYONLY)
         configure_file(${VC_BOOT_SRC}/${VC_BOOT_GAME}.json ${VC_BOOT_DIR}/${VC_BOOT_GAME}.json COPYONLY)
         add_custom_command(
@@ -229,6 +229,61 @@ if(TARGET vc_n32asm AND TARGET vc_n32pack)
         )
         list(APPEND VC_BOOT_CARTS ${VC_BOOT_DIR}/${VC_BOOT_GAME}.n32)
     endforeach()
+
+    # code modules end to end (14 3.10): the main program exports its globals,
+    # each module is assembled at the overlay starts of modgame.json, then n32pack
+    set(VC_MODGAME_SECTIONS "text=0x01B00000,data=0x01500000,rodata=0x01300000,bss=0x01100000")
+    set(VC_BOOT_ASM_DEPS vc_n32asm ${VC_N32ASM_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/sdk/include/n32hw.inc ${PROJECT_SOURCE_DIR}/sdk/include/n32sys.inc)
+    foreach(VC_MODGAME_FILE modgame.s modgame_a.s modgame_b.s modgame.json)
+        configure_file(${VC_BOOT_SRC}/${VC_MODGAME_FILE} ${VC_BOOT_DIR}/${VC_MODGAME_FILE} COPYONLY)
+    endforeach()
+    add_custom_command(
+        OUTPUT ${VC_BOOT_DIR}/modgame.rscv ${VC_BOOT_DIR}/modgame.sym ${VC_BOOT_DIR}/modgame.inc
+        COMMAND ${VC_N32ASM_EXECUTABLE} modgame.s -I ${PROJECT_SOURCE_DIR}/sdk/include
+                -f rscv -o modgame.rscv --sym modgame.sym --export modgame.inc
+        WORKING_DIRECTORY ${VC_BOOT_DIR}
+        DEPENDS ${VC_BOOT_ASM_DEPS} ${VC_BOOT_DIR}/modgame.s
+        COMMENT "Assembling the boot test game modgame"
+        VERBATIM
+    )
+    foreach(VC_MODGAME_MODULE modgame_a modgame_b)
+        add_custom_command(
+            OUTPUT ${VC_BOOT_DIR}/${VC_MODGAME_MODULE}.rscv
+            COMMAND ${VC_N32ASM_EXECUTABLE} ${VC_MODGAME_MODULE}.s -I ${PROJECT_SOURCE_DIR}/sdk/include
+                    -I ${VC_BOOT_DIR} -f rscv -o ${VC_MODGAME_MODULE}.rscv --sections ${VC_MODGAME_SECTIONS}
+            WORKING_DIRECTORY ${VC_BOOT_DIR}
+            DEPENDS ${VC_BOOT_ASM_DEPS} ${VC_BOOT_DIR}/${VC_MODGAME_MODULE}.s ${VC_BOOT_DIR}/modgame.inc
+            COMMENT "Assembling the code module ${VC_MODGAME_MODULE}"
+            VERBATIM
+        )
+    endforeach()
+    add_custom_command(
+        OUTPUT ${VC_BOOT_DIR}/modgame.n32
+        COMMAND ${VC_N32PACK_EXECUTABLE} -o modgame.n32 modgame.json
+        WORKING_DIRECTORY ${VC_BOOT_DIR}
+        DEPENDS vc_n32pack ${VC_N32PACK_EXECUTABLE} ${VC_BOOT_DIR}/modgame.json
+                ${VC_BOOT_DIR}/modgame.rscv ${VC_BOOT_DIR}/modgame.sym
+                ${VC_BOOT_DIR}/modgame_a.rscv ${VC_BOOT_DIR}/modgame_b.rscv
+        COMMENT "Packing the boot test game modgame"
+        VERBATIM
+    )
+    list(APPEND VC_BOOT_CARTS ${VC_BOOT_DIR}/modgame.n32)
+
+    # the overlay text start below the end of the main .text: n32pack refuses it
+    file(READ ${VC_BOOT_SRC}/modgame.json VC_MODGAME_JSON)
+    string(REPLACE "\"text\": \"0x01B00000\"" "\"text\": \"0x01A00004\"" VC_MODGAME_JSON "${VC_MODGAME_JSON}")
+    file(WRITE ${VC_BOOT_DIR}/modgame_overrun.json "${VC_MODGAME_JSON}")
+    add_test(NAME n32pack_rejects_overlay_overrun
+        COMMAND ${VC_N32PACK_EXECUTABLE} -o modgame_overrun.n32 modgame_overrun.json
+        WORKING_DIRECTORY ${VC_BOOT_DIR})
+    set_tests_properties(n32pack_rejects_overlay_overrun PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME n32pack_rejects_overlay_overrun_message
+        COMMAND ${VC_N32PACK_EXECUTABLE} -o modgame_overrun.n32 modgame_overrun.json
+        WORKING_DIRECTORY ${VC_BOOT_DIR})
+    set_tests_properties(n32pack_rejects_overlay_overrun_message PROPERTIES
+        PASS_REGULAR_EXPRESSION "past its overlay start")
+
     add_custom_target(boot_test_games ALL DEPENDS ${VC_BOOT_CARTS})
     add_dependencies(vctests boot_test_games)
     target_compile_definitions(vctests PRIVATE VC_BOOT_GAMES_DIR="${VC_BOOT_DIR}")

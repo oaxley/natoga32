@@ -2,6 +2,7 @@ package assembler
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -703,5 +704,86 @@ func TestDisasmThreadSyntax(t *testing.T) {
 		if !strings.Contains(string(dis), want) {
 			t.Errorf("expected %q in:\n%s", want, dis)
 		}
+	}
+}
+
+// a module includes the export file of the main program and is placed with
+// --sections: its code finds the main program's global labels
+func TestSectionsExportRoundTrip(t *testing.T) {
+	n32asm := buildN32asm(t)
+	defer os.Remove(n32asm)
+
+	dir := t.TempDir()
+	write := func(name, src string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	run := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command(n32asm, args...).CombinedOutput(); err != nil {
+			t.Fatalf("n32asm %v: %v\n%s", args, err, out)
+		}
+	}
+
+	mainSrc := write("main.s", ".global shared\n.global main\n.data\n.word 1\nshared: .word 7\n.text\nmain: nop\nret\n")
+	inc := filepath.Join(dir, "main.inc")
+	run(mainSrc, "-o", filepath.Join(dir, "main.rscv"), "--export", inc)
+	incText, err := os.ReadFile(inc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shared, mainAddr uint32
+	for _, line := range strings.Split(string(incText), "\n") {
+		var name string
+		var value uint32
+		if n, _ := fmt.Sscanf(line, ".equ %s 0x%X", &name, &value); n == 2 {
+			switch name {
+			case "shared,":
+				shared = value
+			case "main,":
+				mainAddr = value
+			}
+		}
+	}
+	if shared != MMAP_DATA+4 || mainAddr != MMAP_CODE {
+		t.Fatalf("main.inc gives shared=0x%08X main=0x%08X:\n%s", shared, mainAddr, incText)
+	}
+
+	modSrc := write("mod.s", ".include \"main.inc\"\n.text\nj entry0\nentry0: la t0, shared\n.data\nlocal: .word 5\n")
+	modOut := filepath.Join(dir, "mod.rscv")
+	run(modSrc, "-o", modOut, "-I", dir, "--sections", "text=0x01C00000,data=0x01500000")
+	chunk, err := os.ReadFile(modOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secs, err := parseRscvChunk(chunk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(secs) != 2 || secs[0].Name != ".text" || secs[0].Addr != 0x01C00000 || len(secs[0].Data) != 12 ||
+		secs[1].Name != ".data" || secs[1].Addr != 0x01500000 || len(secs[1].Data) != 4 || secs[1].Data[0] != 5 {
+		t.Fatalf("module sections = %+v, want .text of 12 bytes at 0x01C00000, .data of 4 bytes at 0x01500000", secs)
+	}
+	word := func(i int) uint32 {
+		d := secs[0].Data[4*i:]
+		return uint32(d[0]) | uint32(d[1])<<8 | uint32(d[2])<<16 | uint32(d[3])<<24
+	}
+	auipc, addi := word(1), word(2)
+	if auipc&0x7f != 0x17 || addi&0x707f != 0x13 {
+		t.Fatalf("la is not auipc+addi: %08x %08x", auipc, addi)
+	}
+	pc := uint32(0x01C00004)
+	addr := pc + auipc&0xfffff000 + uint32(int32(addi)>>20)
+	if addr != shared {
+		t.Errorf("la computes 0x%08X, want shared = 0x%08X", addr, shared)
+	}
+
+	// --sections places a module: a ROM image has no sections to place
+	if out, err := exec.Command(n32asm, modSrc, "-f", "rom", "-o", filepath.Join(dir, "x.rom"),
+		"--sections", "text=0x01C00000").CombinedOutput(); err == nil || !strings.Contains(string(out), "--sections needs -f rscv") {
+		t.Errorf("-f rom with --sections: %v\n%s", err, out)
 	}
 }

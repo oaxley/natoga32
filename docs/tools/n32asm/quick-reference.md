@@ -12,9 +12,11 @@ n32asm boot.s -f rom -o rombios.sys   # boot ROM image
 n32asm --disasm out.rscv --pseudo     # disassemble
 n32asm --disasm rombios.sys --base 0  # disassemble a ROM image
 n32asm in.s -d 3                      # stop after phase 3 (AST)
+n32asm in.s -o out.rscv --export g.inc # plus the global labels as .equ
+n32asm mod.s -o mod.rscv --sections text=0x01B00000  # code module
 ```
 
-Options: `-o`, `-f rscv|rom`, `--sym`, `-O`, `-d 0..7`, `--disasm`, `--base`, `--pseudo`, `--hex`, `--no-abi`.
+Options: `-o`, `-f rscv|rom`, `--sym`, `--sections`, `--export`, `-O`, `-d 0..7`, `--disasm`, `--base`, `--pseudo`, `--hex`, `--no-abi`.
 See [the overview](README.md).
 
 ## Sections

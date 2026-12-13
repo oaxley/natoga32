@@ -31,6 +31,17 @@ func assemble(inputFile string) error {
 		return fmt.Errorf("--sym needs -f rscv")
 	}
 
+	// --sections places a code module: only a cartridge has sections to place
+	if sectionsFlag != "" && outputFormat != "rscv" {
+		return fmt.Errorf("--sections needs -f rscv")
+	}
+	bases, err := parseSections(sectionsFlag)
+	if err != nil {
+		return err
+	}
+	module := sectionsFlag != ""
+	newSections := func() *section.Manager { return newSectionManagerAt(bases) }
+
 	// Read input file
 	file, err := os.Open(inputFile)
 	if err != nil {
@@ -119,7 +130,7 @@ func assemble(inputFile string) error {
 	// Phase 5: Semantic Analysis - Pass 1 (calculate addresses), again
 	// until each li with a name has its shortest form
 	fmt.Println("Phase 5: Semantic Analyzer - pass 1")
-	symbols, sections, err := layout(program, newSectionManager)
+	symbols, sections, err := layout(program, newSections)
 	if err != nil {
 		return err
 	}
@@ -141,14 +152,7 @@ func assemble(inputFile string) error {
 
 	// Phase 6: Semantic Analysis - Pass 2 (encode instructions, symbols resolved)
 	fmt.Println("Phase 6: Semantic Analyzer - pass 2")
-	sections = section.NewManager() // Reset sections for encoding
-	sections.SetBaseAddresses(
-		MMAP_TEXT_SEGMENT,
-		MMAP_DATA_SEGMENT,
-		MMAP_BSS_SEGMENT,
-		MMAP_ROM_SEGMENT,
-		MMAP_RODATA_SEGMENT,
-	)
+	sections = newSections() // Reset sections for encoding, at the same bases
 
 	if err := semanticPass2(program, symbols, sections); err != nil {
 		return fmt.Errorf("semantic pass 2 error: %v", err)
@@ -175,7 +179,14 @@ func assemble(inputFile string) error {
 			return fmt.Errorf("symbol output error: %v", err)
 		}
 	}
-	if err := writeOutput(sections, outputFile, outputFormat); err != nil {
+	var export []byte
+	if exportFile != "" {
+		var err error
+		if export, err = buildExport(symbols); err != nil {
+			return fmt.Errorf("export error: %v", err)
+		}
+	}
+	if err := writeOutput(sections, outputFile, outputFormat, module); err != nil {
 		return fmt.Errorf("output error: %v", err)
 	}
 	if symFile != "" {
@@ -183,6 +194,12 @@ func assemble(inputFile string) error {
 			return fmt.Errorf("symbol output error: %v", err)
 		}
 		fmt.Printf("Symbols written to '%s'\n", symFile)
+	}
+	if exportFile != "" {
+		if err := writeExport(export, exportFile); err != nil {
+			return fmt.Errorf("export error: %v", err)
+		}
+		fmt.Printf("Global labels written to '%s'\n", exportFile)
 	}
 
 	fmt.Printf("Output written to '%s'\n", outputFile)

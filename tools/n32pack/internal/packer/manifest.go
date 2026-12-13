@@ -20,7 +20,7 @@ import (
 // Asset is one asset chunk of the cartridge
 type Asset struct {
 	Name   string `json:"name"` // ^[A-Z][A-Z0-9_]*$, unique; becomes ASSET_<Name>
-	Type   string `json:"type"` // one of the 14 asset chunk types
+	Type   string `json:"type"` // one of the 15 asset chunk types
 	Slot   uint16 `json:"slot"`
 	Format uint8  `json:"format"`
 	Count  uint16 `json:"count"`
@@ -42,6 +42,7 @@ type Manifest struct {
 	Dsym         string   `json:"dsym"`          // optional
 	Entry        string   `json:"entry"`         // label or "0x..."; default: first .text section
 	Assets       []Asset  `json:"assets"`
+	Overlay      *Overlay `json:"overlay"` // optional: overlay starts of the section windows (code modules)
 
 	file string // path of the manifest; names it in pack errors
 	dir  string // directory of the manifest; paths are relative to it
@@ -65,7 +66,7 @@ var assetTypes = map[string]bool{
 	"SPRS": true, "SOAM": true, "SPAL": true, "SMAT": true,
 	"FNTS": true, "FPAL": true,
 	"ATRK": true, "AIFM": true, "APCM": true,
-	"MPUC": true,
+	"MPUC": true, "CODE": true,
 }
 
 // dateEpoch is the origin of IHDR dates
@@ -167,6 +168,9 @@ func (m *Manifest) validate() error {
 	if m.Rscv == "" {
 		return errors.New("rscv is required")
 	}
+	if _, err := m.Overlay.starts(); err != nil {
+		return err
+	}
 	names := map[string]bool{}
 	for _, a := range m.Assets {
 		if !assetNameRe.MatchString(a.Name) {
@@ -184,6 +188,12 @@ func (m *Manifest) validate() error {
 		}
 		if a.Type == "MPUC" && (a.Slot != 0 || a.Format != 0 || a.Count != 0) {
 			return fmt.Errorf("asset %q: slot, format and count of an MPUC asset must be 0", a.Name)
+		}
+		if a.Type == "CODE" && (a.Slot != 0 || a.Format != 0 || a.Count != 0) {
+			return fmt.Errorf("asset %q: CODE asset: slot, format and count must be 0", a.Name)
+		}
+		if a.Type == "CODE" && a.Boot {
+			return fmt.Errorf("asset %q: CODE asset: boot must be false", a.Name)
 		}
 		if a.Pan != "" && (a.Type != "ATRK" || !isModFile(a.File)) {
 			return fmt.Errorf("asset %q: pan is only for an ATRK asset made from a .mod file", a.Name)
@@ -324,6 +334,9 @@ func checkTypes(file []byte) error {
 			return errors.New("graphics_mode must be 0 to 3")
 		}
 	}
+	if v, ok := top["overlay"]; ok && v != nil && !isStringObject(v) {
+		return errors.New("overlay must be an object of strings")
+	}
 	v, ok := top["assets"]
 	if !ok || v == nil {
 		return nil
@@ -393,6 +406,20 @@ func isStringList(v any) bool {
 	}
 	for _, item := range list {
 		if _, ok := item.(string); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// isStringObject reports whether v is a JSON object whose values are strings (or null)
+func isStringObject(v any) bool {
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, item := range obj {
+		if _, ok := item.(string); !ok && item != nil {
 			return false
 		}
 	}

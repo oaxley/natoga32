@@ -270,7 +270,7 @@ TEST_CASE("Cartridge chunk checks", "[cartridge]")
         CHECK(checkWithChunkType("INDX") == CartError::BadIndx);
 
         // every known critical name is accepted
-        for (const char* type : { "RSCV", "MPUC", "TILS", "TMAP", "TPAL", "TMAT", "SPRS", "SOAM", "SPAL", "SMAT",
+        for (const char* type : { "RSCV", "MPUC", "CODE", "TILS", "TMAP", "TPAL", "TMAT", "SPRS", "SOAM", "SPAL", "SMAT",
                                   "FNTS", "FPAL", "ATRK", "AIFM", "APCM" }) {
             CHECK(checkWithChunkType(type) == CartError::None);
         }

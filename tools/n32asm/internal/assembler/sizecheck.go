@@ -10,28 +10,18 @@ import (
 	"github.com/natoga32/n32asm/internal/section"
 )
 
-// sectionLimits gives the size of each section window, in memory map order
-var sectionLimits = []struct {
-	name  string
-	limit int64
-}{
-	{".rom", MMAP_ROM_SIZE},
-	{".bss", MMAP_BSS_SIZE},
-	{".rodata", MMAP_RODATA_SIZE},
-	{".data", MMAP_DATA_SIZE},
-	{".text", MMAP_TEXT_SIZE},
-}
-
-// checkSectionSizes returns an error when a section grows past its
-// memory map window, so it never spills into the next section
+// checkSectionSizes returns an error when a section grows past the end of
+// its memory map window (from its base, which --sections may move up), so
+// it never spills into the next section
 func checkSectionSizes(sections *section.Manager) error {
-	for _, l := range sectionLimits {
-		sec := sections.Get(l.name)
-		if sec == nil || sec.Size <= l.limit {
+	windows := append([]sectionWindow{{"", ".rom", MMAP_ROM_SEGMENT, MMAP_ROM_SEGMENT + MMAP_ROM_SIZE}}, sectionWindows...)
+	for _, w := range windows {
+		sec := sections.Get(w.name)
+		if sec == nil || sec.Size <= w.end-sec.BaseAddr {
 			continue
 		}
 		return fmt.Errorf("section %s is %d bytes, exceeds its %dMiB window (0x%08X-0x%08X)",
-			l.name, sec.Size, l.limit/(1024*1024), sec.BaseAddr, sec.BaseAddr+l.limit-1)
+			w.name, sec.Size, (w.end-w.start)/(1024*1024), w.start, w.end-1)
 	}
 	return nil
 }

@@ -1,0 +1,10 @@
+{
+    "name": "Boot module",
+    "date": "2026-12-12T00:00:00Z",
+    "regions": ["americas", "europe", "asia"],
+    "languages": ["english"],
+    "graphics_mode": 1,
+    "rscv": "module.rscv",
+    "dsym": "module.sym",
+    "entry": "main"
+}

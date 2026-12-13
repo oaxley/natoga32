@@ -1,7 +1,7 @@
 # Boot ROM
 
 This page describes what the boot ROM does: the boot sequence, the splash, the stop screens, the crash screen, the ROM header, the ROM RAM it uses, and how it is built.
-The syscalls are in [Boot ROM syscalls](syscalls.md).
+The syscalls are in [Boot ROM syscalls](syscalls.md). Code modules are in [Writing a code module](modules.md).
 
 ## Overview
 
@@ -29,7 +29,7 @@ The ROM has three jobs:
 | [`rom/boot.s`](../../rom/boot.s) | The ROM header, the entry point, the boot sequence and the splash loop. It includes the other files |
 | [`rom/screen.s`](../../rom/screen.s) | Fill, logo, fade, text, the stop screens, the crash screen, the jingle start and stop |
 | [`rom/trap.s`](../../rom/trap.s) | The trap handler, the crash path, the syscall dispatch, `sys_info`, the game memory access, the loader lock |
-| [`rom/loader.s`](../../rom/loader.s) | The `RSCV` checks and load, the game entry, the `MPUC` checks and copy, `load_mpuc` |
+| [`rom/loader.s`](../../rom/loader.s) | The `RSCV` checks and load, the game entry, the `MPUC` checks and copy, `load_mpuc`, the `CODE` checks and copy, `load_module` |
 | [`rom/rom.inc`](../../rom/rom.inc) | The names used only by the ROM: header offsets, ROM RAM layout, colours, screen positions |
 
 The hardware addresses come from `sdk/include/n32hw.inc`, see [n32hwgen](../tools/n32hwgen.md).
@@ -404,7 +404,7 @@ ROM state, at `0x0020_8000`:
 | `+0x00` | 4 | Boot state: 0 booting, 1 running (the game was entered), 2 stopped (stop screen) |
 | `+0x04` | 4 | Skip flag: 1 once a skip input was seen |
 | `+0x08` | 4 | Splash frame count |
-| `+0x0C` | 4 | Loader lock: 0 free, 1 taken |
+| `+0x0C` | 4 | Loader lock (`load_module`, `load_mpuc`): 0 free, 1 taken |
 | `+0x10` | 4 | Load cursor: offset in the `RSCV` of the next section header or byte |
 | `+0x14` | 4 | Bytes left in the current section |
 | `+0x18` | 4 | Destination of the next byte |
@@ -471,21 +471,21 @@ The `-f rom` output writes the `.rom` section as a flat image from `0x0000_0000`
 | Test | What it checks |
 |------|----------------|
 | `Boot ROM` (`tests/libvc/test_bootrom.cpp`) | Header, splash, fade, version line, jingle, skip inputs, stop screens, `RSCV` checks and load, game entry state, boot `MPUC`, crash screen in M |
-| `Boot ROM crash screen from U`, `Boot ROM syscalls`, `Boot ROM load_mpuc` (`tests/libvc/test_syscalls.cpp`) | Crash screen for each cause from U, the syscall dispatch, `BAD SYSCALL`, `sys_info`, bad pointers, kernel stack depth, `load_mpuc` and its errors, the loader lock, `DMA REFUSED` |
+| `Boot ROM crash screen from U`, `Boot ROM syscalls`, `Boot ROM load_module`, `Boot ROM code modules end to end`, `Boot ROM load_mpuc` (`tests/libvc/test_syscalls.cpp`) | Crash screen for each cause from U, the syscall dispatch, `BAD SYSCALL`, `sys_info`, bad pointers, kernel stack depth, `load_module` and its errors, a game with two modules built by `n32asm` and `n32pack`, `load_mpuc` and its errors, the loader lock, `DMA REFUSED` |
 | `rom_make_jingle` (`rom/tools/test_make_jingle.py`) | The committed jingle is a valid track and equals the script output |
 
-The tests run the ROM with test games from `tests/cartridge/boot/` (`entry`, `crash`, `sys`, `mpuc`), assembled and packed at build time, and with cartridges made by `tests/libvc/cartridge_builder.h`.
+The tests run the ROM with test games from `tests/cartridge/boot/` (`entry`, `crash`, `sys`, `mpuc`, `module`, `modgame`), assembled and packed at build time, and with cartridges made by `tests/libvc/cartridge_builder.h`.
 They are skipped when the ROM is not built.
 
 ## Not built
 
 - The memory card: no `mc_boot_init` at boot, no memory card syscalls.
-- Code modules: no `load_module`, see [Boot ROM syscalls](syscalls.md#reserved-numbers).
 - No Home menu, no card manager, no interrupt handler for games.
 
 ## See also
 
 - [Boot ROM syscalls](syscalls.md)
+- [Writing a code module](modules.md)
 - [ROM assets](assets.md)
 - [vchost](../host/vchost.md)
 - [Memory map: ROM](../console/memory-map.md#rom)

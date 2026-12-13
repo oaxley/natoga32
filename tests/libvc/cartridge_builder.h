@@ -158,6 +158,13 @@ inline std::vector<u8> mpucAsset(std::initializer_list<std::vector<u8>> sections
     return a;
 }
 
+/// A CODE module asset: the 8-byte asset header (all 0), then the sections
+/// (rscvSection: kind 1-4, load = an overlay address)
+inline std::vector<u8> codeAsset(std::initializer_list<std::vector<u8>> sections)
+{
+    return mpucAsset(sections);
+}
+
 // MPU memories: device offsets of DMA channel 2 (11 3.9)
 constexpr u32 MPU_P = vc::MPU_DEV_P;
 constexpr u32 MPU_X = vc::MPU_DEV_X;

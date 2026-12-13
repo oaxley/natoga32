@@ -19,6 +19,8 @@ var (
 	outputFile   string
 	outputFormat string
 	symFile      string // --sym: dSYM chunk output file (rscv only)
+	sectionsFlag string // --sections: section load addresses of a code module (rscv only)
+	exportFile   string // --export: include file with the global labels
 	debugLevel   int
 	baseDir      string   // Base directory for resolving relative paths
 	includeDirs  []string // -I: directories searched by .include, in order
@@ -61,6 +63,8 @@ func init() {
 	rootCmd.Flags().StringVarP(&outputFile, "output", "o", "a.out", "Output file path")
 	rootCmd.Flags().StringVarP(&outputFormat, "format", "f", "rscv", "Output format: rscv, rom")
 	rootCmd.Flags().StringVar(&symFile, "sym", "", "Write the labels as a cartridge dSYM chunk (needs -f rscv)")
+	rootCmd.Flags().StringVar(&sectionsFlag, "sections", "", "Section load addresses of a code module, e.g. text=0x01C00000,data=0x01500000 (needs -f rscv; keys text, data, rodata, bss; a key left out starts its window)")
+	rootCmd.Flags().StringVar(&exportFile, "export", "", "Write the global labels as .equ lines, for code modules to .include")
 	rootCmd.Flags().StringArrayVarP(&includeDirs, "include-dir", "I", nil, "Directory searched by .include after the including file's directory (repeatable, searched in order)")
 	rootCmd.Flags().StringArrayVarP(&binaryDirs, "incbin-dir", "B", nil, "Directory searched by .incbin after the including file's directory (repeatable, searched in order)")
 	rootCmd.Flags().IntVarP(&debugLevel, "debug", "d", 0, "Debug level: 1-6 print a phase and stop, 7 prints the output written")

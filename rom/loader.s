@@ -327,10 +327,10 @@ dma_run_done:
     mv a0, t1
     ret
 
-;----- mpuc_select(a0 = asset id): puts the asset in the window of the thread
+;----- asset_select(a0 = asset id): puts the asset in the window of the thread
 ; returns a2 = the asset length. Uses t0, t1
 
-mpuc_select:
+asset_select:
     li t0, CART_REGS
     li t1, CART_ASSET_IN_USE
     or t1, t1, a0
@@ -348,7 +348,7 @@ mpuc_select:
 mpuc_check:
     addi sp, sp, -16
     sw ra, 12(sp)
-    call mpuc_select                    ; a2 = asset length
+    call asset_select                   ; a2 = asset length
 
     ; the 8-byte asset header: all 0
     li t0, MPUC_HEADER_SIZE
@@ -434,7 +434,7 @@ mpuc_copy:
     sw s4, 8(sp)
     sw s5, 4(sp)
     mv s0, a0                           ; s0 = asset id
-    call mpuc_select
+    call asset_select
     mv s1, a2                           ; s1 = asset length
     li s5, MPUC_HEADER_SIZE             ; s5 = offset of the next section header
 
@@ -608,6 +608,239 @@ load_mpuc:
 
     ; the window back: the asset first, its selection moves the window to 0
 load_mpuc_end:
+    li t0, CART_REGS
+    lw t1, RT_CART_ASSET(s1)
+    sw t1, CART_ASSET(t0)
+    lw t1, RT_CART_WINDOW(s1)
+    sw t1, CART_WINDOW_POS(t0)
+    mv s0, a0
+    call loader_unlock
+    mv a0, s0
+    lw ra, 12(sp)
+    lw s0, 8(sp)
+    lw s1, 4(sp)
+    addi sp, sp, 16
+    ret
+
+;----- module_check(a0 = id): checks of a code module, before any copy (14 3.10)
+; The asset is left in the window (asset_select puts it there). Every section is
+; checked before the first copy of the call.
+; returns a0 = 0, LD_ERR_FORMAT or LD_ERR_RANGE. Uses a2-a7 and t0-t6
+
+module_check:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    call asset_select                   ; a2 = asset length
+
+    ; the 8-byte asset header: all 0
+    li t0, MPUC_HEADER_SIZE
+    bltu a2, t0, module_check_format
+    li a0, 0
+    call asset_word
+    bnez a0, module_check_format
+    li a0, 4
+    call asset_word
+    bnez a0, module_check_format
+
+    li a3, MPUC_HEADER_SIZE             ; a3 = offset of the section header
+module_check_section:
+    beq a3, a2, module_check_ok         ; the sections fill the asset exactly
+    sub t0, a2, a3
+    li t1, SEC_HEADER_SIZE
+    bltu t0, t1, module_check_format    ; no room for a header
+
+    ; kind 1-4, flags and reserved 0
+    addi a0, a3, SEC_KIND
+    call asset_word
+    srli t0, a0, 8
+    bnez t0, module_check_format
+    addi a5, a0, -1                     ; a5 = kind - 1
+    li t0, SEC_BSS
+    bgeu a5, t0, module_check_format
+    addi a0, a3, SEC_LOAD
+    call asset_word
+    mv a6, a0                           ; a6 = load address
+    addi a0, a3, SEC_SIZE
+    call asset_word
+    mv a7, a0                           ; a7 = size
+
+    ; [load, load + size) inside the window of the kind, no overflow
+    add t0, a6, a7
+    bltu t0, a6, module_check_range
+    la t1, section_windows
+    slli t2, a5, 3
+    add t1, t1, t2
+    lw t2, 0(t1)
+    lw t3, 4(t1)
+    bltu a6, t2, module_check_range
+    bgtu t0, t3, module_check_range
+
+    ; next section: after the header, and the padded data (none for .bss)
+    addi a3, a3, SEC_HEADER_SIZE
+    li t0, SEC_BSS - 1
+    bne a5, t0, module_check_data
+    andi t0, a6, 3                      ; .bss is zeroed by words: load 4-aligned
+    bnez t0, module_check_format
+    j module_check_section
+module_check_data:
+    addi t0, a7, 3
+    andi t0, t0, -4
+    sub t1, a2, a3
+    bgtu t0, t1, module_check_format    ; data past the asset
+    add a3, a3, t0
+    j module_check_section
+
+module_check_ok:
+    li a0, 0
+    j module_check_done
+module_check_format:
+    li a0, LD_ERR_FORMAT
+    j module_check_done
+module_check_range:
+    li a0, LD_ERR_RANGE
+module_check_done:
+    lw ra, 12(sp)
+    addi sp, sp, 16
+    ret
+
+;----- module_copy(a0 = id): copies a checked code module (14 3.10 step 3)
+; Kinds 1-3: one DMA channel 0 per section; SRC = id, SRC_OFFSET = data offset
+; in the asset (8 + header offset), DST = load, LEN = size.
+; Kind 4 (.bss): sw zero per 4 bytes, for (size + 3)/4 words, MPRV off
+; (MPRV is 0 on the syscall path: trap.s clears it after every MPRV access).
+; A size-0 section is skipped (DMA LEN 0 is refused).
+; The asset is left in the window.
+; returns a0 = 0, or the DMA error code of a refused start
+
+module_copy:
+    addi sp, sp, -32
+    sw ra, 28(sp)
+    sw s0, 24(sp)
+    sw s1, 20(sp)
+    sw s2, 16(sp)
+    sw s3, 12(sp)
+    sw s4, 8(sp)
+    sw s5, 4(sp)
+    mv s0, a0                           ; s0 = asset id
+    call asset_select                   ; a2 = asset length
+    mv s1, a2                           ; s1 = asset length
+    li s5, MPUC_HEADER_SIZE             ; s5 = offset of the next section header
+
+module_copy_section:
+    li a0, 0
+    beq s5, s1, module_copy_done
+    addi a0, s5, SEC_LOAD
+    call asset_word
+    mv s4, a0                           ; s4 = load address
+    addi a0, s5, SEC_SIZE
+    call asset_word
+    mv s3, a0                           ; s3 = size (preserved: the zero loop uses t3)
+    addi s2, s5, SEC_HEADER_SIZE        ; s2 = offset of the next byte in the asset
+
+    addi a0, s5, SEC_KIND
+    call asset_word
+    andi t0, a0, 0xFF                   ; t0 = kind
+    li t1, SEC_BSS
+    bne t0, t1, module_copy_dma         ; kind != .bss: DMA
+
+    ; kind == .bss: zero it, one sw per 4 bytes for (size + 3)/4 words, MPRV off
+    beqz s3, module_copy_zero_done      ; size 0: skip
+    li t0, MSTATUS_MPRV
+    csrc CSR_MSTATUS, t0                ; MPRV = 0: defensive, the syscall path already has it
+    addi t2, s3, 3
+    andi t2, t2, -4
+    add t2, t2, s4                      ; t2 = end, load + size rounded up to a word
+    mv a0, s4                           ; load is 4-aligned (module_check)
+module_copy_zero:
+    sw zero, 0(a0)
+    addi a0, a0, 4
+    bltu a0, t2, module_copy_zero
+module_copy_zero_done:
+    mv s5, s2                           ; .bss: header only, no data in the asset
+    j module_copy_section
+
+module_copy_dma:
+    ; size 0: skip (DMA LEN 0 is refused)
+    beqz s3, module_copy_next
+    ; a1 = SRC = id, a2 = SRC_OFFSET = s2, a3 = DST = s4, a4 = LEN = s3
+    li a0, DMA_CART_REGS
+    mv a1, s0
+    mv a2, s2
+    mv a3, s4
+    mv a4, s3
+    li a5, DMA_CTL_START
+    li a6, HW_DMA0
+    call dma_run
+    bnez a0, module_copy_done
+
+module_copy_next:
+    addi t0, s3, 3                      ; padded size of this section's data
+    andi t0, t0, -4
+    add s5, s2, t0                      ; advance past the header + padded data
+    j module_copy_section
+
+module_copy_done:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    lw s4, 8(sp)
+    lw s5, 4(sp)
+    addi sp, sp, 32
+    ret
+
+;----- load_module (0x010, 14 3.10): a0 = asset id
+; Copies a code module (asset of type CODE) into the section windows.
+; The cartridge window of the thread is saved in its ROM state and restored.
+; returns 0, or LD_ERR_*: nothing is copied then. A DMA refused is fatal.
+
+load_module:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    sw s0, 8(sp)
+    sw s1, 4(sp)
+    mv s0, a0                           ; s0 = asset id
+    call loader_lock
+
+    ; s1 = this thread's ROM state: its window is saved there
+    csrr t0, CSR_MHARTID
+    slli t0, t0, RS_THREAD_SHIFT
+    li t1, ROMRAM_STATE + RS_THREADS
+    add s1, t0, t1
+    li t0, CART_REGS
+    lw t1, CART_ASSET(t0)
+    sw t1, RT_CART_ASSET(s1)
+    lw t1, CART_WINDOW_POS(t0)
+    sw t1, RT_CART_WINDOW(s1)
+
+    ; a valid cartridge, an existing id, a CODE entry
+    li a0, LD_ERR_NO_CART
+    lw t1, CART_STATUS(t0)
+    li t2, CART_STATUS_OK
+    bne t1, t2, load_module_end
+    li a0, LD_ERR_ID
+    lw t1, CART_INDX_COUNT(t0)
+    bgeu s0, t1, load_module_end
+    li a0, LD_ERR_TYPE
+    slli t1, s0, INDX_ENTRY_SHIFT
+    li t2, MMAP_CART_HEADER + CH_INDX
+    add t1, t1, t2
+    lw t1, INDX_TYPE(t1)
+    li t2, INDX_CODE
+    bne t1, t2, load_module_end
+
+    mv a0, s0
+    call module_check
+    bnez a0, load_module_end
+    mv a0, s0
+    call module_copy
+    beqz a0, load_module_end
+    mv a1, s0                           ; a0 = DMA error code, ADDR = the asset id
+    j dma_refused
+
+    ; the window back: the asset first, its selection moves the window to 0
+load_module_end:
     li t0, CART_REGS
     lw t1, RT_CART_ASSET(s1)
     sw t1, CART_ASSET(t0)
