@@ -752,7 +752,7 @@ func TestSectionsExportRoundTrip(t *testing.T) {
 		t.Fatalf("main.inc gives shared=0x%08X main=0x%08X:\n%s", shared, mainAddr, incText)
 	}
 
-	modSrc := write("mod.s", ".include \"main.inc\"\n.text\nj entry0\nentry0: la t0, shared\n")
+	modSrc := write("mod.s", ".include \"main.inc\"\n.text\nj entry0\nentry0: la t0, shared\n.data\nlocal: .word 5\n")
 	modOut := filepath.Join(dir, "mod.rscv")
 	run(modSrc, "-o", modOut, "-I", dir, "--sections", "text=0x01C00000,data=0x01500000")
 	chunk, err := os.ReadFile(modOut)
@@ -763,8 +763,9 @@ func TestSectionsExportRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(secs) != 1 || secs[0].Name != ".text" || secs[0].Addr != 0x01C00000 || len(secs[0].Data) != 12 {
-		t.Fatalf("module sections = %+v, want one .text of 12 bytes at 0x01C00000", secs)
+	if len(secs) != 2 || secs[0].Name != ".text" || secs[0].Addr != 0x01C00000 || len(secs[0].Data) != 12 ||
+		secs[1].Name != ".data" || secs[1].Addr != 0x01500000 || len(secs[1].Data) != 4 || secs[1].Data[0] != 5 {
+		t.Fatalf("module sections = %+v, want .text of 12 bytes at 0x01C00000, .data of 4 bytes at 0x01500000", secs)
 	}
 	word := func(i int) uint32 {
 		d := secs[0].Data[4*i:]

@@ -327,10 +327,10 @@ dma_run_done:
     mv a0, t1
     ret
 
-;----- mpuc_select(a0 = asset id): puts the asset in the window of the thread
+;----- asset_select(a0 = asset id): puts the asset in the window of the thread
 ; returns a2 = the asset length. Uses t0, t1
 
-mpuc_select:
+asset_select:
     li t0, CART_REGS
     li t1, CART_ASSET_IN_USE
     or t1, t1, a0
@@ -348,7 +348,7 @@ mpuc_select:
 mpuc_check:
     addi sp, sp, -16
     sw ra, 12(sp)
-    call mpuc_select                    ; a2 = asset length
+    call asset_select                    ; a2 = asset length
 
     ; the 8-byte asset header: all 0
     li t0, MPUC_HEADER_SIZE
@@ -434,7 +434,7 @@ mpuc_copy:
     sw s4, 8(sp)
     sw s5, 4(sp)
     mv s0, a0                           ; s0 = asset id
-    call mpuc_select
+    call asset_select
     mv s1, a2                           ; s1 = asset length
     li s5, MPUC_HEADER_SIZE             ; s5 = offset of the next section header
 
@@ -623,14 +623,14 @@ load_mpuc_end:
     ret
 
 ;----- module_check(a0 = id): checks of a code module, before any copy (14 3.10)
-; The asset is left in the window (mpuc_select puts it there). Every section is
+; The asset is left in the window (asset_select puts it there). Every section is
 ; checked before the first copy of the call.
 ; returns a0 = 0, LD_ERR_FORMAT or LD_ERR_RANGE. Uses a2-a7 and t0-t6
 
 module_check:
     addi sp, sp, -16
     sw ra, 12(sp)
-    call mpuc_select                    ; a2 = asset length
+    call asset_select                    ; a2 = asset length
 
     ; the 8-byte asset header: all 0
     li t0, MPUC_HEADER_SIZE
@@ -722,7 +722,7 @@ module_copy:
     sw s4, 8(sp)
     sw s5, 4(sp)
     mv s0, a0                           ; s0 = asset id
-    call mpuc_select                    ; a2 = asset length
+    call asset_select                    ; a2 = asset length
     mv s1, a2                           ; s1 = asset length
     li s5, MPUC_HEADER_SIZE             ; s5 = offset of the next section header
 

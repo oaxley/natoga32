@@ -22,7 +22,8 @@ type sectionWindow struct {
 	start, end int64  // end is the first address past the window
 }
 
-// sectionWindows lists the windows --sections can place a section in
+// sectionWindows lists the windows of the cartridge sections: --sections
+// places a section in it, and checkSectionSizes keeps it there
 var sectionWindows = []sectionWindow{
 	{"text", ".text", MMAP_CODE, MMAP_CODE + MMAP_CODE_SIZE},
 	{"data", ".data", MMAP_DATA, MMAP_DATA + MMAP_DATA_SIZE},
