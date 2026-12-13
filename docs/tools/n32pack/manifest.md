@@ -21,6 +21,7 @@ Every path in it is relative to the directory of the manifest (an absolute path 
 | `rscv` | string | yes | | Path of the `RSCV` chunk file, written by `n32asm -f rscv`. |
 | `dsym` | string | no | none | Path of the `dSYM` chunk file, written by `n32asm --sym`. |
 | `entry` | string | no | the first `.text` section | The RISC-V entry point, see below. |
+| `overlay` | object | no | none | The overlay starts of the code modules, see [Overlay](#overlay). |
 | `assets` | array of objects | no | `[]` | The asset chunks, see [Assets](#assets). |
 
 How the fields reach the cartridge:
@@ -49,6 +50,21 @@ Notes:
   - anything else: a label, looked up in the `dSYM` chunk. The `dsym` field is then required.
 - The entry point must be 4-byte aligned and inside a `.text` section. A label of another section is refused.
 
+### Overlay
+
+`overlay` splits each section window into a resident part (the main program) and an overlay part (the code modules, see [Writing a code module](../../rom/modules.md)):
+
+```json
+"overlay": { "text": "0x01B00000", "data": "0x01500000", "rodata": "0x01300000", "bss": "0x01100000" }
+```
+
+- The keys are `text`, `data`, `rodata` and `bss`, each optional. Another key is refused.
+- Each value is a string `"0x…"`, a multiple of 4, inside the window of its section.
+- Every section of `RSCV` must end at or before the overlay start of its kind. A section of size 0 never fails.
+- Every section of a `CODE` asset must start at or after the overlay start of its kind.
+- Kinds without a key are not checked.
+- The overlay goes nowhere in the cartridge: the boot ROM does not know it.
+
 ## Assets
 
 Each element of `assets` is an object:
@@ -56,7 +72,7 @@ Each element of `assets` is an object:
 | Field | Type | Required | Default | Rule |
 |-------|------|----------|---------|------|
 | `name` | string | yes | | `[A-Z][A-Z0-9_]*`, unique in the manifest. It becomes `ASSET_<name>` in `assets.inc`. |
-| `type` | string | yes | | One of the 14 asset chunk types: `TILS` `TMAP` `TPAL` `TMAT` `SPRS` `SOAM` `SPAL` `SMAT` `FNTS` `FPAL` `ATRK` `AIFM` `APCM` `MPUC`. An `ATRK` asset made from a `.mod` file is converted to an `N32T` track; an `APCM` asset made from a mono 8 or 16-bit `.wav` file is converted to an `N32S` sample. An `AIFM` asset must be an `N32F` FM patch: `n32pack` checks its magic, version, every field range and the macros that follow the patch, then copies it as it is. Other files are copied as they are. See [Audio assets](#audio-assets). |
+| `type` | string | yes | | One of the 15 asset chunk types: `TILS` `TMAP` `TPAL` `TMAT` `SPRS` `SOAM` `SPAL` `SMAT` `FNTS` `FPAL` `ATRK` `AIFM` `APCM` `MPUC` `CODE`. An `ATRK` asset made from a `.mod` file is converted to an `N32T` track; an `APCM` asset made from a mono 8 or 16-bit `.wav` file is converted to an `N32S` sample. An `AIFM` asset must be an `N32F` FM patch: `n32pack` checks its magic, version, every field range and the macros that follow the patch, then copies it as it is. Other files are copied as they are. See [Audio assets](#audio-assets). |
 | `slot` | integer | no | `0` | 0 to 65535 (u16). |
 | `format` | integer | no | `0` | 0 to 255 (u8). |
 | `count` | integer | no | `0` | 0 to 65535 (u16). |
@@ -66,7 +82,7 @@ Each element of `assets` is an object:
 
 - The file holds only the payload.
   n32pack writes the 8-byte header (slot, format, count) before it, see [Asset chunks](../../console/cartridge/chunks.md#asset-chunks).
-- The meaning of `slot`, `format`, `count` is free for the game. The payload is reserved, except for `MPUC` and the audio assets, see below.
+- The meaning of `slot`, `format`, `count` is free for the game. The payload is reserved, except for `MPUC`, `CODE` and the audio assets, see below.
 - The asset files are read only when the cartridge is written (`-o`), not for `-inc`.
 - The order of the array is the order of the chunks, and it gives the asset ids.
 
@@ -114,6 +130,18 @@ n32pack checks:
 
 `boot: true` marks the program for the boot loader, which loads it into the MPU before the game starts.
 Only `MPUC` entries with the boot flag are loaded by the boot loader; for the other kinds the flag is set in `INDX` but currently ignored.
+
+### CODE assets
+
+A `CODE` asset is a code module: its file is the output of `n32asm -f rscv`, usually with `--sections`.
+n32pack checks:
+
+- `slot`, `format` and `count` are 0, and `boot` is false.
+- The file is a list of sections in the `RSCV` format, with kinds 1 to 4 (`.text`, `.data`, `.rodata`, `.bss`). A module with no `.text` is accepted.
+- Each section lies inside its window, and no two sections overlap.
+- With an `overlay`, each section starts at or after the overlay start of its kind.
+
+n32pack does not check that two modules agree with each other: they all load at the same addresses, and each one replaces the previous one.
 
 ## assets.inc
 
@@ -195,6 +223,10 @@ Some messages, as n32pack prints them (`n32pack: <file>: <message>`):
 | Label without `dsym` | `entry "main": no dsym file given` |
 | Unknown label | `entry "x": unknown symbol` |
 | Bad entry point | `entry 0x... is not 4-byte aligned`, `entry 0x... is not in a .text section` |
+| Bad overlay | `overlay text "x" must be a hexadecimal address "0x…"`, `overlay text 0x... is not 4-byte aligned`, `overlay text 0x... is outside the .text window ...`, `json: unknown field "code"` |
+| Main program in the overlay | `RSCV: section 0 ends past its overlay start 0x...` |
+| Module below the overlay | `CODE: section 0 (.text at 0x...) starts before its overlay start 0x...` |
+| Bad `CODE` entry | `asset "X": CODE asset: slot, format and count must be 0`, `asset "X": CODE asset: boot must be false` |
 
 ## See also
 

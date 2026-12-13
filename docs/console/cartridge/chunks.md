@@ -1,6 +1,6 @@
 # Cartridge chunks
 
-This page gives the data layout of the chunks that carry the game: `RSCV` (RISC-V code and data), the asset chunks, `MPUC` (MPU programs), and `dSYM` (debug symbols).
+This page gives the data layout of the chunks that carry the game: `RSCV` (RISC-V code and data), the asset chunks, `MPUC` (MPU programs), `CODE` (code modules), and `dSYM` (debug symbols).
 
 The file header, the chunk layout, `IHDR`, `INDX` and `IEND` are in [File format](file-format.md).
 All values are little-endian.
@@ -8,8 +8,8 @@ All values are little-endian.
 ## Who checks what
 
 The cartridge device checks the chain of chunks, not their content (see [Insertion](insertion.md#what-the-device-checks)).
-The content of `RSCV`, `MPUC` and `dSYM` is checked by `n32pack` when it packs the cartridge.
-The device never looks at it, and a bad `RSCV` or `MPUC` is not an error of the device.
+The content of `RSCV`, `MPUC`, `CODE` and `dSYM` is checked by `n32pack` when it packs the cartridge.
+The device never looks at it, and a bad `RSCV`, `MPUC` or `CODE` is not an error of the device.
 
 ## RSCV
 
@@ -65,8 +65,8 @@ The boot ROM checks these sections and copies them at boot, before the game star
 
 ## Asset chunks
 
-The asset chunks are `TILS`, `TMAP`, `TPAL`, `TMAT`, `SPRS`, `SOAM`, `SPAL`, `SMAT`, `FNTS`, `FPAL`, `ATRK`, `AIFM`, `APCM` and `MPUC`.
-`n32pack` accepts these 14 types in a manifest.
+The asset chunks are `TILS`, `TMAP`, `TPAL`, `TMAT`, `SPRS`, `SOAM`, `SPAL`, `SMAT`, `FNTS`, `FPAL`, `ATRK`, `AIFM`, `APCM`, `MPUC` and `CODE`.
+`n32pack` accepts these 15 types in a manifest.
 Each one starts with the same 8-byte header, followed by the payload:
 
 | Offset | Size | Field |
@@ -80,7 +80,7 @@ Each one starts with the same 8-byte header, followed by the payload:
 
 The slot, the format and the count are numbers that `n32pack` copies from the manifest.
 Their meaning, the payload format and the destination of an asset are reserved: nothing in the console uses them.
-The exceptions are `MPUC` and the audio assets: their payloads are defined below.
+The exceptions are `MPUC`, `CODE` and the audio assets: their payloads are defined below.
 
 Example, the asset chunk `TILS` of the sample cartridge: the header is `00 00 04 00 01 00 00 00` (slot 0, format 4, count 1), then the bytes of the asset file.
 
@@ -121,6 +121,18 @@ Example, the payload of `tools/n32mpu/testdata/dot.s`:
 | P | `01 00 0000`, `0x0000_0000`, `0x0000_0048` | 9 instructions, 72 bytes |
 | X | `02 00 0000`, `0x0001_0040`, `0x0000_0010` | 4 floats, at word 16 |
 | Y | `03 00 0000`, `0x0002_0000`, `0x0000_0010` | 4 floats |
+
+## CODE
+
+`CODE` is an asset chunk that holds a code module, written by `n32asm -f rscv --sections`. A game loads it with the [`load_module`](../../rom/syscalls.md#load_module-0x010) syscall, see [Writing a code module](../../rom/modules.md).
+
+- The 8-byte asset header has slot, format, flags and count at 0.
+- The payload is a list of sections in the `RSCV` layout above, kinds `0x01` to `0x04`, each inside the window of its kind.
+- Unlike `RSCV`, `.text` is not required: a module may hold only data.
+- A `.bss` section has no data: `load_module` writes zeros there.
+
+`n32pack` also checks the sections against the manifest `overlay`, see [n32pack manifest: Overlay](../../tools/n32pack/manifest.md#overlay).
+The boot ROM checks the windows, the kinds, the flags, the reserved bytes and the size again, and also that a `.bss` start is a multiple of 4. It does not check overlaps.
 
 ## Audio assets
 

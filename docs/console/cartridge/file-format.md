@@ -86,6 +86,7 @@ The chunk still has to be listed in `INDX`.
 | `FNTS` `FPAL` | critical | 0 or more | Asset chunks |
 | `ATRK` `AIFM` `APCM` | critical | 0 or more | Asset chunks |
 | `MPUC` | critical | 0 or more | Asset chunks: MPU programs |
+| `CODE` | critical | 0 or more | Asset chunks: code modules |
 | `dSYM` | ancillary | 0 or 1 | Debug symbols |
 
 The device does not count the chunks or require one of them, except `IHDR`, `INDX` and `IEND`.

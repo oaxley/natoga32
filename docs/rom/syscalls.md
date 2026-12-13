@@ -1,6 +1,6 @@
 # Boot ROM syscalls
 
-This page describes the calls a game makes to the boot ROM with `ecall`: the calling convention, the numbers, the errors, `sys_info` and `load_mpuc`.
+This page describes the calls a game makes to the boot ROM with `ecall`: the calling convention, the numbers, the errors, `sys_info`, `load_module` and `load_mpuc`.
 
 ## Overview
 
@@ -45,7 +45,7 @@ Example:
 |--------|------|-----------|--------|
 | `0x000` | [`sys_info`](#sys_info-0x000) | `a0` = pointer to a 64-byte struct | 0 |
 | `0x001` to `0x00F` | free | | `BAD SYSCALL` |
-| `0x010` | `load_module` | reserved, see [Reserved numbers](#reserved-numbers) | `BAD SYSCALL` |
+| `0x010` | [`load_module`](#load_module-0x010) | `a0` = asset id | 0, or an `LD_ERR_*` code |
 | `0x011` | [`load_mpuc`](#load_mpuc-0x011) | `a0` = asset id | 0, or an `LD_ERR_*` code |
 | `0x012` and more | free | | `BAD SYSCALL` |
 | `0x100` to `0x1FF` | group 1, memory card: no call in this ROM | | `BAD SYSCALL` |
@@ -71,16 +71,12 @@ The ROM header field `+0x10` points to this table. Games cannot read it: U canno
 
 | Group | Calls | Content |
 |-------|-------|---------|
-| 0 | 18 (`0x000` to `0x011`) | `sys_info` at 0, `load_mpuc` at `0x11`. The other 16 slots are empty |
+| 0 | 18 (`0x000` to `0x011`) | `sys_info` at 0, `load_module` at `0x10`, `load_mpuc` at `0x11`. The other 15 slots are empty |
 | 1 | 0 | none |
 
 The call is a `BAD SYSCALL` when bits 12 to 31 are not 0, the group is 2 or more, the index is not below the number of calls of the group, or the slot is empty.
 
 ### Reserved numbers
-
-`0x010` is reserved for `load_module`, which loads a code module.
-This ROM does not have it: its slot is empty, and a call gives `BAD SYSCALL`.
-`sys_info` tells it: bit 0 of the features is 0.
 
 The memory card calls (`0x100` and more) are not built: group 1 has no call.
 
@@ -94,7 +90,7 @@ The screen shows the address of the game's `ecall` as `PC`, and the game's `ra` 
 | Unknown number | `BAD SYSCALL` | The call number (`a7`), in decimal | `a0` of the call |
 | A game pointer that the game cannot read or write | `LOAD FAULT` or `STORE FAULT` | 5 or 7 | The faulting address |
 | A game pointer that is not a multiple of 4 | `MISALIGNED STORE` | 6 | The pointer |
-| A DMA start of the ROM that is refused during a call | `DMA REFUSED` | The DMA error code | `a0` of the call (the asset id for `load_mpuc`) |
+| A DMA start of the ROM that is refused during a call | `DMA REFUSED` | The DMA error code | `a0` of the call (the asset id for `load_module` and `load_mpuc`) |
 
 A game that calls a number the ROM does not have is broken. Check the ROM with `sys_info` first.
 
@@ -125,7 +121,7 @@ Each word is written with the rights of the game: `a0` must be a multiple of 4.
 
 | Feature bit | Mask in `n32sys.inc` | Meaning | This ROM |
 |-------------|----------------------|---------|----------|
-| 0 | `SYS_FEAT_MODULES` (`0x1`) | `load_module` is available | 0 |
+| 0 | `SYS_FEAT_MODULES` (`0x1`) | `load_module` is available | 1 |
 | 1 | `SYS_FEAT_MPUC` (`0x2`) | `load_mpuc` is available | 1 |
 | 2 | `SYS_FEAT_MC` (`0x4`) | Memory card calls are available | 0 |
 
@@ -148,6 +144,78 @@ info:   .space SYS_INFO_SIZE
     lw   t1, SYS_INFO_FEATURES(t0)
     andi t1, t1, SYS_FEAT_MPUC
     beqz t1, no_mpuc
+```
+
+## load_module (0x010)
+
+`load_module` copies a code module, an asset of type `CODE`, into the section windows of the game. `a0` is the asset id.
+It returns 0 when the copy is done, or an error code. On an error nothing is copied: every check runs before the first copy.
+
+A module is assembled at the overlay starts of the game, so loading one replaces the previous one.
+The asset format is in [Chunks: CODE](../console/cartridge/chunks.md#code). How to write and build a module is in [Writing a code module](modules.md).
+
+### Steps
+
+1. It takes the loader lock (see [Loader lock](#loader-lock)).
+2. It saves `CART_ASSET` and `CART_WINDOW_POS` of the calling thread.
+3. It checks the cartridge, the id and the type of the asset.
+4. It checks the asset through the cartridge window:
+   - the 8-byte asset header is all 0;
+   - each section has a kind 1 (`.text`), 2 (`.data`), 3 (`.rodata`) or 4 (`.bss`), its flags byte and reserved bytes 0, and its data, padded to 4 bytes, inside the asset;
+   - each section lies inside the window of its kind, with no 32-bit overflow (the windows are in [Boot ROM: game program](README.md#checks));
+   - a `.bss` section starts on a multiple of 4;
+   - the sections fill the asset exactly. A module with no `.text` (data only) is accepted, and so is one with no section.
+5. It copies each section in order:
+   - kinds 1 to 3: one DMA channel 0 transfer from the asset to the load address;
+   - kind 4: the CPU writes zeros, one word per 4 bytes, so the size is rounded up to a multiple of 4. A module's `.bss` is always zeroed: the previous module left its data there.
+   - A section of size 0 is skipped.
+6. It restores `CART_ASSET` and `CART_WINDOW_POS`, releases the lock, and returns.
+
+- The ROM does not know where the overlay starts: that split is in the manifest, and `n32pack` checks it. The ROM checks only the windows, so a module built for other addresses can overwrite the main program. That is a bug of the game, never a break of the memory rights: the windows hold only game memory.
+- The ROM clears nothing but the module's own `.bss`. Bytes of a previous, larger module stay where they are.
+- The call is synchronous: it returns when the last section is copied.
+
+### Running module code
+
+The copy into `.text` is done by the DMA, started by the ROM in M: the game never writes `.text` (W^X).
+The game must not run module code while `load_module` runs, on any thread: the old code is being replaced.
+A thread that calls into the overlay waits until the call has returned.
+
+### DMA channel 0
+
+Channel 0 is also a channel of the game.
+Before each start, the ROM sleeps on `HW_DMA0` while the channel is busy, as for `load_mpuc` (see [DMA channels](#dma-channels)).
+A refused start is fatal: crash screen `DMA REFUSED` with the DMA error code.
+
+### Time
+
+Each section costs one DMA transfer of channel 0, see [DMA](../console/dma.md), plus the checks, which read each section header through the cartridge window.
+Zeroing `.bss` costs about 3 instructions per 4 bytes.
+Other threads run while the calling thread sleeps on the DMA.
+
+### Errors
+
+| Value | Name in `n32sys.inc` | Meaning |
+|-------|----------------------|---------|
+| −1 | `LD_ERR_NO_CART` | No valid cartridge: `CART_STATUS` is not 3 |
+| −2 | `LD_ERR_ID` | The asset id is not below `CART_INDX_COUNT` |
+| −3 | `LD_ERR_TYPE` | The asset is not a `CODE` asset |
+| −4 | `LD_ERR_FORMAT` | Bad asset: asset header not 0, bad kind, flags or reserved bytes not 0, a section past the end of the asset, sections that do not fill the asset, or a `.bss` start that is not a multiple of 4 |
+| −5 | `LD_ERR_RANGE` | A section is outside the window of its kind |
+
+The checks run in the order of the table, then section by section: the first failure gives the code.
+
+Example, from the test game `tests/cartridge/boot/modgame.s`:
+
+```asm
+.equ OVERLAY_TEXT, MMAP_CODE + 0x0010_0000   ; overlay text start, from the manifest
+
+    li   a0, MOD_A                  ; asset id
+    li   a7, SYS_NR_LOAD_MODULE
+    ecall
+    bnez a0, fail                   ; a0 = 0, or LD_ERR_*
+    li   t0, OVERLAY_TEXT           ; jump table entry 0
+    jalr ra, 0(t0)
 ```
 
 ## load_mpuc (0x011)
@@ -210,7 +278,7 @@ The checks run in the order of the table, then section by section: the first fai
 
 ## Loader lock
 
-The loader routines share the 16 KiB staging buffer, so only one thread runs them at a time.
+`load_module` and `load_mpuc` share the loader state and the 16 KiB staging buffer, so only one thread runs them at a time.
 The lock is a word of the ROM state, at `0x0020_800C`: 0 free, 1 taken.
 
 - A thread that finds the lock taken runs `sleep.t` with the address of the lock word as waitkey, then tests again.
@@ -230,6 +298,8 @@ Any thread can call the ROM. Each thread has its own kernel stack and its own sy
 
 - [Boot ROM](README.md)
 - [Traps](../console/cpu/traps.md)
+- [Writing a code module](modules.md)
+- [Cartridge chunks: CODE](../console/cartridge/chunks.md#code)
 - [Cartridge chunks: MPUC](../console/cartridge/chunks.md#mpuc)
 - [MPU: CPU interface](../console/mpu/cpu-interface.md)
 - [DMA](../console/dma.md)
