@@ -693,7 +693,9 @@ TEST_CASE("Boot ROM load_module", "[rom][syscalls]") {
         REQUIRE(run(cart, SEL_MODULE_BUSY, { { MODULE_ID_ADDR, 1 }, { MODULE_ID2_ADDR, 2 } }, 4) == 0);
         REQUIRE((mem.read32(MODULE_BUSY_OK) & 0xFF01) == 0x0001);   // busy, no error, at the start
         REQUIRE(readBytes(mem, MODULE_OVERLAY_DATA, 8) == fill(8, 0x11));
-        REQUIRE(mem.read8(MODULE_BUSY_DATA + 4095) != 0);           // the game's copy went on to the end
+        // the game's copy went on to the end: 4 KiB of asset 2 (its header, then the section)
+        const auto asset2 = code({ test::rscvSection(2, MODULE_OVERLAY_DATA + 0x100, pattern(8192, 3, 1)) });
+        REQUIRE(readBytes(mem, MODULE_BUSY_DATA, 4096) == std::vector<u8>(asset2.begin(), asset2.begin() + 4096));
     }
 
     SECTION("a load uses less than the 4 KiB kernel stack") {
@@ -762,7 +764,10 @@ TEST_CASE("Boot ROM load_module", "[rom][syscalls]") {
         }
         SECTION("asset header not 0") {
             asset = code({ good });
-            asset[5] = 1;
+            asset[GENERATE(3, 5)] = 1;
+        }
+        SECTION(".bss load not 4-aligned") {
+            asset = code({ good, test::rscvBss(MODULE_OVERLAY_BSS + 2, 4) });
         }
         SECTION("data short by 4 bytes") {
             asset = code({ good, test::rscvSection(2, MODULE_OVERLAY_DATA + 8, fill(8, 0x55)) });
@@ -783,6 +788,9 @@ TEST_CASE("Boot ROM load_module", "[rom][syscalls]") {
         std::vector<u8> bad;
         SECTION(".data below MMAP_DATA") {
             bad = test::rscvSection(2, MMAP_DATA - 4, fill(4, 0x55));
+        }
+        SECTION(".text below MMAP_CODE") {
+            bad = test::rscvSection(1, MMAP_CODE - 4, fill(4, 0x55));
         }
         SECTION(".text past the end of the code window") {
             bad = test::rscvSection(1, 0x0200'0000 - 4, fill(8, 0x55));

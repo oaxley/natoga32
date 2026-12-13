@@ -25,13 +25,12 @@
 .include "n32sys.inc"
 
 .equ OVERLAY_TEXT,   MMAP_CODE + 0x0010_0000   ; overlay start of .text
-.equ OVERLAY_DATA,   MMAP_DATA + 0x0010_0000   ; overlay start of .data
 .equ REGS_SP,        MMAP_STACK_BASE + MMAP_STACK_SLOT_SIZE - 0x100   ; sp of selector 1
 .equ CART_REGS,      IO_BASE + IO_SLOT_CARTRIDGE * IO_SLOT_SIZE
 .equ DMA_CH0,        IO_BASE + IO_SLOT_DMA * IO_SLOT_SIZE + DMA_CH_BASE + DMA_CH_CART * DMA_CH_SIZE
 .equ CH0_BUSY,       IO_BASE + IO_SLOT_DMA * IO_SLOT_SIZE + DMA_CH_BASE + DMA_CH_CART * DMA_CH_SIZE + DMA_STATUS
 
-; .data word keeps the asset id for selector 0
+; .data words, read and written by the test
 .data
 selector:
     .word 0xFFFFFFFF
@@ -126,7 +125,7 @@ select_call:
     ecall
     la t0, result
     sw a0, 0(t0)
-    la t0, CART_REGS
+    li t0, CART_REGS
     lw t1, CART_ASSET(t0)
     la t2, asset_after
     sw t1, 0(t2)

@@ -625,7 +625,7 @@ load_mpuc_end:
 ;----- module_check(a0 = id): checks of a code module, before any copy (14 3.10)
 ; The asset is left in the window (mpuc_select puts it there). Every section is
 ; checked before the first copy of the call.
-; returns a0 = 0, LD_ERR_FORMAT or LD_ERR_RANGE. Uses a2-a6 and t0-t6
+; returns a0 = 0, LD_ERR_FORMAT or LD_ERR_RANGE. Uses a2-a7 and t0-t6
 
 module_check:
     addi sp, sp, -16
@@ -678,7 +678,11 @@ module_check_section:
     ; next section: after the header, and the padded data (none for .bss)
     addi a3, a3, SEC_HEADER_SIZE
     li t0, SEC_BSS - 1
-    beq a5, t0, module_check_section
+    bne a5, t0, module_check_data
+    andi t0, a6, 3                      ; .bss is zeroed by words: load 4-aligned
+    bnez t0, module_check_format
+    j module_check_section
+module_check_data:
     addi t0, a7, 3
     andi t0, t0, -4
     sub t1, a2, a3
@@ -742,16 +746,15 @@ module_copy_section:
     ; kind == .bss: zero it, one sw per 4 bytes for (size + 3)/4 words, MPRV off
     beqz s3, module_copy_zero_done      ; size 0: skip
     li t0, MSTATUS_MPRV
-    csrc CSR_MSTATUS, t0                ; MPRV = 0 (the syscall path already has it)
+    csrc CSR_MSTATUS, t0                ; MPRV = 0: defensive, the syscall path already has it
     addi t2, s3, 3
-    srli t2, t2, 2                      ; t2 = (size + 3) / 4 words
-    mv a0, s4
+    andi t2, t2, -4
+    add t2, t2, s4                      ; t2 = end, load + size rounded up to a word
+    mv a0, s4                           ; load is 4-aligned (module_check)
 module_copy_zero:
-    beqz t2, module_copy_zero_done
     sw zero, 0(a0)
     addi a0, a0, 4
-    addi t2, t2, -1
-    j module_copy_zero
+    bltu a0, t2, module_copy_zero
 module_copy_zero_done:
     mv s5, s2                           ; .bss: header only, no data in the asset
     j module_copy_section
