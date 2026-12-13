@@ -80,7 +80,7 @@ The options are in [n32asm: Code modules](../tools/n32asm/README.md#code-modules
 The main program does not know the labels of a module. By convention, a module starts its `.text` with a jump table:
 entry `n` is the word at `overlay text start + 4 × n`, and holds a `j` to the routine.
 
-Module (`modgame_a.s`):
+Module (`modgame_a.s`, without its `.bss` check):
 
 ```asm
 .include "modgame.inc"          ; bump, counter, result: labels of the main program

@@ -348,7 +348,7 @@ asset_select:
 mpuc_check:
     addi sp, sp, -16
     sw ra, 12(sp)
-    call asset_select                    ; a2 = asset length
+    call asset_select                   ; a2 = asset length
 
     ; the 8-byte asset header: all 0
     li t0, MPUC_HEADER_SIZE
@@ -630,7 +630,7 @@ load_mpuc_end:
 module_check:
     addi sp, sp, -16
     sw ra, 12(sp)
-    call asset_select                    ; a2 = asset length
+    call asset_select                   ; a2 = asset length
 
     ; the 8-byte asset header: all 0
     li t0, MPUC_HEADER_SIZE
@@ -722,7 +722,7 @@ module_copy:
     sw s4, 8(sp)
     sw s5, 4(sp)
     mv s0, a0                           ; s0 = asset id
-    call asset_select                    ; a2 = asset length
+    call asset_select                   ; a2 = asset length
     mv s1, a2                           ; s1 = asset length
     li s5, MPUC_HEADER_SIZE             ; s5 = offset of the next section header
 

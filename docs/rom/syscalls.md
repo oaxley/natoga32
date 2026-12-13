@@ -278,7 +278,7 @@ The checks run in the order of the table, then section by section: the first fai
 
 ## Loader lock
 
-`load_module` and `load_mpuc` share the loader state and the 16 KiB staging buffer, so only one thread runs them at a time.
+`load_module` and `load_mpuc` share the loader state and DMA channel 0, and `load_mpuc` also uses the 16 KiB staging buffer, so only one thread runs them at a time.
 The lock is a word of the ROM state, at `0x0020_800C`: 0 free, 1 taken.
 
 - A thread that finds the lock taken runs `sleep.t` with the address of the lock word as waitkey, then tests again.
