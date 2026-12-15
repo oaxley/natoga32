@@ -180,7 +180,7 @@ The card is queued before the first reset, so it is in the slot at power-on.
 
 ### Changing the card
 
-- **`F12` `E`**: a card in the slot is ejected (`Memory card: <path> ejected`). With an empty slot, the last card file is read again and inserted (`Memory card: <path> inserted`). Nothing happens while an eject is still waiting to be applied.
+- **`F12` `E`**: a card in the slot is ejected (`Memory card: <path> ejected`). With an empty slot, the last card file is read again and inserted (`Memory card: <path> inserted`). Nothing happens while a card change (an eject, an insert or a drop) is still waiting to be applied.
 - **Drag and drop**: a card file dropped on the window replaces the card in the slot, or goes in the empty slot. It becomes the file that `F12` `E` inserts again. A file that cannot be read or has a bad size changes nothing. A drop while a change is still waiting is ignored (`a card change is in progress`).
 - `--memcard-readonly` applies to every card inserted, by `F12` `E` or by a drop.
 - Without `--memcard`, the slot starts empty; a dropped file still goes in.
