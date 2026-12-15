@@ -294,6 +294,16 @@ TEST_CASE("MemcardSlot: a dropped card replaces the one in the slot", "[host][me
         REQUIRE((slotImage(console) == first_img));
         REQUIRE(fs::file_size(bad) == 100);
     }
+    SECTION("dropping the card already in the slot changes nothing (C2)") {
+        // the dropped file is the current one: no eject to removed_, no reload from disk
+        slot.drop(first);
+        REQUIRE_FALSE(slot.pendingRemoval());
+        runFrames(console, slot, 1);
+        REQUIRE((slotImage(console) == first_img));
+        // quit still writes the first card to its own file
+        slot.quit();
+        REQUIRE((readFile(first) == first_img));
+    }
     SECTION("unreadable (missing) file: nothing changes") {
         slot.drop(dir.file("none.n32m"));
         runFrames(console, slot, 1);

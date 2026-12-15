@@ -18,6 +18,9 @@
 #include <fstream>
 #include <random>
 #include <system_error>
+#include <unistd.h>
+
+#include <fcntl.h>
 
 // program-specific includes
 #include "memcard_file.h"
@@ -66,24 +69,60 @@ bool loadCardFile(const std::string& path, std::vector<uint8_t>& out, std::strin
     return true;
 }
 
+// fsync the directory holding a file so a rename into it is durable (rename durability)
+static bool fsyncDirectory(const fs::path& dir, std::string& error);
+
+// fsync a file descriptor, translating a failure into the error string
+static bool fsyncFd(int fd, const std::string& what, std::string& error)
+{
+    if (::fsync(fd) != 0) {
+        std::error_code ec(errno, std::generic_category());
+        error = what + ": " + ec.message();
+        return false;
+    }
+    return true;
+}
+
 bool saveCardFile(const std::string& path, const uint8_t* data, size_t size, std::string& error)
 {
     // temporary file in the same directory, so the rename stays on one file system
     const std::string temp = path + ".tmp";
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            error = temp + ": cannot create the file";
-            return false;
-        }
-        out.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(size));
-        out.close();
-        if (!out) {
-            std::error_code ignored;
-            fs::remove(temp, ignored);
-            error = temp + ": write failed";
-            return false;
-        }
+
+    // open (and create) the temp file, fsync its content before closing it
+    const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        std::error_code ec(errno, std::generic_category());
+        error = temp + ": cannot create the file: " + ec.message();
+        return false;
+    }
+    ssize_t written = ::write(fd, data, size);
+    if (written < 0 || static_cast<size_t>(written) != size) {
+        std::error_code ec(errno, std::generic_category());
+        ::close(fd);
+        std::error_code ignored;
+        fs::remove(temp, ignored);
+        error = temp + ": write failed: " + ec.message();
+        return false;
+    }
+    if (!fsyncFd(fd, temp, error)) {
+        ::close(fd);
+        std::error_code ignored;
+        fs::remove(temp, ignored);
+        return false;
+    }
+    if (::close(fd) != 0) {
+        std::error_code ec(errno, std::generic_category());
+        std::error_code ignored;
+        fs::remove(temp, ignored);
+        error = temp + ": close failed: " + ec.message();
+        return false;
+    }
+
+    // fsync the directory so the rename itself is durable
+    if (!fsyncDirectory(fs::path(path).parent_path(), error)) {
+        std::error_code ignored;
+        fs::remove(temp, ignored);
+        return false;
     }
 
     std::error_code ec;
@@ -94,6 +133,27 @@ bool saveCardFile(const std::string& path, const uint8_t* data, size_t size, std
         error = path + ": " + ec.message();
         return false;
     }
+    return true;
+}
+
+// fsync the directory holding a file so a rename into it is durable (rename durability)
+static bool fsyncDirectory(const fs::path& dir, std::string& error)
+{
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec)) {
+        return true; // nothing to fsync (e.g. an empty parent path)
+    }
+    const int dfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY);
+    if (dfd < 0) {
+        ec.assign(errno, std::generic_category());
+        error = dir.string() + ": cannot open directory: " + ec.message();
+        return false;
+    }
+    if (!fsyncFd(dfd, dir.string(), error)) {
+        ::close(dfd);
+        return false;
+    }
+    ::close(dfd);
     return true;
 }
 
@@ -200,6 +260,12 @@ void MemcardSlot::drop(const std::string& path)
         return;
     }
 
+    // the card already in the slot: no change (refresh only). Do not eject the live
+    // image to removed_ nor reload a stale copy from disk (C2).
+    if (!slot_path_.empty() && path == slot_path_) {
+        return;
+    }
+
     std::vector<uint8_t> data;
     std::string error;
     if (!loadCardFile(path, data, error)) {
@@ -228,21 +294,42 @@ void MemcardSlot::quit()
     // a removed card not taken yet goes to its file; with a change still queued (not applied),
     // the card in the slot is saved to its own file and the queued card is never inserted
     collectChange();
+    // a removal whose save failed is retried once before giving up (C1)
+    if (!pendingRemoved_.empty() && !slot_path_.empty()) {
+        save(slot_path_, pendingRemoved_.data(), pendingRemoved_.size());
+        pendingRemoved_.clear();
+    }
     saveSlotImage();
 }
 
 void MemcardSlot::collectChange()
 {
-    // the card that left the slot goes back to its own file
     size_t size = 0;
-    if (const uint8_t* removed = vc_takeRemovedMemcard(console_, &size)) {
-        save(slot_path_, removed, size);
+
+    // the card that left the slot goes back to its own file;
+    // if a previous save failed, pendingRemoved_ holds it and we retry (C1)
+    const uint8_t* removed = vc_takeRemovedMemcard(console_, &size);
+    bool retry = (removed == nullptr && !pendingRemoved_.empty());
+    if (retry) {
+        removed = pendingRemoved_.data();
+        size = pendingRemoved_.size();
+    }
+    if (removed != nullptr) {
+        if (!save(slot_path_, removed, size)) {
+            // save failed: keep the removed image alive for a retry (do not clear it),
+            // do not advance the slot; next collectChange retries
+            if (!retry) {
+                pendingRemoved_.assign(removed, removed + size);
+            }
+            return;
+        }
         if (pending_ == Pending::Replace) {
             slot_path_ = pending_path_;
         } else {
             slot_path_.clear();
         }
         pending_ = Pending::None;
+        pendingRemoved_.clear();
     }
 
     // a card inserted in an empty slot
@@ -260,13 +347,15 @@ void MemcardSlot::saveSlotImage()
     }
 }
 
-void MemcardSlot::save(const std::string& path, const uint8_t* data, size_t size)
+bool MemcardSlot::save(const std::string& path, const uint8_t* data, size_t size)
 {
     if (read_only_ || path.empty()) {
-        return;
+        return true;
     }
     std::string error;
     if (!saveCardFile(path, data, size, error)) {
         log_ << "Memory card: save failed: " << error << "\n";
+        return false;
     }
+    return true;
 }

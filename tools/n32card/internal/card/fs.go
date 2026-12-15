@@ -409,12 +409,61 @@ func (c *Card) Import(gameID uint64, name string, typ uint8, data []byte, w Bloc
 	return t.finish(seq+1, t.wasDirty)
 }
 
-// drop frees an entry, then its chain (3.13 step 5)
+// chainBlocks returns the blocks of the entry at slot, following its FAT chain.
+func (t *tx) chainBlocks(slot int) ([]uint16, error) {
+	e := parseEntry(slot, t.entry(slot))
+	return t.chain(e.First, e.Size)
+}
+
+// sharedChain reports whether the blocks of the entry at slot are referenced by any
+// other valid entry (a corrupt card can point one entry's chain into another live file's
+// blocks). Freeing such a chain would destroy the other file, so drop() must refuse it.
+func (t *tx) sharedChain(slot int) (bool, error) {
+	blocks, err := t.chainBlocks(slot)
+	if err != nil {
+		return false, err
+	}
+	users := make(map[uint16]int)
+	for s := 0; s < DirEntries; s++ {
+		if s == slot {
+			continue
+		}
+		e := parseEntry(s, t.entry(s))
+		if e.State != StateValid {
+			continue
+		}
+		other, err := t.chainBlocks(s)
+		if err != nil {
+			// an unparseable neighbour is not a live user of these blocks
+			continue
+		}
+		for _, b := range other {
+			users[b]++
+		}
+	}
+	for _, b := range blocks {
+		if users[b] > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// drop frees an entry, then its chain (3.13 step 5). A corrupt card can point one entry's
+// chain into another live file's blocks; freeing it would destroy that file, so drop()
+// refuses to free a shared chain instead.
 func (t *tx) drop(slot int) error {
 	first := get16(t.entry(slot), eFirst)
 	encodeEntry(t.entry(slot), Entry{})
 	if err := t.flushDir(); err != nil {
 		return err
+	}
+	shared, err := t.sharedChain(slot)
+	if err != nil {
+		return err
+	}
+	if shared {
+		return fmt.Errorf("entry %d: chain shared with another file, not freed", slot)
 	}
 	t.freeChain(first)
 	return t.flushFAT()

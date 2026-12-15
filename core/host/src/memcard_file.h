@@ -77,7 +77,8 @@ private:
     // follow the applied change: save a removed card, note the file now in the slot
     void collectChange();
     void saveSlotImage();
-    void save(const std::string& path, const uint8_t* data, size_t size);
+    /// false when the save failed (the caller must keep the removed image for a retry)
+    bool save(const std::string& path, const uint8_t* data, size_t size);
 
     VC_Console_t* console_;
     std::ostream& log_;
@@ -87,4 +88,5 @@ private:
     std::string last_path_;             //< current file: re-inserted by F12 E on an empty slot
     std::string pending_path_;          //< file of the card queued for insertion
     Pending pending_ = Pending::None;
+    std::vector<uint8_t> pendingRemoved_;  //< removed image whose save failed, kept for a retry
 };

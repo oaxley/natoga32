@@ -135,7 +135,10 @@ if(TARGET vc_n32card)
                 --size 16 --serial AB12z --label "TEST CARD" --date 0
         COMMAND ${CMAKE_BINARY_DIR}/n32card format ${VC_N32CARD_IMAGES_DIR}/n32card_128.n32m
                 --size 128 --serial AB12z --label "TEST CARD" --date 0
-        DEPENDS vc_n32card ${CMAKE_BINARY_DIR}/n32card
+        # DEPENDS vc_n32card: a target dependency (works with both Ninja and Makefile
+        # generators). The bare path ${CMAKE_BINARY_DIR}/n32card is produced by a custom
+        # command in tools/, which the Makefile generator cannot find a rule for (L78).
+        DEPENDS vc_n32card
         COMMENT "Formatting memory card images with n32card"
         VERBATIM
     )
