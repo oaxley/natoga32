@@ -85,6 +85,9 @@ add_executable(vctests
     host/test_audio_output.cpp
     host/test_frame_pacer.cpp
     host/test_input_codes.cpp
+    host/test_shortcuts.cpp
+    host/test_memcard_file.cpp
+    ../core/host/src/memcard_file.cpp
 )
 
 # link targets
@@ -362,6 +365,34 @@ if(TARGET vchost)
         set(VC_BAD_CART_CMD "head -c 64 /dev/zero > $0 && exec $<TARGET_FILE:vchost> --rombios ${VC_ROMBIOS_FILE} $0 --frames 5")
         add_test(NAME vchost_invalid_cartridge_boots
             COMMAND /bin/sh -c "${VC_BAD_CART_CMD}" bad_cart.n32)
+
+        # memory card (13 3.10): a missing file is created, formatted, at the size asked
+        set(VC_MEMCARD_CREATE_CMD "rm -f $0 && $<TARGET_FILE:vchost> --rombios ${VC_ROMBIOS_FILE} --memcard $0 --frames 5 && test $(stat -c %s $0) -eq 16777216")
+        add_test(NAME vchost_memcard_created
+            COMMAND /bin/sh -c "${VC_MEMCARD_CREATE_CMD}" memcard_created.n32m)
+        set(VC_MEMCARD_SIZE_CMD "rm -f $0 && $<TARGET_FILE:vchost> --rombios ${VC_ROMBIOS_FILE} --memcard $0 --memcard-size 32 --frames 5 && test $(stat -c %s $0) -eq 33554432")
+        add_test(NAME vchost_memcard_size_32
+            COMMAND /bin/sh -c "${VC_MEMCARD_SIZE_CMD}" memcard_size_32.n32m)
+        set(VC_MEMCARD_BAD_SIZE_CMD "rm -f $0 && exec $<TARGET_FILE:vchost> --rombios ${VC_ROMBIOS_FILE} --memcard $0 --memcard-size 20 --frames 1")
+        add_test(NAME vchost_memcard_bad_size_option
+            COMMAND /bin/sh -c "${VC_MEMCARD_BAD_SIZE_CMD}" memcard_bad_size.n32m)
+        set_tests_properties(vchost_memcard_bad_size_option PROPERTIES WILL_FAIL TRUE)
+        add_test(NAME vchost_memcard_bad_size_option_message
+            COMMAND /bin/sh -c "${VC_MEMCARD_BAD_SIZE_CMD}" memcard_bad_size_msg.n32m)
+        set_tests_properties(vchost_memcard_bad_size_option_message PROPERTIES
+            PASS_REGULAR_EXPRESSION "--memcard-size must be 16, 32, 64 or 128")
+        set(VC_MEMCARD_RO_MISSING_CMD "rm -f $0 && exec $<TARGET_FILE:vchost> --rombios ${VC_ROMBIOS_FILE} --memcard $0 --memcard-readonly --frames 1")
+        add_test(NAME vchost_memcard_readonly_missing
+            COMMAND /bin/sh -c "${VC_MEMCARD_RO_MISSING_CMD}" memcard_ro_missing.n32m)
+        set_tests_properties(vchost_memcard_readonly_missing PROPERTIES WILL_FAIL TRUE)
+        add_test(NAME vchost_memcard_readonly_missing_message
+            COMMAND /bin/sh -c "${VC_MEMCARD_RO_MISSING_CMD}" memcard_ro_missing_msg.n32m)
+        set_tests_properties(vchost_memcard_readonly_missing_message PROPERTIES
+            PASS_REGULAR_EXPRESSION "cannot create a read-only card")
+        set(VC_MEMCARD_BAD_FILE_CMD "head -c 100 /dev/zero > $0 && exec $<TARGET_FILE:vchost> --rombios ${VC_ROMBIOS_FILE} --memcard $0 --frames 1")
+        add_test(NAME vchost_memcard_bad_file
+            COMMAND /bin/sh -c "${VC_MEMCARD_BAD_FILE_CMD}" memcard_bad_file.n32m)
+        set_tests_properties(vchost_memcard_bad_file PROPERTIES WILL_FAIL TRUE)
 
         # run by name through PATH from another directory: the default ROM
         # is still found next to the executable

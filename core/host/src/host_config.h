@@ -30,4 +30,7 @@ struct HostConfig
     bool superscalar = false;   // host-only: window scaled x2
     int frames = 0;             // 0 = windowed, unlimited; N > 0 = headless, N frames
     bool no_audio = false;      // open no audio device (headless runs never open one)
+    std::string memcard;        // memory card file; empty = no card in the slot (13 3.10)
+    bool memcard_readonly = false;  // card inserted write-protected, the file is never written
+    int memcard_size = 16;      // MiB, size of a card created when the file is missing
 };

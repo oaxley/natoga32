@@ -23,6 +23,9 @@ add_executable(vchost
     src/input_codes.h
     src/input_router.h
     src/input_router.cpp
+    src/memcard_file.h
+    src/memcard_file.cpp
+    src/shortcuts.h
 )
 
 # include directories

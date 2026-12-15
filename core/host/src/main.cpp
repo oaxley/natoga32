@@ -88,6 +88,21 @@ int main(int argc, char* argv[])
         .default_value(0)
         .help("Run N frames without a window, then exit (0 = windowed)");
 
+    // memory card (13 3.10)
+    program.add_argument("--memcard")
+        .metavar("FILE")
+        .default_value(std::string{})
+        .help("Memory card file (created formatted when missing)");
+    program.add_argument("--memcard-readonly")
+        .flag()
+        .help("Insert the memory card write-protected; the file is never written");
+    program.add_argument("--memcard-size")
+        .metavar("MIB")
+        .nargs(1)
+        .scan<'i', int>()
+        .default_value(16)
+        .help("Size of a created memory card: 16, 32, 64 or 128 MiB");
+
     // name of the cartridge (optional: without one, the boot screen shows)
     program.add_argument("file")
         .nargs(argparse::nargs_pattern::optional)
@@ -111,8 +126,17 @@ int main(int argc, char* argv[])
     config.superscalar = program.get<bool>("--superscalar");
     config.frames = program.get<int>("--frames");
     config.no_audio = program.get<bool>("--no-audio");
+    config.memcard = program.get<std::string>("--memcard");
+    config.memcard_readonly = program.get<bool>("--memcard-readonly");
+    config.memcard_size = program.get<int>("--memcard-size");
     if (config.frames < 0) {
         std::cerr << "--frames must be >= 0 (got " << config.frames << ")\n";
+        return EXIT_FAILURE;
+    }
+
+    if (config.memcard_size != 16 && config.memcard_size != 32
+        && config.memcard_size != 64 && config.memcard_size != 128) {
+        std::cerr << "--memcard-size must be 16, 32, 64 or 128 (got " << config.memcard_size << ")\n";
         return EXIT_FAILURE;
     }
 

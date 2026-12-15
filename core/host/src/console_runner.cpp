@@ -24,6 +24,7 @@
 #include "audio_output.h"
 #include "frame_pacer.h"
 #include "input_router.h"
+#include "shortcuts.h"
 
 
 //----- constants
@@ -45,6 +46,7 @@ ConsoleRunner::ConsoleRunner(const HostConfig& config)
 
 ConsoleRunner::~ConsoleRunner()
 {
+    memcard_.reset();
     if (console_) {
         vc_destroy(console_);
     }
@@ -71,6 +73,13 @@ bool ConsoleRunner::boot()
         return false;
     }
 
+    // the card is queued now and applied by the reset: in the slot at power-on
+    memcard_ = std::make_unique<MemcardSlot>(console_, std::cerr);
+    if (!config_.memcard.empty()
+        && !memcard_->open(config_.memcard, config_.memcard_readonly, config_.memcard_size)) {
+        return false;
+    }
+
     vc_reset(console_);
     vc_resume(console_);
     return true;
@@ -89,7 +98,9 @@ int ConsoleRunner::runHeadless()
 {
     for (int i = 0; i < config_.frames; ++i) {
         vc_runFrame(console_);
+        memcard_->afterFrame();
     }
+    memcard_->quit();
 
     if (vc_getState(console_) == VC_STATE_ERROR) {
         std::cerr << "Console error: " << vc_getLastError(console_) << "\n";
@@ -149,22 +160,64 @@ int ConsoleRunner::runWindowed()
         uint32_t tex_w = 0, tex_h = 0;
         bool texture_failed = false;
 
+        // F12 prefix: F12 then Q quit, R reset, E card, F12 send F12 (13 3.10)
+        ShortcutPrefix shortcuts(SDLK_F12, SDLK_Q, SDLK_R, SDLK_E);
+        bool drop_text = false;     // the text of a swallowed key never reaches the console
+
         bool running = true;
         while (running) {
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
+                if (event.type == SDL_EVENT_KEY_DOWN) {
+                    if (event.key.repeat) {
+                        if (!shortcuts.armed()) {
+                            input->handleEvent(event);
+                        }
+                        continue;
+                    }
+                    const Shortcut action = shortcuts.keyDown(event.key.key, SDL_GetTicksNS());
+                    drop_text = action != Shortcut::Pass;
+                    switch (action) {
+                        case Shortcut::Pass:
+                        case Shortcut::SendF12:
+                            input->handleEvent(event);
+                            break;
+                        case Shortcut::None:
+                            std::cerr << "F12: Q quit, R reset, E card, F12 send F12\n";
+                            break;
+                        case Shortcut::Quit:
+                            running = false;
+                            break;
+                        case Shortcut::Reset:
+                            vc_reset(console_);
+                            vc_resume(console_);
+                            audio.clear();
+                            break;
+                        case Shortcut::Eject:
+                            memcard_->toggleEject();
+                            break;
+                        case Shortcut::Cancelled:
+                            break;
+                    }
+                    continue;
+                }
+                if (event.type == SDL_EVENT_TEXT_INPUT && (drop_text || shortcuts.armed())) {
+                    continue;
+                }
+                if (event.type == SDL_EVENT_DROP_FILE) {
+                    if (event.drop.data) {
+                        memcard_->drop(event.drop.data);
+                    }
+                    continue;
+                }
                 input->handleEvent(event);
                 if (event.type == SDL_EVENT_QUIT) {
                     running = false;
-                } else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
-                    if (event.key.key == SDLK_ESCAPE) {
-                        running = false;
-                    } else if (event.key.key == SDLK_R) {
-                        vc_reset(console_);
-                        vc_resume(console_);
-                        audio.clear();
-                    }
                 }
+            }
+            shortcuts.tick(SDL_GetTicksNS());
+            if (!running) {
+                break;
             }
 
             // the sound queue says how many console frames this refresh needs (0, 1 or 2):
@@ -172,6 +225,7 @@ int ConsoleRunner::runWindowed()
             const int frames = audio.framesToRun();
             for (int f = 0; f < frames; ++f) {
                 vc_runFrame(console_);
+                memcard_->afterFrame();
                 input->afterFrame();
                 audio.pushFrame(console_);
             }
@@ -215,6 +269,7 @@ int ConsoleRunner::runWindowed()
             }
         }
         input.reset();
+        memcard_->quit();
         if (texture_failed) {
             break;
         }

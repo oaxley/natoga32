@@ -13,9 +13,13 @@
  */
 #pragma once
 
+// standard library headers
+#include <memory>
+
 // program-specific headers
 #include <vc/vc.h>
 #include "host_config.h"
+#include "memcard_file.h"
 
 
 //----- ConsoleRunner
@@ -42,4 +46,5 @@ private:
 
     HostConfig config_;
     VC_Console_t* console_ = nullptr;
+    std::unique_ptr<MemcardSlot> memcard_;  //< card files of the slot (13 3.10)
 };
