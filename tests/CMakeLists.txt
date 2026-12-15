@@ -42,6 +42,7 @@ add_executable(vctests
     libvc/test_mpu_float.cpp
     libvc/test_mpu_vectors.cpp
     libvc/test_input.cpp
+    libvc/test_memcard.cpp
     libvc/test_inputs_rom.cpp
     libvc/test_audio.cpp
     libvc/test_audio_player.cpp
@@ -115,6 +116,28 @@ endif()
 if(TARGET inputs_rom)
     target_compile_definitions(vctests PRIVATE VC_INPUTS_ROM_PATH="${VC_INPUTS_ROM_FILE}")
     add_dependencies(vctests inputs_rom)
+endif()
+
+# memory card images formatted by n32card: formatMemcardImage must give the same bytes (13 3.9)
+if(TARGET vc_n32card)
+    set(VC_N32CARD_IMAGES_DIR ${CMAKE_CURRENT_BINARY_DIR}/memcard)
+    set(VC_N32CARD_IMAGES
+        ${VC_N32CARD_IMAGES_DIR}/n32card_16.n32m
+        ${VC_N32CARD_IMAGES_DIR}/n32card_128.n32m)
+    add_custom_command(
+        OUTPUT ${VC_N32CARD_IMAGES}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${VC_N32CARD_IMAGES_DIR}
+        COMMAND ${CMAKE_BINARY_DIR}/n32card format ${VC_N32CARD_IMAGES_DIR}/n32card_16.n32m
+                --size 16 --serial AB12z --label "TEST CARD" --date 0
+        COMMAND ${CMAKE_BINARY_DIR}/n32card format ${VC_N32CARD_IMAGES_DIR}/n32card_128.n32m
+                --size 128 --serial AB12z --label "TEST CARD" --date 0
+        DEPENDS vc_n32card ${CMAKE_BINARY_DIR}/n32card
+        COMMENT "Formatting memory card images with n32card"
+        VERBATIM
+    )
+    add_custom_target(vctests_memcard_images DEPENDS ${VC_N32CARD_IMAGES})
+    add_dependencies(vctests vctests_memcard_images)
+    target_compile_definitions(vctests PRIVATE VC_N32CARD_IMAGES_DIR="${VC_N32CARD_IMAGES_DIR}")
 endif()
 
 # boot ROM jingle: the committed rom/assets/jingle.n32t is a valid N32T and

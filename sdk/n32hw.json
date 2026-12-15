@@ -559,6 +559,47 @@
       ]
     },
     {
+      "title": "Memory card: registers (MC_ID in page 0, the others in page 1 of IO_SLOT_MEMCARD)",
+      "ref": "13 3.2-3.5",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["MC_ID",                  "0x000",       "page 0, load: MC_ID_VALUE"],
+        ["MC_STATUS",              "0x000",       "page 1, load: MC_STATUS_* bits, error code"],
+        ["MC_COMMAND",             "0x004",       "page 1, store: MC_CMD_*, reads 0"],
+        ["MC_BLOCK",               "0x008",       "page 1, load / store: block number, bits 0-15"],
+        ["MC_BLOCKS",              "0x00C",       "page 1, load: blocks of the card, 0 with no card"],
+        ["MC_LENGTH",              "0x010",       "page 1, load / store: bytes counted by the CRC unit, 1-4096"],
+        ["MC_CRC",                 "0x014",       "page 1, load / store: running CRC-32"]
+      ]
+    },
+    {
+      "title": "Memory card: register bits, commands, error codes and timing",
+      "ref": "13 3.2-3.5",
+      "cxx": "u32",
+      "go": false,
+      "constants": [
+        ["MC_STATUS_PRESENT",      "0x1",         "bit 0: card present"],
+        ["MC_STATUS_BUSY",         "0x2",         "bit 1: command running"],
+        ["MC_STATUS_CHANGED",      "0x4",         "bit 2: card changed, ACK to clear"],
+        ["MC_STATUS_WP",           "0x8",         "bit 3: write-protected"],
+        ["MC_STATUS_ERROR_SHIFT",  "8",           "error code of the last command in bits 8-15"],
+        ["MC_CMD_READ",            "1",           "card block -> page buffer"],
+        ["MC_CMD_WRITE",           "2",           "page buffer -> card block"],
+        ["MC_CMD_FLUSH",           "3",           "ask the host to write the image"],
+        ["MC_CMD_ACK",             "4",           "clear the changed bit, immediate"],
+        ["MC_DEV_ERR_NO_CARD",     "1",           "no card"],
+        ["MC_DEV_ERR_BLOCK",       "2",           "block out of range"],
+        ["MC_DEV_ERR_WP",          "3",           "write-protected"],
+        ["MC_DEV_ERR_COMMAND",     "4",           "bad command"],
+        ["MC_DEV_ERR_CHANGED",     "5",           "card changed, ACK first"],
+        ["MC_BLOCK_SIZE",          "4096",        "bytes per block and of the page buffer"],
+        ["MC_READ_CYCLES",         "10000",       "READ duration"],
+        ["MC_WRITE_CYCLES",        "40000",       "WRITE duration"],
+        ["MC_FLUSH_CYCLES",        "1000",        "FLUSH duration"]
+      ]
+    },
+    {
       "title": "Audio: registers (offsets in page 0 of IO_SLOT_AUDIO)",
       "ref": "10 3.4, 3.5",
       "cxx": "u32",

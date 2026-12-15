@@ -449,6 +449,35 @@
 .equ MPU_ERR_UNDERFLOW,      7                           ; system stack underflow
 .equ MPU_ERR_STOPPED,        8                           ; stopped by the CPU
 
+; Memory card: registers (MC_ID in page 0, the others in page 1 of IO_SLOT_MEMCARD) (13 3.2-3.5)
+.equ MC_ID,      0x000                                   ; page 0, load: MC_ID_VALUE
+.equ MC_STATUS,  0x000                                   ; page 1, load: MC_STATUS_* bits, error code
+.equ MC_COMMAND, 0x004                                   ; page 1, store: MC_CMD_*, reads 0
+.equ MC_BLOCK,   0x008                                   ; page 1, load / store: block number, bits 0-15
+.equ MC_BLOCKS,  0x00C                                   ; page 1, load: blocks of the card, 0 with no card
+.equ MC_LENGTH,  0x010                                   ; page 1, load / store: bytes counted by the CRC unit, 1-4096
+.equ MC_CRC,     0x014                                   ; page 1, load / store: running CRC-32
+
+; Memory card: register bits, commands, error codes and timing (13 3.2-3.5)
+.equ MC_STATUS_PRESENT,     0x1                          ; bit 0: card present
+.equ MC_STATUS_BUSY,        0x2                          ; bit 1: command running
+.equ MC_STATUS_CHANGED,     0x4                          ; bit 2: card changed, ACK to clear
+.equ MC_STATUS_WP,          0x8                          ; bit 3: write-protected
+.equ MC_STATUS_ERROR_SHIFT, 8                            ; error code of the last command in bits 8-15
+.equ MC_CMD_READ,           1                            ; card block -> page buffer
+.equ MC_CMD_WRITE,          2                            ; page buffer -> card block
+.equ MC_CMD_FLUSH,          3                            ; ask the host to write the image
+.equ MC_CMD_ACK,            4                            ; clear the changed bit, immediate
+.equ MC_DEV_ERR_NO_CARD,    1                            ; no card
+.equ MC_DEV_ERR_BLOCK,      2                            ; block out of range
+.equ MC_DEV_ERR_WP,         3                            ; write-protected
+.equ MC_DEV_ERR_COMMAND,    4                            ; bad command
+.equ MC_DEV_ERR_CHANGED,    5                            ; card changed, ACK first
+.equ MC_BLOCK_SIZE,         4096                         ; bytes per block and of the page buffer
+.equ MC_READ_CYCLES,        10000                        ; READ duration
+.equ MC_WRITE_CYCLES,       40000                        ; WRITE duration
+.equ MC_FLUSH_CYCLES,       1000                         ; FLUSH duration
+
 ; Audio: registers (offsets in page 0 of IO_SLOT_AUDIO) (10 3.4, 3.5)
 .equ AUDIO_ID,          0x000                            ; load: AUDIO_ID_VALUE
 .equ AUDIO_ERROR,       0x004                            ; load: code bits 0-7, voice bits 8-15 (0xFF = none); any store clears it

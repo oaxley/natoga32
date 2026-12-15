@@ -18,6 +18,8 @@ set(VC_SOURCES
     src/core/crc32.cpp
     src/core/dma/dma.cpp
     src/core/input/input.cpp
+    src/core/memcard/format.cpp
+    src/core/memcard/memcard.cpp
     src/core/memory/memory.cpp
     src/core/mpu/mpu.cpp
     src/core/mpu/mpu_decode.cpp
@@ -55,6 +57,8 @@ set(VC_HEADERS
     src/core/crc32.h
     src/core/dma/dma.h
     src/core/input/input.h
+    src/core/memcard/format.h
+    src/core/memcard/memcard.h
     src/core/memory/memory.h
     src/core/memory/zones.h
     src/core/mpu/mpu.h
