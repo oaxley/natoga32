@@ -164,6 +164,61 @@ uint32_t vc_getCartridgeStatus(VC_Console_t* console);
 uint32_t vc_getCartridgeAssetCount(VC_Console_t* console);
 
 
+//----- Memory card (13 3.10)
+
+/**
+ * Insert a memory card (the image is copied). The change is applied at the next frame boundary
+ * of vc_runFrame() or at vc_reset(); a card already in the slot is removed first
+ * @param console Console handle
+ * @param data Card image
+ * @param size Size of the image: 16, 32, 64 or 128 MiB
+ * @param read_only true = write-protected card
+ * @return true if queued, false on a bad size or an uninitialized console (nothing queued)
+ */
+bool vc_insertMemcard(VC_Console_t* console, const uint8_t* data, size_t size, bool read_only);
+
+/**
+ * Remove the memory card. Applied at the next frame boundary or vc_reset(); the image is then
+ * given back by vc_takeRemovedMemcard()
+ * @param console Console handle
+ */
+void vc_removeMemcard(VC_Console_t* console);
+
+/**
+ * Get the image of the card in the slot, as written by the program so far
+ * @param console Console handle
+ * @param size Receives the size in bytes, 0 with no card (may be null)
+ * @return Pointer to the image, valid until the card leaves the slot; null with no card
+ */
+const uint8_t* vc_getMemcardImage(VC_Console_t* console, size_t* size);
+
+/**
+ * Tell whether a FLUSH command ended on a writable card since the last call: the host should
+ * save the image now
+ * @param console Console handle
+ * @return true once per FLUSH
+ */
+bool vc_takeMemcardFlush(VC_Console_t* console);
+
+/**
+ * Take the image of the card removed at the last applied removal
+ * @param console Console handle
+ * @param size Receives the size in bytes, 0 when null is returned (may be null)
+ * @return Pointer to the image, valid until the next call; null when no card was removed
+ */
+const uint8_t* vc_takeRemovedMemcard(VC_Console_t* console, size_t* size);
+
+/**
+ * Format a blank memory card image (date 0); needs no console
+ * @param buffer Image to format
+ * @param size Size of the image: 16, 32, 64 or 128 MiB
+ * @param serial Serial number, bits 31-30 must be 0
+ * @param label Card label, at most 32 bytes; null = empty
+ * @return false on a bad size, serial or label (buffer untouched)
+ */
+bool vc_formatMemcardImage(uint8_t* buffer, size_t size, uint32_t serial, const char* label);
+
+
 //----- Execution control functions
 
 /**

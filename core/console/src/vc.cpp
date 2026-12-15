@@ -19,6 +19,7 @@
 #include "core/cpu/cpu.h"
 #include "core/cpu/cpu_thread.h"
 #include "core/memory/memory.h"
+#include "core/memcard/format.h"
 #include "console.h"
 
 // C++ to C bridge structure
@@ -145,6 +146,78 @@ uint32_t vc_getCartridgeAssetCount(VC_Console_t* console)
         return 0;
     }
     return console->ptr->getCartridgeAssetCount();
+}
+
+
+//----- Memory card functions
+
+namespace
+{
+
+// the memory card device of an initialized console, or nullptr
+vc::Memcard* memcardOf(VC_Console_t* console)
+{
+    if (!console || !console->ptr || console->ptr->getState() == vc::ConsoleState::Uninitialized) {
+        return nullptr;
+    }
+    return &console->ptr->getMemcard();
+}
+
+// stores `bytes` in `size` when not null; returns `data`
+const uint8_t* withSize(const uint8_t* data, size_t bytes, size_t* size)
+{
+    if (size) {
+        *size = data ? bytes : 0;
+    }
+    return data;
+}
+
+} // namespace
+
+bool vc_insertMemcard(VC_Console_t* console, const uint8_t* data, size_t size, bool read_only)
+{
+    vc::Memcard* card = memcardOf(console);
+    if (!card || !data) {
+        return false;
+    }
+    return card->queueInsert(data, size, read_only);
+}
+
+void vc_removeMemcard(VC_Console_t* console)
+{
+    if (vc::Memcard* card = memcardOf(console)) {
+        card->queueRemove();
+    }
+}
+
+const uint8_t* vc_getMemcardImage(VC_Console_t* console, size_t* size)
+{
+    vc::Memcard* card = memcardOf(console);
+    size_t bytes = 0;
+    const uint8_t* data = card ? card->image(bytes) : nullptr;
+    return withSize(data, bytes, size);
+}
+
+bool vc_takeMemcardFlush(VC_Console_t* console)
+{
+    vc::Memcard* card = memcardOf(console);
+    return card && card->takeFlush();
+}
+
+const uint8_t* vc_takeRemovedMemcard(VC_Console_t* console, size_t* size)
+{
+    vc::Memcard* card = memcardOf(console);
+    const std::vector<vc::u8>* removed = card ? card->takeRemoved() : nullptr;
+    return withSize(removed ? removed->data() : nullptr, removed ? removed->size() : 0, size);
+}
+
+bool vc_formatMemcardImage(uint8_t* buffer, size_t size, uint32_t serial, const char* label)
+{
+    if (!buffer) {
+        return false;
+    }
+    return vc::formatMemcardImage(std::span<vc::u8>(buffer, size), serial,
+                                  label ? std::string_view(label) : std::string_view(), 0);
 }
 
 
