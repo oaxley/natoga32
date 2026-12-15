@@ -277,7 +277,7 @@ func cmdList(pos []string, _ map[string]string, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "%d of %d data blocks free, next sequence %d\n",
 		c.FreeHint(), l.Blocks-l.DataStart, c.NextSeq())
 	for _, e := range c.List() {
-		fmt.Fprintf(stdout, "%#016x %-8s %10d seq %-6d crc %08x %s\n",
+		fmt.Fprintf(stdout, "0x%016x %-8s %10d seq %-6d crc %08x %s\n",
 			e.GameID, typeName(e.Type), e.Size, e.Seq, e.CRC, e.Name)
 	}
 	return nil

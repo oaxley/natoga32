@@ -202,3 +202,32 @@ func TestUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestSmallGameIDRoundTrip(t *testing.T) {
+	path := formatted(t)
+	dir := filepath.Dir(path)
+	in := filepath.Join(dir, "in.bin")
+	if err := os.WriteFile(in, []byte("small id"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "import", path, "0x0000000000000001", "f", "save", in)
+	out := mustRun(t, "ls", path)
+	var id string
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasSuffix(line, " f") {
+			id = strings.Fields(line)[0]
+		}
+	}
+	if id != "0x0000000000000001" {
+		t.Fatalf("ls prints game ID %q, want 0x0000000000000001:\n%s", id, out)
+	}
+	outFile := filepath.Join(dir, "out.bin")
+	mustRun(t, "export", path, id, "f", outFile)
+	if string(read(t, outFile)) != "small id" {
+		t.Error("exported bytes differ")
+	}
+	mustRun(t, "rm", path, id, "f")
+	if code, _, errOut := run(t, "rm", path, id, "f"); code != 1 || !strings.Contains(errOut, "0x0000000000000001") {
+		t.Errorf("rm of a missing file: exit %d, message %q", code, errOut)
+	}
+}

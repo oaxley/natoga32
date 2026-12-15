@@ -302,7 +302,7 @@ func (c *Card) Export(gameID uint64, name string) ([]byte, error) {
 	t := c.begin(nil)
 	slot := t.find(gameID, name)
 	if slot < 0 {
-		return nil, fmt.Errorf("%w: %#016x %q", ErrNotFound, gameID, name)
+		return nil, fmt.Errorf("%w: 0x%016x %q", ErrNotFound, gameID, name)
 	}
 	e := parseEntry(slot, t.entry(slot))
 	blocks, err := t.chain(e.First, e.Size)
@@ -425,7 +425,7 @@ func (c *Card) Remove(gameID uint64, name string, w BlockWriter) error {
 	t := c.begin(w)
 	slot := t.find(gameID, name)
 	if slot < 0 {
-		return fmt.Errorf("%w: %#016x %q", ErrNotFound, gameID, name)
+		return fmt.Errorf("%w: 0x%016x %q", ErrNotFound, gameID, name)
 	}
 	if err := t.setDirty(); err != nil {
 		return err
