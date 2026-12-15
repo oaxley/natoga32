@@ -4,7 +4,7 @@ This page describes the DMA: its channels, registers, checks, timing and end eve
 
 ## Overview
 
-The DMA is the only block-copy engine of the console. It copies cartridge assets into RAM or VRAM, and memory to memory.
+The DMA is the only block-copy engine of the console. It copies cartridge assets into RAM or VRAM, memory to and from the memory card and the MPU, and memory to memory.
 It runs **alongside the CPU**: the thread that starts a copy goes on, or sleeps until the end event, and the other threads keep running.
 
 | Feature | Summary |
@@ -26,13 +26,12 @@ The constants of this page (register offsets, bits, error codes) are in `sdk/n32
 | Channel | Name | Source | Destination |
 |---------|------|--------|-------------|
 | 0 | `DMA_CH_CART` | Cartridge asset: id and offset in the asset | Memory |
-| 1 | `DMA_CH_CARD` | Memory card (not built) | Memory, or the memory card |
+| 1 | `DMA_CH_CARD` | Memory, or the page buffer of the memory card | The page buffer, or memory |
 | 2 | `DMA_CH_MPU` | Memory, or MPU memory | MPU memory, or memory |
 | 3 | `DMA_CH_MEM` | Memory | Memory |
 
-The memory card is not built: a start on channel 1 fails with code 8.
+Channel 1 copies between memory and the 4 KiB page buffer of the memory card, in either direction, see [Channel 1: the memory card](#channel-1-the-memory-card). It is M only: a thread in U gets code 10.
 Channel 2 copies between memory and the MPU memories P, X and Y, in either direction, see [Channel 2: the MPU](#channel-2-the-mpu).
-Channel 1 is M only: a thread in U gets code 10.
 
 **Memory** is the RAM zones of the [memory map](memory-map.md): the game sections, the heap, the stacks, Video RAM, Audio RAM, and in M the ROM RAM and Card RAM.
 The rights of the zone apply:
@@ -54,8 +53,8 @@ Channel group, offsets from `0x020 + n × 0x20`:
 
 | Offset | Register | Access | Content |
 |--------|----------|--------|---------|
-| `+0x00` | `DMA_SRC` | load, store | Channel 0: asset id. Channel 3: source address |
-| `+0x04` | `DMA_SRC_OFFSET` | load, store | Channel 0: offset in the asset. Channel 3: must be 0 |
+| `+0x00` | `DMA_SRC` | load, store | Channel 0: asset id. Channels 1 and 2: memory address (memory to device), else 0. Channel 3: source address |
+| `+0x04` | `DMA_SRC_OFFSET` | load, store | Channel 0: offset in the asset. Channels 1 and 2: offset in the device memory. Channel 3: must be 0 |
 | `+0x08` | `DMA_DST` | load, store | Destination address |
 | `+0x0C` | `DMA_LEN` | load, store | Length in bytes, 1 to 2^32 − 1 |
 | `+0x10` | `DMA_CTL` | load, store | Bit 0: start (write 1, reads 0). Bit 1: direction, channels 1 and 2 only (1 = memory to device). Bits 2-31 reserved, 0 |
@@ -90,11 +89,34 @@ In this order, the first failure wins:
 | 6 | Channel 0: `SRC_OFFSET + LEN` is not past the end of the asset | 6 |
 | 7 | Every byte of the source range is memory the mode may read | 3 |
 | 8 | Every byte of the destination range is memory the mode may write | 4 |
+| 9 | Channels 1 and 2: the device range is allowed, see below | 9 |
 
-Code 9 (device range) is used by the memory card and the MPU: on channel 2, the MPU range is not inside one MPU memory, or is P as a source.
+| Code | Name | Meaning |
+|------|------|---------|
+| 8 | `DMA_ERR_NO_DEVICE` | The device of channel 1 or 2 is missing. The console always has both, so a program never sees it |
+| 9 | `DMA_ERR_DEVICE_RANGE` | Channel 1: `SRC_OFFSET + LEN` is past 4,096, the end of the page buffer. Channel 2: the MPU range is not inside one MPU memory, or is P as a source |
+| 10 | `DMA_ERR_MODE` | Channel 1 started by a thread in U |
+
+Check 1b looks at the mode of the thread, not at the effective mode: a thread in M with `MPRV` = 1 and `MPP` = U may start channel 1, and its memory side is then checked with the rights of U.
 
 A range never wraps past `0xFFFF_FFFF`. It may run from one allowed zone into the next one, but one refused byte refuses the whole copy.
 The checks are done once, at the start: a copy that started can never reach a refused zone.
+
+## Channel 1: the memory card
+
+Channel 1 copies between memory and the 4 KiB page buffer of the [memory card device](memory-card/device.md#page-buffer-and-dma-channel-1). `DMA_CTL` bit 1 gives the direction.
+
+| Bit 1 | Direction | `DMA_SRC` | `DMA_SRC_OFFSET` | `DMA_DST` |
+|-------|-----------|-----------|------------------|-----------|
+| 1 | memory to page buffer | memory address | buffer offset | 0 |
+| 0 | page buffer to memory | 0 | buffer offset | memory address |
+
+- **M only**: a start by a thread in U fails with code 10 (check 1b).
+- The buffer range `[DMA_SRC_OFFSET, DMA_SRC_OFFSET + DMA_LEN)` must end at or before 4,096, else code 9.
+- The unused register must be 0, else code 7.
+- The memory side follows the usual rights of the recorded mode (checks 7 and 8). In M, the ROM RAM and Card RAM are memory too.
+- A missing card does not refuse a copy: the buffer is there with or without a card.
+- The timing is the same as for the other channels: a 4 KiB block takes 1,028 cycles. From the buffer: the buffer is read at the start cycle. To the buffer: the bytes are written at the end cycle, before a memory card command that ends on the same cycle.
 
 ## Channel 2: the MPU
 
@@ -205,6 +227,7 @@ This holds with a duration in `rs2` too. See [Instructions: sleep.t](cpu/instruc
 
 - [Memory map](memory-map.md)
 - [Cartridge](cartridge/README.md)
+- [Memory card device](memory-card/device.md)
 - [Threads](cpu/threads.md)
 - [Instructions](cpu/instructions.md)
 - [MPU](mpu/README.md)

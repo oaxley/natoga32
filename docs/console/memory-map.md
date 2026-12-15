@@ -57,7 +57,7 @@ The addresses and sizes of this page are constants in `sdk/n32hw.json`, see [n32
 | ROM RAM | `0x0020_0000` | `0x0021_FFFF` | 128 KiB | M only, never executable. Kernel stacks at its start, see [Traps](cpu/traps.md#kernel-stacks). Layout in [Boot ROM: ROM RAM](../rom/README.md#rom-ram). |
 | Cartridge Header (CH) | `0x0022_0000` | `0x0022_FFFF` | 64 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
 | Cartridge Window (CW) | `0x0023_0000` | `0x0026_FFFF` | 256 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
-| Card RAM | `0x0027_0000` | `0x0029_FFFF` | 192 KiB | M only, never executable. Reserved for the memory card, not used yet. |
+| Card RAM | `0x0027_0000` | `0x0029_FFFF` | 192 KiB | M only, never executable. Work memory of the boot ROM for the memory card (caches of the card, open files); M may use it as a DMA source and destination. The ROM code that uses it is not built yet. See [Memory card device](memory-card/device.md). |
 | Audio RAM | `0x0030_0000` | `0x003F_FFFF` | 1 MiB | Data of the audio chip: tracks, instruments, samples, the echo buffer. Plain memory, never executable. See [Audio](audio.md#audio-ram). |
 | Video RAM | `0x0040_0000` | `0x007F_FFFF` | 4 MiB | Plain memory, read by the video chip at vblank. See [Video RAM](#video-ram). |
 | Heap | `0x0080_0000` | `0x00FF_FFFF` | 8 MiB | Plain memory. |
@@ -178,6 +178,7 @@ The I/O region holds the registers of the devices. It is not memory: each access
 | 1 | DMA | `0x0800_2000`, see [DMA: registers](dma.md#registers) |
 | 2 | Audio | `0x0800_4000`, see [Audio: registers](audio.md#registers) |
 | 3 | MPU | `0x0800_6000`, see [MPU: registers](mpu/cpu-interface.md#registers) |
+| 4 | Memory card | `0x0800_8000` (`MC_ID` only); the other registers in page 1, `0x0800_9000`, M only. See [Memory card device: registers](memory-card/device.md#registers) |
 | 5 | Cartridge | `0x0800_A000`, see [Registers](cartridge/console-view.md#registers) |
 | 6 | Inputs | `0x0800_C000`, see [Inputs: registers](inputs.md#registers) |
 | Others | Not built | Every access faults |
@@ -232,5 +233,6 @@ M (the boot ROM loader) can write it.
 - [Threads](cpu/threads.md)
 - [Traps](cpu/traps.md)
 - [Cartridge: console view](cartridge/console-view.md)
+- [Memory card device](memory-card/device.md)
 - [Boot ROM](../rom/README.md)
 - [Architecture](../overview/architecture.md)

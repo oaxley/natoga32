@@ -1,6 +1,6 @@
 # vchost
 
-This page describes `vchost`, the host program: its command line, the window, the keys, the headless mode, the frame pacing and the exit codes.
+This page describes `vchost`, the host program: its command line, the window, the keys, the memory card, the headless mode, the frame pacing and the exit codes.
 
 ## Overview
 
@@ -12,8 +12,9 @@ At start-up it does these steps:
 1. It creates and initializes a console.
 2. It loads the boot ROM (`--rombios`, or `rombios.sys` next to the executable).
 3. It loads the cartridge, if a file is given.
-4. It resets the console and resumes it.
-5. It runs the frames, in a window or without one.
+4. It opens the memory card file, if `--memcard` is given, and queues its insertion. See [Memory card](#memory-card).
+5. It resets the console and resumes it: the card is in the slot at power-on.
+6. It runs the frames, in a window or without one.
 
 Without a cartridge, the [boot ROM](../rom/README.md) shows its splash, then the insert screen.
 The build puts `rombios.sys` next to `vchost`, see [Building](../overview/building.md#build-outputs).
@@ -21,7 +22,7 @@ The build puts `rombios.sys` next to `vchost`, see [Building](../overview/buildi
 ## Command line
 
 ```text
-vchost [--help] [--version] [--debug] [--debug-port PORT] [--rombios FILENAME] [--superscalar] [--no-audio] [--frames N] [file]
+vchost [--help] [--version] [--debug] [--debug-port PORT] [--rombios FILENAME] [--superscalar] [--no-audio] [--frames N] [--memcard FILE] [--memcard-readonly] [--memcard-size MIB] [file]
 ```
 
 | Option | Default | Meaning |
@@ -31,6 +32,9 @@ vchost [--help] [--version] [--debug] [--debug-port PORT] [--rombios FILENAME] [
 | `--superscalar` | off | Opens a 1280 x 768 window: the display is scaled x2 |
 | `--no-audio` | off | Opens no audio device. See [Sound](#sound) |
 | `--frames N` | `0` | `N > 0`: run N frames without a window, then exit. `0`: open a window. `N < 0` is an error |
+| `--memcard FILE` | none | Memory card file (`.n32m`). A missing file is created, formatted. Without it, the slot is empty. See [Memory card](#memory-card) |
+| `--memcard-readonly` | off | Insert the card write-protected: the file is never written |
+| `--memcard-size MIB` | `16` | Size of a card file that `--memcard` creates: 16, 32, 64 or 128. Another value is an error |
 | `--debug` | off | Accepted, no effect yet |
 | `--debug-port PORT` | `2600` | Accepted, no effect yet |
 | `-h`, `--help` | | Prints the help and exits |
@@ -52,6 +56,7 @@ build/core/host/vchost game.n32              # with a cartridge
 build/core/host/vchost --superscalar         # 1280 x 768 window
 build/core/host/vchost --frames 60           # headless, 60 frames
 build/core/host/vchost --rombios my.sys      # another boot ROM
+build/core/host/vchost --memcard saves.n32m game.n32   # with a memory card
 ```
 
 ## Cartridge
@@ -90,7 +95,7 @@ The windowed mode starts when `--frames` is 0 (the default).
 One loop turn does these steps:
 
 1. It reads the pending events (keys, close button, gamepads, mouse) and passes the inputs to the console, see [Inputs](#inputs).
-2. It runs one console frame with `vc_runFrame`, then sends the rumble and the mouse capture the program asked for.
+2. It runs one console frame with `vc_runFrame`, then writes the memory card file when needed (see [When the file is written](#when-the-file-is-written)), and sends the rumble and the mouse capture the program asked for.
 3. It copies the framebuffer into an SDL texture and shows it. The texture is created again when the [video mode](../console/video.md#modes) changes the picture size.
 4. It waits for the next frame, see [Frame pacing](#frame-pacing).
 
@@ -99,16 +104,24 @@ The console does not know about the scale.
 
 ### Keys
 
-| Key | Action |
-|-----|--------|
-| `R` | Reset the console and resume it. The key repeat is ignored |
-| `Esc` | Quit |
+The host keys start with `F12`, so every other key goes to the console. `Esc` and `R` are plain console keys.
+
+| Keys | Action |
+|------|--------|
+| `F12` `Q` | Quit |
+| `F12` `R` | Reset the console and resume it, and clear the sound queue |
+| `F12` `E` | Eject the memory card, or insert it again. See [Memory card](#memory-card) |
+| `F12` `F12` | Send `F12` to the console |
+
+- `F12` arms the prefix and prints a reminder on the standard error: `F12: Q quit, R reset, E card, F12 send F12`. The first `F12` never reaches the console.
+- The next key decides. Any other key cancels the prefix and is swallowed: it never reaches the console, its text neither.
+- A key used by the prefix (`F12`, then the deciding key) stays swallowed while it is held: its auto-repeat never reaches the console.
+- With no key 2 seconds after `F12`, the prefix is cancelled.
+- The keys are the key symbols of the layout (`SDLK_Q`, `SDLK_R`, `SDLK_E`).
 
 The close button of the window quits too.
 The reset applies the pending cartridge change as any `vc_reset` does, see [libvc C API](../console/libvc-api.md#lifecycle).
 `vchost` never changes the cartridge after start-up, so a reset checks the same file again.
-
-`R` and `Esc` also reach the console as keys: a program that reads the keyboard sees them.
 
 ## Inputs
 
@@ -141,7 +154,7 @@ build/core/host/vchost --rombios build/core/host/inputs.sys
 It shows the input registers in hex each frame: controller 0 in full, controller 1 buttons, the keyboard, the mouse and the last text entry.
 The typed text appears on the bottom line (letters in capitals, `?` for a character the font cannot draw; Backspace erases, Enter clears).
 A yellow square follows the mouse. On controller 0, holding A runs the heavy motor and B the light one.
-The middle mouse button turns the capture request on and off. `Esc` still quits and `R` still resets.
+The middle mouse button turns the capture request on and off. `F12` `Q` quits and `F12` `R` resets.
 
 Set `VC_INPUT_LOG` to print the gamepad events to the terminal: each gamepad and the controller it takes, each button press and release with the button value sent to the console, and each rumble change.
 
@@ -150,12 +163,53 @@ VC_INPUT_LOG=1 build/core/host/vchost --rombios build/core/host/inputs.sys
 ```
 See [Inputs](../console/inputs.md) for what the program reads.
 
+## Memory card
+
+With `--memcard FILE`, the host keeps one card file for the slot of the console. The [memory card device](../console/memory-card/device.md) works on the image in memory; the host writes it back to the file.
+
+### Opening the card
+
+| Case | What happens |
+|------|--------------|
+| The file exists | It is read whole. Its size must be 16, 32, 64 or 128 MiB. The header is not checked |
+| The file is missing | The host formats a card of `--memcard-size` MiB with a random serial, an empty label and the date 0, writes it, and prints `Memory card: created <path> (<n> MiB)` |
+| The file is missing, with `--memcard-readonly` | `Memory card: <path>: missing file, cannot create a read-only card`, exit 1 |
+| The file cannot be read, or has a bad size | A message on the standard error, exit 1 |
+
+The card is queued before the first reset, so it is in the slot at power-on.
+
+### Changing the card
+
+- **`F12` `E`**: a card in the slot is ejected (`Memory card: <path> ejected`). With an empty slot, the last card file is read again and inserted (`Memory card: <path> inserted`). Nothing happens while an eject is still waiting to be applied.
+- **Drag and drop**: a card file dropped on the window replaces the card in the slot, or goes in the empty slot. It becomes the file that `F12` `E` inserts again. A file that cannot be read or has a bad size changes nothing. A drop while a change is still waiting is ignored (`a card change is in progress`).
+- `--memcard-readonly` applies to every card inserted, by `F12` `E` or by a drop.
+- Without `--memcard`, the slot starts empty; a dropped file still goes in.
+
+The device applies a change at a frame end, and never in the middle of a command, see [Memory card device: card changes](../console/memory-card/device.md#card-changes).
+
+### When the file is written
+
+| When | What is written |
+|------|-----------------|
+| A FLUSH command ended | After the frame: the card in the slot, to its file |
+| A card left the slot (`F12` `E`, or a drop that replaced it) | After the frame where the device applied the change: the removed card, to its own file |
+| Quit (window closed, `F12` `Q`, end of a headless run) | The card in the slot, and a removed card not saved yet. A change still waiting is never applied |
+
+- A write-protected card (`--memcard-readonly`) is never written. A FLUSH on it runs as usual in the console and writes nothing.
+- Each write goes to `<file>.tmp` in the same directory, then renames it over the file: the file on disk is always a whole image. On a failure, the temporary file is removed and `Memory card: save failed: <reason>` is printed; the console goes on.
+- A headless run (`--frames N`) writes the file too, as a window does.
+
+### Known limits
+
+- The host does not call `fsync` before the rename: after a crash of the system (not of `vchost`), the file may be the old one, or empty on some file systems.
+- The temporary file has a fixed name (`<file>.tmp`): two `vchost` on the same card file overwrite each other.
+
 ## Headless mode
 
 `--frames N` with `N > 0` runs without a window.
 The code makes no SDL call in this mode, so it works without a display.
 
-The host calls `vc_runFrame` N times, then checks the console.
+The host calls `vc_runFrame` N times, writing the memory card file as in a window, then saves the card and checks the console.
 The exit code is 0 if the console is not in the Error state, and 1 otherwise.
 For example, a ROM that traps without a handler gives `Console error: CPU halted due to exception`.
 The console state and the errors are described in [libvc C API](../console/libvc-api.md#state-and-errors).
@@ -174,7 +228,7 @@ After each frame, it pushes the 800 frames of sound the console made with `vc_ge
 - The amount queued paces the console frames (see [Frame pacing](#frame-pacing)): 2 to 3 frames of sound stay queued, so the stream does not run empty.
 - If the stream runs empty anyway (the host is too slow, for example), SDL plays silence.
 - If more than 4 frames of sound (3,200 stereo frames, about 67 ms) are queued, the host clears the queue before it pushes: the sound catches up with the picture.
-- `R` (reset) clears the queue too.
+- `F12` `R` (reset) clears the queue too.
 - With no audio device, or a device that does not start, the host prints `No audio output (<reason>), running silent` (or `Audio device did not start`) and runs without sound.
 - `--no-audio` opens no device. The console still makes its samples.
 
@@ -247,14 +301,16 @@ In the timer case the host prints `VSync unavailable (<reason>), using a timer a
 
 | Code | Case |
 |------|------|
-| 0 | Normal exit: the window was closed or `Esc` was pressed, or a headless run ended without a console error. `--help` and `--version` too |
-| 1 | The console cannot start, the ROM or the cartridge cannot be loaded, `--frames` is negative, the command line is bad, an SDL call fails, or a headless run ends in the Error state |
+| 0 | Normal exit: the window was closed or `F12` `Q` was pressed, or a headless run ended without a console error. `--help` and `--version` too |
+| 1 | The console cannot start, the ROM or the cartridge cannot be loaded, the memory card cannot be opened (see [Opening the card](#opening-the-card)), `--frames` is negative, `--memcard-size` is not 16, 32, 64 or 128, the command line is bad, an SDL call fails, or a headless run ends in the Error state |
 
 The error messages go to the standard error.
 
 ## Tests
 
 `ctest` runs `vchost` headless: a missing ROM, a negative `--frames`, a missing cartridge, a ROM that traps, an invalid cartridge (the boot ROM still starts), the default ROM found through `PATH`, and 5 frames with the boot ROM, with and without `--superscalar`.
+The memory card tests check a created card file of 16 and 32 MiB, a bad `--memcard-size`, a missing file with `--memcard-readonly`, and a file of a bad size.
+The F12 prefix and the card files have unit tests in `tests/host/test_shortcuts.cpp` and `tests/host/test_memcard_file.cpp`.
 The frame pacer has its own unit tests in `tests/host/test_frame_pacer.cpp`.
 See [Building](../overview/building.md#tests).
 
@@ -263,5 +319,7 @@ See [Building](../overview/building.md#tests).
 - [Boot ROM](../rom/README.md)
 - [libvc C API](../console/libvc-api.md)
 - [Cartridge insertion](../console/cartridge/insertion.md)
+- [Memory card device](../console/memory-card/device.md)
+- [n32card](../tools/n32card.md)
 - [Architecture](../overview/architecture.md)
 - [Building](../overview/building.md)

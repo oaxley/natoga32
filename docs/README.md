@@ -13,7 +13,7 @@ The project has four parts:
 - `libvc`: the emulated console, a C++20 library with a C API (`core/console`).
 - `vchost`: an SDL3 program that runs the console in a window (`core/host`).
 - a boot ROM, written in assembly (`rom/`).
-- three Go tools, `n32asm` (assembler), `n32mpu` (MPU assembler) and `n32pack` (cartridge packer), with their shared front end `n32asmlib` (`tools/`).
+- four Go tools, `n32asm` (assembler), `n32mpu` (MPU assembler), `n32pack` (cartridge packer) and `n32card` (memory card tool), with the shared front end `n32asmlib` of the assemblers (`tools/`).
 
 ## What works today
 
@@ -21,16 +21,18 @@ The project has four parts:
 - A 64 MiB memory map with per-zone access rights, and an I/O region for the device registers.
 - A cartridge device: the console checks a `.n32` file at reset, reads its chunk index and exposes it through a header zone, registers and a window inside one asset per thread.
 - A video chip: 4 screen modes, framebuffers A and B with double buffering, 4 tile backgrounds (plain or affine), 2,048 sprites with a pixel budget, a GP buffer, a text layer, blending, a viewport and a raster table.
-- A DMA: 4 channels running alongside the CPU, cartridge assets, MPU memory and memory to memory, with the rights of the starting mode and an end event per channel.
+- A DMA: 4 channels running alongside the CPU, cartridge assets, memory card, MPU memory and memory to memory, with the rights of the starting mode and an end event per channel.
+- A memory card device: 4 KiB block READ, WRITE and FLUSH commands with a CRC unit, card changes at a frame boundary, `HW_MEMCARD`.
 - An MPU: a maths coprocessor with 32-bit floats, its own program and X / Y memories, running alongside the CPU and called through a mailbox.
 - An audio chip: 8 FM voices and 16 sample voices, 4 players for MOD, FM and mixed tracks with macros, an echo, stereo 48 kHz output through SDL3.
 - A boot ROM: a splash with a logo fade-in and a jingle, cartridge checks and stop screens, the load of the game program and of the boot MPU programs, the start of the game in U mode, two syscalls (`sys_info`, `load_mpuc`) and a crash screen.
-- `vchost`: window or headless run at 18 MHz and 60 fps, with the boot ROM and a cartridge given on the command line.
+- `vchost`: window or headless run at 18 MHz and 60 fps, with the boot ROM, a cartridge and a memory card file given on the command line, F12 host keys, card eject and drag and drop.
 - `n32asm`: assembler and disassembler with a preprocessor, and the `rscv` and `rom` outputs.
 - `n32mpu`: assembler of the MPU, with an include file of its labels for the RISC-V code and a listing.
 - `n32pack`: builds a `.n32` cartridge from a JSON manifest, the chunks of `n32asm`, the MPU programs of `n32mpu` and asset files, and converts `.mod` and `.wav` files for the audio chip.
+- `n32card`: formats, lists, checks and repairs memory card images, and imports, exports and removes their files.
 
-Everything else (memory card, code modules) is not built and is not documented here.
+Everything else (the boot ROM filesystem and its memory card syscalls, code modules) is not built and is not documented here.
 
 ## Pages
 
@@ -53,6 +55,14 @@ Everything else (memory card, code modules) is not built and is not documented h
 | [DMA](console/dma.md) | Channels, registers, checks and error codes, timing, end event, waiting for a copy |
 | [Inputs](console/inputs.md) | Controllers, keyboard and text codes, mouse, light guns, the latch at vblank |
 | [Audio](console/audio.md) | Audio RAM, voices, players, track, FM patch and sample formats, macros, echo, mixing, errors, `HW_AUDIOn` |
+
+### Memory card
+
+| Page | Content |
+|------|---------|
+| [Memory card](console/memory-card/README.md) | What the memory card is and how the parts fit |
+| [Format](console/memory-card/format.md) | Block layout, header, serial number, FAT, directory, crash-safe write order, check |
+| [Device](console/memory-card/device.md) | Registers, page buffer, commands, errors, CRC unit, card changes, reset, `HW_MEMCARD`, timing |
 
 ### MPU
 
@@ -95,7 +105,7 @@ Everything else (memory card, code modules) is not built and is not documented h
 
 | Page | Content |
 |------|---------|
-| [vchost](host/vchost.md) | The host program: command line, window, keys, headless mode, frame pacing, exit codes |
+| [vchost](host/vchost.md) | The host program: command line, window, F12 keys, memory card files, headless mode, frame pacing, exit codes |
 
 ### Tools
 
@@ -110,6 +120,7 @@ Everything else (memory card, code modules) is not built and is not documented h
 | [n32mpu](tools/n32mpu/README.md) | The MPU assembler: options, checks, the `MPUC` payload, the include file, float constants |
 | [n32pack](tools/n32pack/README.md) | The cartridge packer: build, options, place in the cartridge build, checks |
 | [n32pack manifest](tools/n32pack/manifest.md) | The JSON manifest and the `assets.inc` file |
+| [n32card](tools/n32card.md) | The memory card tool: commands, exit codes, examples |
 | [n32asmlib](tools/n32asmlib.md) | The assembler front end shared by n32asm and n32mpu |
 | [n32hwgen](tools/n32hwgen.md) | The hardware constants: `sdk/n32hw.json` and the files generated from it |
 

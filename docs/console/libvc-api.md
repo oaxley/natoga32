@@ -148,6 +148,23 @@ A host that records these calls per frame and makes them again before the same f
 The chip makes 800 frames per `vc_runFrame`. libvc keeps the newest 48,000 frames (1 s): when the host does not read them, the oldest are dropped.
 The samples are the same on every run, so a headless host or a test can compare them exactly. See [Audio](audio.md).
 
+## Memory card
+
+The host owns the card files: libvc keeps the image of the card in memory, and tells the host when to save it.
+An insert or a remove only **queues** the change. The [memory card device](memory-card/device.md#card-changes) applies it at the end of the next `vc_runFrame` (before `HW_VBLANK`), or at `vc_reset`; a command that runs at that frame end delays the change to a later frame end.
+
+| Function | What it does |
+|----------|--------------|
+| `bool vc_insertMemcard(console, data, size, read_only)` | Queues the insertion of a card. The image is copied. `read_only` = write-protected card. A card already in the slot is removed first. Returns `false`, nothing queued, if `data` is `NULL`, `size` is not 16, 32, 64 or 128 MiB, or the console is not initialized. The header is not checked. |
+| `void vc_removeMemcard(console)` | Queues the removal of the card. The last insert or remove queued before the change is applied wins. |
+| `const uint8_t* vc_getMemcardImage(console, size)` | The image of the card in the slot, as the program wrote it so far, and its size in `*size` (`size` may be `NULL`). `NULL` and 0 with no card. Valid until the card leaves the slot. |
+| `bool vc_takeMemcardFlush(console)` | `true` once for each FLUSH command that ended on a writable card since the last call: save `vc_getMemcardImage` to the file now. A FLUSH on a write-protected card never sets it. |
+| `const uint8_t* vc_takeRemovedMemcard(console, size)` | The image of the card that the last applied change took out of the slot, and its size. `NULL` and 0 when no card left the slot since the last call. The pointer is valid until the next call. A reset does not drop it. |
+| `bool vc_formatMemcardImage(buffer, size, serial, label)` | Formats a blank card in `buffer` (16, 32, 64 or 128 MiB), with the date 0. `serial`: bits 31-30 must be 0. `label`: at most 32 bytes, `NULL` = empty. Needs no console. Returns `false` on a bad size, serial or label, and leaves `buffer` untouched. The bytes are the same as `n32card format` with `--date 0`. |
+
+A host calls `vc_takeMemcardFlush` and `vc_takeRemovedMemcard` after each frame, and saves a removed card to the file it came from.
+See [vchost: memory card](../host/vchost.md#memory-card) for one way to do it.
+
 ## Memory, CPU and thread inspection
 
 These functions are for debugging. They do not run any cycle.

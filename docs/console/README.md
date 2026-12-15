@@ -14,6 +14,7 @@ This page describes the NATOGA32 console as a program sees it, and links to the 
 | Inputs | 4 controllers, a keyboard, a mouse and 2 light guns, latched once per frame at vblank. |
 | MPU | A maths coprocessor with 32-bit floats and its own program, running alongside the CPU. |
 | Audio chip | 8 FM voices and 16 sample voices, 4 track players and an echo, mixed to stereo 48 kHz. The host plays the sound. |
+| Memory card | A card image of 16 to 128 MiB, read and written by 4 KiB blocks, M only. The host keeps the card file. |
 
 There is no operating system. The boot ROM runs first, and a program talks to the hardware by reading and writing memory and CSR registers.
 
@@ -53,7 +54,7 @@ See the [libvc C API](libvc-api.md) for the functions, and [vchost](../host/vcho
 
 ## The DMA
 
-The DMA has 4 channels. Channel 0 copies a part of a cartridge asset into memory, channel 3 copies memory to memory.
+The DMA has 4 channels. Channel 0 copies a part of a cartridge asset into memory, channel 1 copies to and from the memory card, channel 2 to and from the MPU, channel 3 copies memory to memory.
 A copy runs alongside the CPU and ends with the event `HW_DMAn`. See [DMA](dma.md).
 
 ## The audio chip
@@ -71,6 +72,11 @@ The host passes their state at any time; the device latches it at each vblank, b
 The MPU is a second processor for floating-point maths: the CPU has no floats.
 The game loads a routine into it with DMA channel 2, passes parameters in a mailbox, starts it, and sleeps on `HW_MPU` until it halts. See [MPU](mpu/README.md).
 
+## The memory card
+
+The memory card device reads and writes one 4 KiB block of the card at a time, into a page buffer that DMA channel 1 copies to and from memory. A command ends with `HW_MEMCARD`.
+Only M reaches it: the boot ROM will give games their files through syscalls. See [Memory card](memory-card/README.md).
+
 ## See also
 
 - [Memory map](memory-map.md)
@@ -79,6 +85,7 @@ The game loads a routine into it with DMA channel 2, passes parameters in a mail
 - [DMA](dma.md)
 - [Inputs](inputs.md)
 - [MPU](mpu/README.md)
+- [Memory card](memory-card/README.md)
 - [CPU](cpu/README.md)
 - [Cartridge](cartridge/README.md)
 - [Boot ROM](../rom/README.md)
