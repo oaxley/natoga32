@@ -14,12 +14,15 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
 #include <vector>
 
 #include "instruction_test.h"
 #include "core/cpu/csr.h"
 #include "core/memcard/memcard.h"
 #include "core/memcard/format.h"
+#include "core/dma/dma.h"
+#include "core/cartridge/cartridge.h"
 #include "vc/exceptions.h"
 #include "vc/events.h"
 
@@ -233,4 +236,47 @@ TEST_CASE("Memory card page faults when no card device is attached", "[memcard][
 
     test.run(LW_X3_X1, IO_MEMCARD + MC_ID);
     REQUIRE(test.cause() == CPU_LOAD_ACCESS_FAULT);
+}
+
+TEST_CASE("DMA end before card end on one cycle (13 3.3)", "[memcard][dma]") {
+    MemcardCpuTest test;
+    Dma dma;
+    Cartridge no_cart;
+    dma.setMemcard(&test.card);
+    test.sched.setDma(&dma);
+
+    // a READ of block 0 started at cycle 100
+    const u64 end = 100 + MC_READ_CYCLES;
+    bool event = false;
+    REQUIRE(test.card.writeRegister(IO_PAGE_SIZE + MC_COMMAND, 4, MC_CMD_READ, Mode::M, 100, event));
+    REQUIRE(test.card.nextEndCycle() == end);
+
+    // a channel-1 copy RAM -> page buffer of the whole block, ending on the same cycle
+    for (u32 i = 0; i < MC_BLOCK_SIZE; ++i) {
+        test.mem.write8(MMAP_HEAP + i, 0xEE);
+    }
+    const u64 start = end - DMA_SETUP_CYCLES - MC_BLOCK_SIZE / 4;
+    const DmaStart info{ Mode::M, Mode::M, 0, start, test.mem, no_cart };
+    u32 dma_event = 0;
+    const u32 ch = DMA_CH_BASE + DMA_CH_CARD * DMA_CH_SIZE;
+    REQUIRE(dma.writeRegister(ch + DMA_SRC, 4, MMAP_HEAP, info, dma_event));
+    REQUIRE(dma.writeRegister(ch + DMA_LEN, 4, MC_BLOCK_SIZE, info, dma_event));
+    REQUIRE(dma.writeRegister(ch + DMA_CTL, 4, DMA_CTL_START | DMA_CTL_DIR, info, dma_event));
+    REQUIRE(dma.errorCode(DMA_CH_CARD) == 0);
+    REQUIRE(dma.endCycle(DMA_CH_CARD) == end);
+
+    SchedEvents out;
+    test.sched.startOfCycle(end, test.mem, false, out);
+    REQUIRE(out.count == 2);
+    REQUIRE(out.list[0] == HW_DMA0 + DMA_CH_CARD);         // the DMA end first
+    REQUIRE(out.list[1] == HW_MEMCARD);
+
+    // the READ end ran last: the buffer holds block 0
+    size_t size = 0;
+    const u8* image = test.card.image(size);
+    REQUIRE(image != nullptr);
+    std::vector<u8> buf(MC_BLOCK_SIZE);
+    test.card.readBuffer(0, buf);
+    REQUIRE(std::equal(buf.begin(), buf.end(), image));
+    REQUIRE(std::any_of(buf.begin(), buf.end(), [](u8 b) { return b != 0xEE; }));
 }

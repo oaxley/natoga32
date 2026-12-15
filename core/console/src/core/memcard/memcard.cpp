@@ -14,6 +14,7 @@
 
 // standard library headers
 #include <algorithm>
+#include <cassert>
 #include <cstring>
 
 // program-specific headers
@@ -252,11 +253,13 @@ const std::vector<u8>* Memcard::takeRemoved()
 
 void Memcard::readBuffer(u32 offset, std::span<u8> out) const
 {
+    assert(offset <= MC_BLOCK_SIZE && out.size() <= MC_BLOCK_SIZE - offset);
     std::memcpy(out.data(), buffer_.data() + offset, out.size());
 }
 
 void Memcard::writeBuffer(u32 offset, std::span<const u8> in)
 {
+    assert(offset <= MC_BLOCK_SIZE && in.size() <= MC_BLOCK_SIZE - offset);
     std::memcpy(buffer_.data() + offset, in.data(), in.size());
 }
 

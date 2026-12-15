@@ -71,6 +71,7 @@ bool Console::initialize()
         scheduler_.setMemcard(&memcard_);
         cpu_->setScheduler(&scheduler_);
         dma_.setMpu(&mpu_);
+        dma_.setMemcard(&memcard_);
 
         // Set state to ready
         state_ = ConsoleState::Ready;

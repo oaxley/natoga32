@@ -18,6 +18,7 @@
 #include "core/memory/memory.h"
 #include "core/cartridge/cartridge.h"
 #include "core/mpu/mpu.h"
+#include "core/memcard/memcard.h"
 #include "cartridge_builder.h"
 
 using namespace vc;
@@ -322,7 +323,7 @@ TEST_CASE("DMA errors", "[dma]") {
         t.refused(DMA_CH_MPU, MMAP_HEAP, 0, MMAP_HEAP + 0x1000, 4, DMA_ERR_CTL, DMA_CTL_START | DMA_CTL_DIR); // DST on memory -> device
     }
 
-    SECTION("code 8: no memory card device yet, no MPU attached") {
+    SECTION("code 8: no memory card device attached, no MPU attached") {
         t.refused(DMA_CH_CARD, 0, 0, MMAP_HEAP, 4, DMA_ERR_NO_DEVICE);
         t.refused(DMA_CH_MPU, MMAP_HEAP, 0, 0, 4, DMA_ERR_NO_DEVICE, DMA_CTL_START | DMA_CTL_DIR);
     }
@@ -413,12 +414,14 @@ TEST_CASE("DMA rights in M", "[dma][privilege]") {
     DmaTest t;
     const u32 heap = MMAP_HEAP;
 
-    SECTION("ROM RAM, Card RAM, every stack and the ROM as a source are allowed") {
+    SECTION("ROM RAM, Card RAM, every stack and the ROM as a source are allowed; Card RAM as a destination") {
         REQUIRE(t.start(DMA_CH_MEM, MMAP_ROM_BOOT_LOADER, 0, MMAP_ROM_RAM, 16) == 0);
         t.dma.process(DMA_NO_END - 1, t.mem);
         REQUIRE(t.start(DMA_CH_MEM, MMAP_CARD_RAM, 0, STACK_BOTTOM(5), 16) == 0);
         t.dma.process(DMA_NO_END - 1, t.mem);
         REQUIRE(t.start(DMA_CH_MEM, heap, 0, MMAP_CODE, 16) == 0);
+        t.dma.process(DMA_NO_END - 1, t.mem);
+        REQUIRE(t.start(DMA_CH_MEM, heap, 0, MMAP_CARD_RAM + MMAP_CARD_RAM_SIZE - 16, 16) == 0);  // Card RAM destination
     }
 
     SECTION("ROM as a destination, device zones and guards are still refused") {
@@ -569,4 +572,163 @@ TEST_CASE("DMA reset drops a transfer to the MPU", "[dma][mpu]") {
     t.dma.reset();
     REQUIRE(t.dma.process(DMA_NO_END - 1, t.mem) == 0);
     REQUIRE(t.mpu.x()[0] == 0);
+}
+
+
+namespace
+{
+
+// a DMA with the memory card as the device of channel 1 (13 3.3)
+struct DmaCardTest : DmaTest
+{
+    Memcard card;
+
+    DmaCardTest()
+    {
+        dma.setMemcard(&card);
+    }
+
+    // fill the page buffer with first, first + 1, ...
+    void fillBuffer(u8 first)
+    {
+        std::vector<u8> bytes(MC_BLOCK_SIZE);
+        for (u32 i = 0; i < MC_BLOCK_SIZE; ++i) {
+            bytes[i] = static_cast<u8>(first + i);
+        }
+        card.writeBuffer(0, bytes);
+    }
+
+    std::vector<u8> buffer()
+    {
+        std::vector<u8> bytes(MC_BLOCK_SIZE);
+        card.readBuffer(0, bytes);
+        return bytes;
+    }
+};
+
+constexpr u32 TO_CARD = DMA_CTL_START | DMA_CTL_DIR;
+
+} // namespace
+
+
+TEST_CASE("DMA channel 1 buffer to RAM and RAM to buffer (13 3.3)", "[dma][memcard]") {
+    DmaCardTest t;
+
+    SECTION("the whole buffer to RAM, read at the start") {
+        t.fillBuffer(0x20);
+        REQUIRE(t.start(DMA_CH_CARD, 0, 0, MMAP_HEAP, MC_BLOCK_SIZE) == 0);
+        const u64 end = t.cycle + DMA_SETUP_CYCLES + MC_BLOCK_SIZE / 4;
+        REQUIRE(t.dma.endCycle(DMA_CH_CARD) == end);
+        t.fillBuffer(0x90);                                 // changed after the start: not copied
+        REQUIRE(t.dma.process(end - 1, t.mem) == 0);
+        REQUIRE(t.mem.read8(MMAP_HEAP) == 0);
+        REQUIRE(t.dma.process(end, t.mem) == (1u << DMA_CH_CARD));
+        REQUIRE(t.equals(MMAP_HEAP, MC_BLOCK_SIZE, 0x20));
+        REQUIRE(t.error(DMA_CH_CARD) == 0);
+    }
+
+    SECTION("the whole buffer from RAM, written at the end") {
+        t.fill(MMAP_HEAP, MC_BLOCK_SIZE, 0x30);
+        REQUIRE(t.start(DMA_CH_CARD, MMAP_HEAP, 0, 0, MC_BLOCK_SIZE, TO_CARD) == 0);
+        const u64 end = t.cycle + DMA_SETUP_CYCLES + MC_BLOCK_SIZE / 4;
+        REQUIRE(t.dma.endCycle(DMA_CH_CARD) == end);
+        t.fill(MMAP_HEAP, MC_BLOCK_SIZE, 0x70);             // changed after the start: not copied
+        REQUIRE(t.dma.process(end - 1, t.mem) == 0);
+        REQUIRE(t.buffer()[0] == 0);
+        REQUIRE(t.dma.process(end, t.mem) == (1u << DMA_CH_CARD));
+        const auto buf = t.buffer();
+        for (u32 i = 0; i < MC_BLOCK_SIZE; ++i) {
+            CAPTURE(i);
+            REQUIRE(buf[i] == static_cast<u8>(0x30 + i));
+        }
+    }
+
+    SECTION("offset 100, 200 bytes both ways") {
+        t.fillBuffer(0x01);
+        REQUIRE(t.start(DMA_CH_CARD, 0, 100, MMAP_HEAP + 1, 200) == 0);
+        REQUIRE(t.dma.endCycle(DMA_CH_CARD) == t.cycle + DMA_SETUP_CYCLES + 50);
+        t.dma.process(t.dma.endCycle(DMA_CH_CARD), t.mem);
+        REQUIRE(t.equals(MMAP_HEAP + 1, 200, 0x01 + 100));
+        REQUIRE(t.mem.read8(MMAP_HEAP + 201) == 0);
+
+        t.fill(MMAP_HEAP + 0x1000, 200, 0xA0);
+        REQUIRE(t.start(DMA_CH_CARD, MMAP_HEAP + 0x1000, 100, 0, 200, TO_CARD) == 0);
+        t.dma.process(t.dma.endCycle(DMA_CH_CARD), t.mem);
+        const auto buf = t.buffer();
+        REQUIRE(buf[99] == static_cast<u8>(0x01 + 99));     // untouched around
+        REQUIRE(buf[300] == static_cast<u8>(0x01 + 300));
+        for (u32 i = 0; i < 200; ++i) {
+            CAPTURE(i);
+            REQUIRE(buf[100 + i] == static_cast<u8>(0xA0 + i));
+        }
+    }
+
+    SECTION("Card RAM as a destination and a source in M") {
+        t.fillBuffer(0x05);
+        REQUIRE(t.start(DMA_CH_CARD, 0, 0, MMAP_CARD_RAM, 64) == 0);
+        t.dma.process(t.dma.endCycle(DMA_CH_CARD), t.mem);
+        REQUIRE(t.equals(MMAP_CARD_RAM, 64, 0x05));
+        REQUIRE(t.start(DMA_CH_CARD, MMAP_CARD_RAM, 0, 0, 64, TO_CARD) == 0);
+    }
+}
+
+TEST_CASE("DMA channel 1 refused from U with code 10 (13 decision 8)", "[dma][memcard]") {
+    DmaCardTest t;
+    t.thread_mode = Mode::U;
+    t.mode = Mode::U;
+    t.refused(DMA_CH_CARD, 0, 0, MMAP_HEAP, 4, DMA_ERR_MODE);
+    t.refused(DMA_CH_CARD, MMAP_HEAP, 0, 0, 4, DMA_ERR_MODE, TO_CARD);
+}
+
+TEST_CASE("DMA channel 1 under MPRV with MPP = U (13 3.3)", "[dma][memcard][privilege]") {
+    DmaCardTest t;
+    t.thread_mode = Mode::M;
+    t.mode = Mode::U;                                       // effective mode: rights of a U access
+
+    // the game heap is allowed both ways
+    REQUIRE(t.start(DMA_CH_CARD, 0, 0, MMAP_HEAP, 16) == 0);
+    t.dma.process(t.dma.endCycle(DMA_CH_CARD), t.mem);
+    REQUIRE(t.start(DMA_CH_CARD, MMAP_HEAP, 0, 0, 16, TO_CARD) == 0);
+    t.dma.process(t.dma.endCycle(DMA_CH_CARD), t.mem);
+
+    // ROM RAM as a source, Card RAM as a destination are refused
+    t.refused(DMA_CH_CARD, MMAP_ROM_RAM, 0, 0, 16, DMA_ERR_SRC, TO_CARD);
+    t.refused(DMA_CH_CARD, 0, 0, MMAP_CARD_RAM, 16, DMA_ERR_DST);
+}
+
+TEST_CASE("DMA channel 1 device range, code 9 (13 3.3)", "[dma][memcard]") {
+    DmaCardTest t;
+    t.refused(DMA_CH_CARD, 0, 4000, MMAP_HEAP, 100, DMA_ERR_DEVICE_RANGE);
+    t.refused(DMA_CH_CARD, 0, 0, MMAP_HEAP, MC_BLOCK_SIZE + 1, DMA_ERR_DEVICE_RANGE);
+    t.refused(DMA_CH_CARD, MMAP_HEAP, 4000, 0, 100, DMA_ERR_DEVICE_RANGE, TO_CARD);
+    t.refused(DMA_CH_CARD, MMAP_HEAP, 0, 0, MC_BLOCK_SIZE + 1, DMA_ERR_DEVICE_RANGE, TO_CARD);
+    t.refused(DMA_CH_CARD, MMAP_HEAP, 0xFFFF'FFFF, 0, 2, DMA_ERR_DEVICE_RANGE, TO_CARD);   // no wrap
+    // the last byte is inside
+    REQUIRE(t.start(DMA_CH_CARD, 0, MC_BLOCK_SIZE - 1, MMAP_HEAP, 1) == 0);
+}
+
+TEST_CASE("DMA channel 1 works with no card in the slot (13 3.3)", "[dma][memcard]") {
+    DmaCardTest t;                                          // the device is there, the slot is empty
+    t.fill(MMAP_HEAP, 8, 0x40);
+    REQUIRE(t.start(DMA_CH_CARD, MMAP_HEAP, 8, 0, 8, TO_CARD) == 0);
+    t.dma.process(t.dma.endCycle(DMA_CH_CARD), t.mem);
+    REQUIRE(t.buffer()[8] == 0x40);
+    REQUIRE(t.start(DMA_CH_CARD, 0, 8, MMAP_HEAP + 0x100, 8) == 0);
+    t.dma.process(t.dma.endCycle(DMA_CH_CARD), t.mem);
+    REQUIRE(t.equals(MMAP_HEAP + 0x100, 8, 0x40));
+}
+
+TEST_CASE("DMA channel 1 without a card device, code 8", "[dma][memcard]") {
+    DmaTest t;                                              // no setMemcard
+    t.refused(DMA_CH_CARD, 0, 0, MMAP_HEAP, 4, DMA_ERR_NO_DEVICE);
+    t.refused(DMA_CH_CARD, MMAP_HEAP, 0, 0, 4, DMA_ERR_NO_DEVICE, TO_CARD);
+}
+
+TEST_CASE("DMA reset drops a transfer to the page buffer", "[dma][memcard]") {
+    DmaCardTest t;
+    t.fill(MMAP_HEAP, 4, 1);
+    REQUIRE(t.start(DMA_CH_CARD, MMAP_HEAP, 0, 0, 4, TO_CARD) == 0);
+    t.dma.reset();
+    REQUIRE(t.dma.process(DMA_NO_END - 1, t.mem) == 0);
+    REQUIRE(t.buffer()[0] == 0);
 }
