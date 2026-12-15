@@ -79,7 +79,7 @@ void putWord(std::vector<uint8_t>& rom, size_t at, uint32_t word)
 
 // a running console. `flush` = the ROM waits for a card, sends one FLUSH, then loops (j .);
 // otherwise the ROM only loops
-VC_Console_t* runningConsole(bool flush)
+VC_Console_t* runningConsole(bool flush, bool reset = true)
 {
     std::vector<uint8_t> rom(0x120, 0);
     if (flush) {
@@ -97,8 +97,10 @@ VC_Console_t* runningConsole(bool flush)
     REQUIRE(console != nullptr);
     REQUIRE(vc_initialize(console));
     REQUIRE(vc_loadRomData(console, rom.data(), rom.size()));
-    vc_reset(console);
-    vc_resume(console);
+    if (reset) {
+        vc_reset(console);
+        vc_resume(console);
+    }
     return console;
 }
 
@@ -356,6 +358,27 @@ TEST_CASE("MemcardSlot::quit saves the card in the slot", "[host][memcard]") {
     runFrames(console, slot, 2);
     fs::remove(path);
     slot.quit();
+    REQUIRE((readFile(path) == original));
+    vc_destroy(console);
+}
+
+TEST_CASE("MemcardSlot: a FLUSH in the frame where the card is first seen is saved", "[host][memcard]") {
+    TempDir dir;
+    VC_Console_t* console = runningConsole(true, false);
+    std::ostringstream log;
+    MemcardSlot slot(console, log);
+    const std::string path = dir.file("card.n32m");
+
+    // as vchost boots: the card is queued, then the reset puts it in the slot
+    REQUIRE(slot.open(path, false, 16));
+    const std::vector<uint8_t> original = readFile(path);
+    vc_reset(console);
+    vc_resume(console);
+    fs::remove(path);
+
+    // frame 1: the ROM sees the card and sends FLUSH; the slot learns its file in the same afterFrame
+    runFrames(console, slot, 1);
+    REQUIRE(vc_getState(console) != VC_STATE_ERROR);
     REQUIRE((readFile(path) == original));
     vc_destroy(console);
 }

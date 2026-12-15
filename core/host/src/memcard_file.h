@@ -74,8 +74,8 @@ private:
     // change queued in the console, not seen applied yet
     enum class Pending { None, Insert, Remove, Replace };
 
-    // follow the applied change: save a removed card, note the file now in the slot; true = applied
-    bool collectChange();
+    // follow the applied change: save a removed card, note the file now in the slot
+    void collectChange();
     void saveSlotImage();
     void save(const std::string& path, const uint8_t* data, size_t size);
 

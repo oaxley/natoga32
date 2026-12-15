@@ -170,13 +170,18 @@ int ConsoleRunner::runWindowed()
             while (SDL_PollEvent(&event)) {
                 if (event.type == SDL_EVENT_KEY_DOWN) {
                     if (event.key.repeat) {
-                        if (!shortcuts.armed()) {
+                        // the repeat of a key used by the prefix, held down, is swallowed too
+                        drop_text = shortcuts.armed() || shortcuts.dropRepeat(event.key.scancode);
+                        if (!drop_text) {
                             input->handleEvent(event);
                         }
                         continue;
                     }
                     const Shortcut action = shortcuts.keyDown(event.key.key, SDL_GetTicksNS());
                     drop_text = action != Shortcut::Pass;
+                    if (action != Shortcut::Pass && action != Shortcut::SendF12) {
+                        shortcuts.swallow(event.key.scancode);
+                    }
                     switch (action) {
                         case Shortcut::Pass:
                         case Shortcut::SendF12:
@@ -200,6 +205,9 @@ int ConsoleRunner::runWindowed()
                             break;
                     }
                     continue;
+                }
+                if (event.type == SDL_EVENT_KEY_UP) {
+                    shortcuts.keyUp(event.key.scancode);
                 }
                 if (event.type == SDL_EVENT_TEXT_INPUT && (drop_text || shortcuts.armed())) {
                     continue;

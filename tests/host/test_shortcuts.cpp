@@ -84,3 +84,20 @@ TEST_CASE("F12 prefix: cancelled after 2 s", "[host][shortcuts]") {
         REQUIRE(prefix.keyDown(K_Q, 2000 * MS) == Shortcut::Quit);
     }
 }
+
+TEST_CASE("F12 prefix: a swallowed key held down stays swallowed until released", "[host][shortcuts]") {
+    ShortcutPrefix prefix(K_F12, K_Q, K_R, K_E);
+    constexpr int SC_R = 21;
+    constexpr int SC_X = 27;
+
+    REQUIRE_FALSE(prefix.dropRepeat(SC_R));
+    prefix.swallow(SC_R);
+    prefix.swallow(SC_R);                   // twice: still one entry
+    REQUIRE(prefix.dropRepeat(SC_R));       // repeat of the held key: dropped
+    REQUIRE_FALSE(prefix.dropRepeat(SC_X)); // another key passes
+
+    prefix.keyUp(SC_X);
+    REQUIRE(prefix.dropRepeat(SC_R));
+    prefix.keyUp(SC_R);                     // released: its next presses pass
+    REQUIRE_FALSE(prefix.dropRepeat(SC_R));
+}

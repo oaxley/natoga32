@@ -15,6 +15,7 @@
 
 // standard library headers
 #include <cstdint>
+#include <vector>
 
 
 //----- Shortcut
@@ -85,7 +86,40 @@ public:
 
     bool armed() const { return armed_; }
 
+    //--- held keys: a key used by the prefix (F12, the decision key) stays swallowed until released,
+    //    so its auto-repeat never reaches the console
+
+    /// the key-down of `scancode` was not given to the console
+    void swallow(int scancode)
+    {
+        for (int s : swallowed_) {
+            if (s == scancode) {
+                return;
+            }
+        }
+        swallowed_.push_back(scancode);
+    }
+
+    /// true for a repeat of a swallowed key that is still held: drop it
+    bool dropRepeat(int scancode) const
+    {
+        for (int s : swallowed_) {
+            if (s == scancode) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// key-up: the key is no longer swallowed
+    void keyUp(int scancode)
+    {
+        std::erase(swallowed_, scancode);
+    }
+
 private:
+    std::vector<int> swallowed_;        //< scancodes held since a swallowed key-down
+
     int key_f12_;
     int key_q_;
     int key_r_;

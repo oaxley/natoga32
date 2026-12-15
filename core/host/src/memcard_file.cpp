@@ -157,11 +157,10 @@ bool MemcardSlot::open(const std::string& path, bool read_only, int size_mib)
 
 void MemcardSlot::afterFrame()
 {
+    // the change first, so a FLUSH is saved to the file of the card now in the slot
     const bool flush = vc_takeMemcardFlush(console_);
-    const bool applied = collectChange();
-
-    // a change applied in this frame: the removed card was saved, the new one is unchanged
-    if (flush && !applied) {
+    collectChange();
+    if (flush) {
         saveSlotImage();
     }
 }
@@ -226,15 +225,14 @@ void MemcardSlot::drop(const std::string& path)
 
 void MemcardSlot::quit()
 {
-    // a removed card not taken yet goes to its file; a queued change not applied is dropped
+    // a removed card not taken yet goes to its file; with a change still queued (not applied),
+    // the card in the slot is saved to its own file and the queued card is never inserted
     collectChange();
     saveSlotImage();
 }
 
-bool MemcardSlot::collectChange()
+void MemcardSlot::collectChange()
 {
-    bool applied = false;
-
     // the card that left the slot goes back to its own file
     size_t size = 0;
     if (const uint8_t* removed = vc_takeRemovedMemcard(console_, &size)) {
@@ -245,16 +243,13 @@ bool MemcardSlot::collectChange()
             slot_path_.clear();
         }
         pending_ = Pending::None;
-        applied = true;
     }
 
     // a card inserted in an empty slot
     if (pending_ == Pending::Insert && vc_getMemcardImage(console_, &size) != nullptr) {
         slot_path_ = pending_path_;
         pending_ = Pending::None;
-        applied = true;
     }
-    return applied;
 }
 
 void MemcardSlot::saveSlotImage()
