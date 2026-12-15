@@ -22,6 +22,8 @@ Every path in it is relative to the directory of the manifest (an absolute path 
 | `dsym` | string | no | none | Path of the `dSYM` chunk file, written by `n32asm --sym`. |
 | `entry` | string | no | the first `.text` section | The RISC-V entry point, see below. |
 | `overlay` | object | no | none | The overlay starts of the code modules, see [Overlay](#overlay). |
+| `game_id` | string | no | 0 (no ID, with a warning) | The game ID: `0x` and exactly 16 hex digits, any case, not 0. See [Memory card fields](#memory-card-fields). |
+| `memcard_read` | array of strings | no | `[]` | Up to 16 game IDs whose card files the game reads. See [Memory card fields](#memory-card-fields). |
 | `assets` | array of objects | no | `[]` | The asset chunks, see [Assets](#assets). |
 
 How the fields reach the cartridge:
@@ -38,6 +40,8 @@ How the fields reach the cartridge:
 | `graphics_mode` | Flags of the [file header](../../console/cartridge/file-format.md#file-header-16-bytes): the mode in bits 0-2, and bit 3 set. Without the field, the flags are 0. |
 | `rscv` | The `RSCV` chunk, copied as it is. |
 | `dsym` | The `dSYM` chunk, copied as it is. |
+| `game_id` | IHDR game ID at `+0x38`, a little-endian `u64`. Without the field, 0. |
+| `memcard_read` | The `MCRD` chunk, after the assets and before `dSYM`. No chunk when the list is empty or absent. |
 
 Notes:
 
@@ -64,6 +68,22 @@ Notes:
 - Every section of a `CODE` asset must start at or after the overlay start of its kind.
 - Kinds without a key are not checked.
 - The overlay goes nowhere in the cartridge: the boot ROM does not know it.
+
+### Memory card fields
+
+The game ID identifies the game's files on the [memory card](../../console/memory-card/README.md).
+A game writes only its own files, and reads its own files and those of the games listed in `memcard_read`.
+
+- `game_id`: `"0x"` followed by exactly 16 hexadecimal digits, upper or lower case, for example `"0x0123456789ABCDEF"`. 0 is refused.
+  Make one once with `n32pack --new-game-id`, paste it into the manifest, and keep it across builds and versions of the game: a new ID loses access to the old saves.
+  n32pack never writes the manifest.
+- Without `game_id`, the ID is 0 and the game can't use the memory card. `n32pack -o` then prints `n32pack: warning: no game_id: ...` on stderr; the cartridge is still built.
+- `memcard_read`: a list of game IDs in the same form, written in that order to the [`MCRD` chunk](../../console/cartridge/chunks.md#mcrd). n32pack refuses an ID of 0, the same ID twice (in any case), the game's own ID, more than 16 IDs, and a non-empty list without `game_id`.
+
+```json
+"game_id": "0x0123456789ABCDEF",
+"memcard_read": ["0x1111111111111111", "0x2222222222222222"]
+```
 
 ## Assets
 
@@ -157,7 +177,7 @@ The number is the id of the asset in `INDX`: the first asset is 1, because `RSCV
 - With no asset, the file only has the comment line.
 - The file is plain n32asm source: include it with `.include "assets.inc"`.
   The `#` comment and the `.equ` with a decimal number are accepted by n32asm, see [Syntax](../n32asm/syntax.md#data-directives).
-- The ids do not depend on the `dsym` field: `dSYM` comes after the assets.
+- The ids do not depend on the `dsym` or `memcard_read` fields: `MCRD` and `dSYM` come after the assets.
 
 A game writes the id to `CART_ASSET` to read the asset in the window, and finds its `INDX` entry in the Cartridge Header zone, see [Console view](../../console/cartridge/console-view.md).
 
@@ -226,6 +246,8 @@ Some messages, as n32pack prints them (`n32pack: <file>: <message>`):
 | Bad overlay | `overlay text "x" must be a hexadecimal address "0x…"`, `overlay text 0x... is not 4-byte aligned`, `overlay text 0x... is outside the .text window ...`, `json: unknown field "code"` |
 | Main program in the overlay | `RSCV: section 0 ends past its overlay start 0x...` |
 | Module below the overlay | `CODE: section 0 (.text at 0x...) starts before its overlay start 0x...` |
+| Bad game ID | `game_id must be 0x and 16 hex digits`, `game_id must not be 0`, `game_id must be a string` |
+| Bad read list | `memcard_read needs a game_id`, `memcard_read: at most 16 game IDs`, `memcard_read[1] must be 0x and 16 hex digits`, `memcard_read[0] must not be 0`, `memcard_read[0] is the game's own ID`, `memcard_read[1]: duplicate game ID 0x...`, `memcard_read must be a list of strings` |
 | Bad `CODE` entry | `asset "X": CODE asset: slot, format and count must be 0`, `asset "X": CODE asset: boot must be false` |
 
 ## See also

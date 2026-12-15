@@ -22,6 +22,7 @@ const (
 	ihdrOffDate      = 0x08
 	ihdrOffEntry     = 0x0C
 	ihdrOffName      = 0x18
+	ihdrOffGameID    = 0x38
 )
 
 // flagModeRequired is the file header flag set when a graphics mode is required
@@ -30,6 +31,10 @@ const flagModeRequired = 0x0008
 // buildIhdr returns the 64-byte IHDR data; a date error names the manifest
 func buildIhdr(m *Manifest, entry uint32, now time.Time) ([]byte, error) {
 	date, err := m.dateSeconds(now)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", m.file, err)
+	}
+	gameID, _, err := m.gameIDs()
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", m.file, err)
 	}
@@ -42,6 +47,7 @@ func buildIhdr(m *Manifest, entry uint32, now time.Time) ([]byte, error) {
 	binary.LittleEndian.PutUint32(ihdr[ihdrOffEntry:], entry)
 	// DSP entry (+0x10) and save RAM (+0x14) stay 0
 	copy(ihdr[ihdrOffName:ihdrOffName+32], m.Name)
+	binary.LittleEndian.PutUint64(ihdr[ihdrOffGameID:], gameID)
 	return ihdr, nil
 }
 

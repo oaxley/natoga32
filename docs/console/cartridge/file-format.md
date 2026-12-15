@@ -87,10 +87,11 @@ The chunk still has to be listed in `INDX`.
 | `ATRK` `AIFM` `APCM` | critical | 0 or more | Asset chunks |
 | `MPUC` | critical | 0 or more | Asset chunks: MPU programs |
 | `CODE` | critical | 0 or more | Asset chunks: code modules |
+| `MCRD` | critical | 0 or 1 (`n32pack`) | Game IDs whose memory card files the game reads, see [Chunks](chunks.md#mcrd) |
 | `dSYM` | ancillary | 0 or 1 | Debug symbols |
 
 The device does not count the chunks or require one of them, except `IHDR`, `INDX` and `IEND`.
-`n32pack` writes `RSCV`, the assets in the order of the manifest, then `dSYM` when given.
+`n32pack` writes `RSCV`, the assets in the order of the manifest, `MCRD` when the manifest has a `memcard_read` list, then `dSYM` when given.
 The meaning of the asset types is not defined yet, except `MPUC`, see [Chunks](chunks.md#asset-chunks).
 
 ## IHDR
@@ -112,7 +113,7 @@ The chunk is at the file offset 16, so its data starts at the file offset `0x18`
 | `+0x14` | 2 | Save RAM size | Must be 0. Reserved, must be 0 |
 | `+0x16` | 2 | Reserved | Must be 0 |
 | `+0x18` | 32 | Game name, UTF-8, padded with zeros | None |
-| `+0x38` | 8 | Reserved | All 0 |
+| `+0x38` | 8 | Game ID, a `u64`: identifies the game's memory card files. 0 = no ID. Set by the `game_id` field of the [n32pack manifest](../../tools/n32pack/manifest.md) | Any value |
 
 The game name has no terminator when it is 32 bytes long.
 The device does not compare the minimum boot ROM version or the regions with anything: it only checks the rules of the last column.

@@ -1,6 +1,6 @@
 # Cartridge chunks
 
-This page gives the data layout of the chunks that carry the game: `RSCV` (RISC-V code and data), the asset chunks, `MPUC` (MPU programs), `CODE` (code modules), and `dSYM` (debug symbols).
+This page gives the data layout of the chunks that carry the game: `RSCV` (RISC-V code and data), the asset chunks, `MPUC` (MPU programs), `CODE` (code modules), `MCRD` (memory card read list), and `dSYM` (debug symbols).
 
 The file header, the chunk layout, `IHDR`, `INDX` and `IEND` are in [File format](file-format.md).
 All values are little-endian.
@@ -8,8 +8,8 @@ All values are little-endian.
 ## Who checks what
 
 The cartridge device checks the chain of chunks, not their content (see [Insertion](insertion.md#what-the-device-checks)).
-The content of `RSCV`, `MPUC`, `CODE` and `dSYM` is checked by `n32pack` when it packs the cartridge.
-The device never looks at it, and a bad `RSCV`, `MPUC` or `CODE` is not an error of the device.
+The content of `RSCV`, `MPUC`, `CODE`, `MCRD` and `dSYM` is checked by `n32pack` when it packs the cartridge.
+The device never looks at it, and a bad `RSCV`, `MPUC`, `CODE` or `MCRD` is not an error of the device.
 
 ## RSCV
 
@@ -146,6 +146,22 @@ The game copies it into Audio RAM without the 8-byte asset header: DMA channel 0
 | `APCM` | A sample, `N32S`, with its macros: see [Samples](../audio.md#samples) | A mono 8 or 16-bit `.wav` file (converted), or an `N32S` file copied as it is |
 
 The slot, format and count of the asset header are free for the game. The chip checks the data when a track plays or a note starts, see [Audio: errors](../audio.md#errors).
+
+## MCRD
+
+`MCRD` lists the games whose memory card files this game may read (a sequel reading the saves of the first game, for example).
+It is a critical chunk, 0 or 1 per cartridge, listed in `INDX` like any chunk, with flags 0.
+It has no asset header: the data starts at offset 0 of the chunk.
+
+| Offset | Size | Field |
+|--------|------|-------|
+| `+0x00` | 8 × n | n game IDs, 1 to 16, each a little-endian `u64` |
+
+- The game's own ID is in the [IHDR](file-format.md#ihdr) at `+0x38`.
+- `n32pack` writes it from the `memcard_read` field of the [manifest](../../tools/n32pack/manifest.md#memory-card-fields), after the assets and before `dSYM`. It refuses an ID of 0, a duplicate, the game's own ID, more than 16 IDs, and a list without a `game_id`. An empty list gives no chunk.
+- The cartridge device accepts `MCRD` and does not check its content. The boot ROM reads it before the game starts: a length that is not a multiple of 8, or more than 16 entries, gives an empty list.
+
+See [Memory card](../memory-card/README.md).
 
 ## dSYM
 

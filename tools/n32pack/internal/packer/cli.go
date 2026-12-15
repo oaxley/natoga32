@@ -5,6 +5,8 @@
 package packer
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"flag"
 	"fmt"
 	"io"
@@ -13,10 +15,10 @@ import (
 	"time"
 )
 
-const usage = "usage: n32pack [-o game.n32] [-inc assets.inc] game.json"
+const usage = "usage: n32pack [-o game.n32] [-inc assets.inc] game.json\n       n32pack --new-game-id"
 
 // Run parses the command line arguments and packs; returns the exit code
-func Run(args []string, stderr io.Writer) int {
+func Run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("n32pack", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
@@ -25,8 +27,22 @@ func Run(args []string, stderr io.Writer) int {
 	}
 	out := flags.String("o", "", "write the cartridge to this file")
 	inc := flags.String("inc", "", "write the asset ids to this include file")
+	newID := flags.Bool("new-game-id", false, "print a new random game ID for the manifest and exit")
 	if err := flags.Parse(args); err != nil {
 		return 2
+	}
+	if *newID {
+		if flags.NArg() != 0 || *out != "" || *inc != "" {
+			flags.Usage()
+			return 2
+		}
+		id, err := newGameID()
+		if err != nil {
+			fmt.Fprintf(stderr, "n32pack: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "0x%016X\n", id)
+		return 0
 	}
 	if flags.NArg() != 1 || (*out == "" && *inc == "") {
 		flags.Usage()
@@ -49,6 +65,9 @@ func Run(args []string, stderr io.Writer) int {
 		if cart, err = pack(m, time.Now()); err != nil {
 			return fail(err)
 		}
+		if m.GameID == "" {
+			fmt.Fprintln(stderr, "n32pack: warning: no game_id: the game cannot use the memory card (n32pack --new-game-id makes one)")
+		}
 	}
 	var incFile []byte
 	if *inc != "" {
@@ -66,4 +85,17 @@ func Run(args []string, stderr io.Writer) int {
 		}
 	}
 	return 0
+}
+
+// newGameID returns a random non-zero game ID
+func newGameID() (uint64, error) {
+	var b [8]byte
+	for {
+		if _, err := rand.Read(b[:]); err != nil {
+			return 0, err
+		}
+		if id := binary.LittleEndian.Uint64(b[:]); id != 0 {
+			return id, nil
+		}
+	}
 }

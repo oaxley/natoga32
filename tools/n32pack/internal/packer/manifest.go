@@ -42,7 +42,9 @@ type Manifest struct {
 	Dsym         string   `json:"dsym"`          // optional
 	Entry        string   `json:"entry"`         // label or "0x..."; default: first .text section
 	Assets       []Asset  `json:"assets"`
-	Overlay      *Overlay `json:"overlay"` // optional: overlay starts of the section windows (code modules)
+	Overlay      *Overlay `json:"overlay"`      // optional: overlay starts of the section windows (code modules)
+	GameID       string   `json:"game_id"`      // "0x" + 16 hex digits, not 0; absent = 0 (no ID)
+	MemcardRead  []string `json:"memcard_read"` // up to 16 game IDs whose card files the game reads (MCRD)
 
 	file string // path of the manifest; names it in pack errors
 	dir  string // directory of the manifest; paths are relative to it
@@ -76,6 +78,7 @@ var (
 	versionRe   = regexp.MustCompile(`^([0-9]{1,2})\.([0-9]{2})$`)
 	minRomRe    = regexp.MustCompile(`^([0-9]{1,3})\.([0-9]{1,3})$`)
 	assetNameRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+	gameIDRe    = regexp.MustCompile(`^0x[0-9A-Fa-f]{16}$`)
 	// RFC 3339 time offset: Z, or +-hh:mm with hh 00-23 and mm 00-59
 	dateOffsetRe = regexp.MustCompile(`(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
 )
@@ -83,6 +86,7 @@ var (
 const (
 	defaultVersion = "1.00"
 	defaultMinRom  = "0.1"
+	maxMemcardRead = 16 // entries of the MCRD chunk
 )
 
 // loadManifest reads and validates the manifest (it does not read rscv/dsym/asset files)
@@ -171,6 +175,9 @@ func (m *Manifest) validate() error {
 	if _, err := m.Overlay.starts(); err != nil {
 		return err
 	}
+	if _, _, err := m.gameIDs(); err != nil {
+		return err
+	}
 	names := map[string]bool{}
 	for _, a := range m.Assets {
 		if !assetNameRe.MatchString(a.Name) {
@@ -203,6 +210,54 @@ func (m *Manifest) validate() error {
 		}
 	}
 	return nil
+}
+
+// parseGameID converts "0x" + 16 hex digits (any case) to a non-zero game ID;
+// field names the value in the error
+func parseGameID(s, field string) (uint64, error) {
+	if !gameIDRe.MatchString(s) {
+		return 0, fmt.Errorf("%s must be 0x and 16 hex digits", field)
+	}
+	id, _ := strconv.ParseUint(s[2:], 16, 64)
+	if id == 0 {
+		return 0, fmt.Errorf("%s must not be 0", field)
+	}
+	return id, nil
+}
+
+// gameIDs returns the game ID (0 when absent) and the memcard_read list (13 3.14)
+func (m *Manifest) gameIDs() (own uint64, read []uint64, err error) {
+	if m.GameID != "" {
+		if own, err = parseGameID(m.GameID, "game_id"); err != nil {
+			return 0, nil, err
+		}
+	}
+	if len(m.MemcardRead) == 0 {
+		return own, nil, nil
+	}
+	if own == 0 {
+		return 0, nil, errors.New("memcard_read needs a game_id")
+	}
+	if len(m.MemcardRead) > maxMemcardRead {
+		return 0, nil, fmt.Errorf("memcard_read: at most %d game IDs", maxMemcardRead)
+	}
+	seen := map[uint64]bool{}
+	for i, s := range m.MemcardRead {
+		field := fmt.Sprintf("memcard_read[%d]", i)
+		id, err := parseGameID(s, field)
+		if err != nil {
+			return 0, nil, err
+		}
+		if id == own {
+			return 0, nil, fmt.Errorf("%s is the game's own ID", field)
+		}
+		if seen[id] {
+			return 0, nil, fmt.Errorf("%s: duplicate game ID 0x%016X", field, id)
+		}
+		seen[id] = true
+		read = append(read, id)
+	}
+	return own, read, nil
 }
 
 // parseVersion converts "M.mm" to BCD: major in the high byte, the two minor digits in the low byte
@@ -317,14 +372,14 @@ func checkTypes(file []byte) error {
 	if !ok {
 		return errors.New("the manifest must be a JSON object")
 	}
-	for _, name := range []string{"name", "version", "min_rom", "date", "rscv", "dsym", "entry"} {
+	for _, name := range []string{"name", "version", "min_rom", "date", "rscv", "dsym", "entry", "game_id"} {
 		if v, ok := top[name]; ok && v != nil {
 			if _, ok := v.(string); !ok {
 				return fmt.Errorf("%s must be a string", name)
 			}
 		}
 	}
-	for _, name := range []string{"regions", "languages"} {
+	for _, name := range []string{"regions", "languages", "memcard_read"} {
 		if v, ok := top[name]; ok && v != nil && !isStringList(v) {
 			return fmt.Errorf("%s must be a list of strings", name)
 		}

@@ -47,8 +47,15 @@ func checkLimits(entries int, size uint64) error {
 // pack reads the rscv/dsym/asset files named by the manifest and returns the cartridge bytes;
 // each error names its file once: the manifest, or the rscv/dsym/asset file
 func pack(m *Manifest, now time.Time) ([]byte, error) {
+	_, memcardRead, err := m.gameIDs()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", m.file, err)
+	}
 	entries := 1 + len(m.Assets)
 	if m.Dsym != "" {
+		entries++
+	}
+	if len(memcardRead) != 0 {
 		entries++
 	}
 	if err := checkLimits(entries, 0); err != nil {
@@ -125,6 +132,14 @@ func pack(m *Manifest, now time.Time) ([]byte, error) {
 			flags = 1
 		}
 		chunks = append(chunks, packChunk{a.Type, data, flags})
+	}
+	if len(memcardRead) != 0 {
+		// MCRD (13 3.14): no asset header, the game IDs (8 bytes each)
+		mcrd := make([]byte, 0, 8*len(memcardRead))
+		for _, id := range memcardRead {
+			mcrd = binary.LittleEndian.AppendUint64(mcrd, id)
+		}
+		chunks = append(chunks, packChunk{"MCRD", mcrd, 0})
 	}
 	if dsym != nil {
 		chunks = append(chunks, packChunk{"dSYM", dsym, 0})

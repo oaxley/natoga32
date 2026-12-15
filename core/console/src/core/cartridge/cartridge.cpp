@@ -47,8 +47,7 @@ constexpr u32 IHDR_OFF_RESERVED_1 = 0x05;
 constexpr u32 IHDR_OFF_RISCV_ENTRY = 0x0C;
 constexpr u32 IHDR_OFF_SAVE_RAM = 0x14;
 constexpr u32 IHDR_OFF_RESERVED_2 = 0x16;
-constexpr u32 IHDR_OFF_RESERVED_3 = 0x38;
-constexpr u32 IHDR_RESERVED_3_SIZE = 8;
+constexpr u32 IHDR_OFF_GAME_ID = 0x38;       // game ID (13 3.14): any value
 constexpr u8 IHDR_REGIONS_MASK = 0x07;
 
 constexpr u32 IHDR_DATA_OFFSET = CART_HEADER_SIZE + CHUNK_HEADER_SIZE;
@@ -83,7 +82,8 @@ constexpr u32 TYPE_IEND = fourcc("IEND");
 constexpr u32 KNOWN_CRITICAL[] = {
     TYPE_IHDR, TYPE_INDX, TYPE_IEND, fourcc("RSCV"), fourcc("MPUC"), fourcc("CODE"), fourcc("TILS"), fourcc("TMAP"),
     fourcc("TPAL"), fourcc("TMAT"), fourcc("SPRS"), fourcc("SOAM"), fourcc("SPAL"), fourcc("SMAT"),
-    fourcc("FNTS"), fourcc("FPAL"), fourcc("ATRK"), fourcc("AIFM"), fourcc("APCM")
+    fourcc("FNTS"), fourcc("FPAL"), fourcc("ATRK"), fourcc("AIFM"), fourcc("APCM"),
+    fourcc("MCRD")
 };
 
 constexpr u64 align4(u64 v) {
@@ -133,11 +133,7 @@ bool ihdrFieldsValid(std::span<const u8> file, u64 data) {
     if (read16(file, data + IHDR_OFF_SAVE_RAM) != 0 || read16(file, data + IHDR_OFF_RESERVED_2) != 0) {
         return false;
     }
-    for (u32 i = 0; i < IHDR_RESERVED_3_SIZE; ++i) {
-        if (file[data + IHDR_OFF_RESERVED_3 + i] != 0) {
-            return false;
-        }
-    }
+    // IHDR_OFF_GAME_ID: any value is accepted (13 3.14)
     return true;
 }
 

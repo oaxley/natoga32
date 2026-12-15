@@ -235,6 +235,12 @@ public:
         put32le(0x0C, entry);
     }
 
+    /// Game ID (IHDR +0x38, 13 3.14)
+    void setGameId(vc::u64 id) {
+        put32le(0x38, static_cast<u32>(id));
+        put32le(0x3C, static_cast<u32>(id >> 32));
+    }
+
     std::vector<u8> build() const {
         std::vector<u8> file(vc::CART_HEADER_SIZE, 0);
 

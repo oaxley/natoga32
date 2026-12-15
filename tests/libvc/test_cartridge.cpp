@@ -148,7 +148,7 @@ TEST_CASE("Cartridge chunk checks", "[cartridge]")
         }
 
         // save RAM size and the reserved bytes
-        for (u32 off : { 0x05u, 0x14u, 0x15u, 0x16u, 0x17u, 0x38u, 0x3Fu }) {
+        for (u32 off : { 0x05u, 0x14u, 0x15u, 0x16u, 0x17u }) {
             auto bad = valid;
             test::patchChunkByte(bad, 0, off, 1);
             CHECK(checkCartridge(bad) == CartError::BadIhdr);
@@ -171,6 +171,26 @@ TEST_CASE("Cartridge chunk checks", "[cartridge]")
             auto ok = valid;
             test::patchChunk32(ok, 0, 0x10, entry);
             CHECK(checkCartridge(ok) == CartError::None);
+        }
+    }
+
+    SECTION("any game ID at IHDR +0x38 is accepted") {
+        for (u64 id : { 0xFFFF'FFFF'FFFF'FFFFull, 0x0123'4567'89AB'CDEFull }) {
+            test::CartBuilder b;
+            b.setGameId(id);
+            const auto file = b.build();
+            CHECK(file[test::chunkOffset(file, 0) + 8 + 0x38] == static_cast<u8>(id));
+            CHECK(file[test::chunkOffset(file, 0) + 8 + 0x3F] == static_cast<u8>(id >> 56));
+            CHECK(checkCartridge(file) == CartError::None);
+        }
+    }
+
+    SECTION("an MCRD chunk is accepted") {
+        // its content is not checked by the device (13 3.14)
+        for (u32 size : { 16u, 5u }) {
+            test::CartBuilder b;
+            b.chunks.push_back({ "MCRD", std::vector<u8>(size, 0x11), 0 });
+            CHECK(checkCartridge(b.build()) == CartError::None);
         }
     }
 

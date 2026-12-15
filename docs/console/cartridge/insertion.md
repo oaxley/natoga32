@@ -41,13 +41,13 @@ The header checks come first, in the order of the table (1, 2, 3, 13, 4). Then t
 | CRC-32 of the header | 3 |
 | Header flags: reserved bits, mode 0 to 3, mode bit | 13 |
 | Size in the header equal to the file size, at most 256 MiB | 4 |
-| `IHDR` first, length 64, valid fields (regions, reserved fields, save RAM = 0, RISC-V entry in `.text`) | 5 |
+| `IHDR` first, length 64, valid fields (regions, reserved fields, save RAM = 0, RISC-V entry in `.text`; the game ID at `+0x38` may be any value) | 5 |
 | CRC-32 of `IHDR` | 6 |
 | `INDX` second, length a multiple of 16 | 7 |
 | CRC-32 of `INDX` | 8 |
 | At most 4,091 `INDX` entries | 9 |
 | Every chunk fits in the file, `IEND` last and empty, nothing after it | 10 |
-| Valid chunk names, no unknown critical chunk | 11 |
+| Valid chunk names, no unknown critical chunk (`MCRD` is a known critical chunk) | 11 |
 | `INDX` has one correct entry for each chunk (type, id, flags, offset, length) | 12 |
 
 The first error stops the check.
@@ -56,7 +56,8 @@ The comparison with `INDX` (12) is made last, when the walk reaches `IEND`.
 ## What the device does not check
 
 - The CRC-32 of the chunks other than `IHDR` and `INDX`.
-- The content of `RSCV`, of the asset chunks and of `dSYM`. See [Chunks](chunks.md).
+- The content of `RSCV`, of the asset chunks, of `MCRD` and of `dSYM`. See [Chunks](chunks.md).
+- The game ID in `IHDR` (`+0x38`): any value is accepted.
 - The reserved byte `+0x05` of the file header.
 - That a chunk such as `RSCV` is present, or that the boot flags of `INDX` are set.
 - The minimum boot ROM version and the regions of `IHDR`. The boot ROM compares the minimum version with its own; nothing checks the regions.
