@@ -3,6 +3,7 @@ go 1.21
 use (
 	./n32asm
 	./n32asmlib
+	./n32card
 	./n32hwgen
 	./n32mpu
 	./n32notetab

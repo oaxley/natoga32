@@ -1,14 +1,15 @@
 cmake_minimum_required(VERSION 3.25)
 
-# Go tools: the n32asm assembler, the n32mpu MPU assembler and the n32pack cartridge packer, built next to
-# the top-level build directory. Both are rebuilt whenever one of their Go sources changes.
+# Go tools: the n32asm assembler, the n32mpu MPU assembler, the n32pack cartridge packer and the n32card
+# memory card tool, built next to the top-level build directory. Each is rebuilt whenever one of its Go
+# sources changes.
 # n32asmlib is the front end shared by the assemblers (11 3.13); go.work links
 # the modules, and each assembler's go.mod also points at ../n32asmlib.
 
 find_program(VC_GO_EXECUTABLE go)
 
 if(NOT VC_GO_EXECUTABLE)
-    message(WARNING "Go not found: n32asm, n32mpu and n32pack will not be built")
+    message(WARNING "Go not found: n32asm, n32mpu, n32pack and n32card will not be built")
     return()
 endif()
 
@@ -51,6 +52,23 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(vc_n32pack ALL DEPENDS ${VC_N32PACK_EXECUTABLE})
+
+# n32card: the memory card tool (13 3.17)
+set(VC_N32CARD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/n32card)
+set(VC_N32CARD_EXECUTABLE ${CMAKE_BINARY_DIR}/n32card)
+file(GLOB_RECURSE VC_N32CARD_SOURCES CONFIGURE_DEPENDS
+    ${VC_N32CARD_DIR}/*.go
+    ${VC_N32CARD_DIR}/go.mod
+)
+add_custom_command(
+    OUTPUT ${VC_N32CARD_EXECUTABLE}
+    COMMAND ${VC_GO_EXECUTABLE} build -o ${VC_N32CARD_EXECUTABLE} .
+    WORKING_DIRECTORY ${VC_N32CARD_DIR}
+    DEPENDS ${VC_N32CARD_SOURCES}
+    COMMENT "Building n32card"
+    VERBATIM
+)
+add_custom_target(vc_n32card ALL DEPENDS ${VC_N32CARD_EXECUTABLE})
 
 # n32mpu: the MPU assembler (11 3.13), on the same front end n32asmlib
 set(VC_N32MPU_DIR ${CMAKE_CURRENT_SOURCE_DIR}/n32mpu)
