@@ -22,6 +22,7 @@ set(VC_SOURCES
     src/core/mpu/mpu.cpp
     src/core/mpu/mpu_decode.cpp
     src/core/mpu/mpu_float.cpp
+    src/core/scheduler.cpp
     src/core/video/video.cpp
     src/core/video/video_compose.cpp
     src/console.cpp

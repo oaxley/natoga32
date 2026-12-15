@@ -44,6 +44,7 @@ struct AudioCpuTest : InstructionTest
     AudioCpuTest()
     {
         cpu.setAudio(&audio);
+        sched.setAudio(&audio);
         writeCsr(CSR_MTVEC, TRAP_HANDLER);
     }
 
@@ -113,6 +114,7 @@ TEST_CASE("Audio register page through the CPU, in M and in U (10 3.4, step 10)"
 TEST_CASE("Audio page faults when no audio chip is attached", "[audio][cpu]") {
     AudioCpuTest test;
     test.cpu.setAudio(nullptr);
+    test.sched.setAudio(nullptr);
     test.run(LW_X3_X1, IO_AUDIO + AUDIO_ID);
     REQUIRE(test.cause() == CPU_LOAD_ACCESS_FAULT);
 }
@@ -186,6 +188,7 @@ TEST_CASE("sleep.t HW_AUDIOn on a stopped player yields (10 3.11, 03 3.6)", "[au
     SECTION("without an audio chip the thread sleeps") {
         AudioCpuTest bare;
         bare.cpu.setAudio(nullptr);
+        bare.sched.setAudio(nullptr);
         bare.loadInstruction(SLEEP_T_A0_A1);
         bare.setReg(10, HW_AUDIO2);
         bare.setReg(11, 0);

@@ -63,6 +63,7 @@ struct DmaCpuTest : InstructionTest
     DmaCpuTest()
     {
         cpu.setDma(&dma);
+        sched.setDma(&dma);
         test::CartBuilder builder;
         builder.chunks.push_back({ "TILS", std::vector<u8>(0x1000, 0x3C), 0 });
         cart.insert(builder.build());
@@ -188,6 +189,7 @@ TEST_CASE("DMA start through the CPU: rights of the effective mode and timing (0
 
     SECTION("no DMA attached: the page faults") {
         test.cpu.setDma(nullptr);
+        test.sched.setDma(nullptr);
         test.run(LW_X3_X1, IO_DMA + DMA_ID);
         REQUIRE(test.cause() == CPU_LOAD_ACCESS_FAULT);
     }
@@ -348,6 +350,7 @@ TEST_CASE("sleep.t on a finished DMA transfer acts as yield.t (08 3.10, 03 3.6)"
 
     SECTION("no DMA attached: HW_DMAn sleeps as before") {
         test.cpu.setDma(nullptr);
+        test.sched.setDma(nullptr);
         test.execute();
         REQUIRE(test.getCtx(0).getState() == ThreadState::Sleeping);
     }

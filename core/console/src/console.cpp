@@ -65,6 +65,9 @@ bool Console::initialize()
         cpu_->setInput(&input_);
         cpu_->setMpu(&mpu_);
         cpu_->setAudio(&audio_);
+        scheduler_.setDma(&dma_);
+        scheduler_.setAudio(&audio_);
+        cpu_->setScheduler(&scheduler_);
         dma_.setMpu(&mpu_);
 
         // Set state to ready

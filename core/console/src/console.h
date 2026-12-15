@@ -27,6 +27,7 @@
 #include "core/input/input.h"
 #include "core/mpu/mpu.h"
 #include "core/audio/audio.h"
+#include "core/scheduler.h"
 
 namespace vc
 {
@@ -196,6 +197,7 @@ private:
     Audio audio_;                           // outlives cpu_, which reaches its registers and makes its samples
     Mpu mpu_;                               // outlives cpu_, which reaches its registers and steps it; dma_ writes
                                             // it (DMA channel 2), never in its destructor
+    Scheduler scheduler_;                   // outlives cpu_, which runs its start-of-cycle steps
     std::unique_ptr<CPU> cpu_;
 
     // insertion or removal requested since the last reset(), applied to cartridge_ by reset()

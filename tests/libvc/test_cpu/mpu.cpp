@@ -375,6 +375,7 @@ struct DmaMpuCpuTest : MpuCpuTest
     DmaMpuCpuTest()
     {
         cpu.setDma(&dma);
+        sched.setDma(&dma);
         dma.setMpu(&mpu);
     }
 

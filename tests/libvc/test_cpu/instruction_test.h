@@ -4,6 +4,7 @@
 
 #include "core/memory/memory.h"
 #include "core/cpu/cpu.h"
+#include "core/scheduler.h"
 
 using namespace vc;
 
@@ -21,11 +22,13 @@ private:
 
 public:
     Memory mem;
+    Scheduler sched;    // the start-of-cycle device steps, wired to the CPU
     CPU cpu;
 
     InstructionTest() :
         thread_{}, mem(), cpu(mem)
     {
+        cpu.setScheduler(&sched);
         for (int tid = 0; tid < THREADS_COUNT; tid++) {
             thread_[tid].size = 0;
             thread_[tid].addr = MMAP_CODE;

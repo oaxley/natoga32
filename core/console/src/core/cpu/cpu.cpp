@@ -34,6 +34,7 @@
 #include "core/dma/dma.h"
 #include "core/input/input.h"
 #include "core/mpu/mpu.h"
+#include "core/scheduler.h"
 #include "core/cpu/cpu_thread.h"
 #include "core/cpu/csr.h"
 #include "core/memory/zones.h"
@@ -81,8 +82,7 @@ void CPU::reset()
 void CPU::tick()
 {
     // DMA ends, then the audio sample of this cycle, come before its instruction (01 3.5.1)
-    applyDmaEnds();
-    stepAudio();
+    startOfCycle();
 
     if (cpu_state_ == CPUState::Idle) {
         // time keeps going while every thread sleeps, the MPU too (11 3.1)
@@ -108,8 +108,7 @@ void CPU::tick()
 // same result as calling tick() repeatedly while idle, in a single jump
 u64 CPU::skipIdle(u64 max_cycles)
 {
-    applyDmaEnds();
-    stepAudio();
+    startOfCycle();
     if (cpu_state_ != CPUState::Idle || max_cycles == 0) {
         return 0;
     }
@@ -117,20 +116,14 @@ u64 CPU::skipIdle(u64 max_cycles)
     // an idle tick always consumes one cycle before checking the sleepers
     u64 cycles = max_cycles;
 
-    // never jump over a DMA end (08 3.5): stop on its cycle, the next tick applies it.
-    // applyDmaEnds() above already applied every end <= total_cycles_, so end > total_cycles_ here
-    if (dma_ != nullptr) {
-        const u64 end = dma_->nextEndCycle();
-        if (end != DMA_NO_END) {
-            assert(end > total_cycles_);
-            cycles = std::min(cycles, end - total_cycles_);
+    // never jump over a start-of-cycle device step (08 3.5, 10 3.12): stop on its cycle, the next
+    // call makes it. startOfCycle() above made every step <= total_cycles_, so due > total_cycles_ here
+    if (sched_ != nullptr) {
+        const u64 due = sched_->nextDueCycle(total_cycles_);
+        if (due != SCHED_NONE) {
+            assert(due > total_cycles_);
+            cycles = std::min(cycles, due - total_cycles_);
         }
-    }
-    // never jump over an audio sample cycle (10 3.12): stop on it, the next call produces it.
-    // stepAudio() above produced the sample of total_cycles_, so the next one is after it
-    if (audio_ != nullptr) {
-        const u64 next = (total_cycles_ / CYCLES_PER_SAMPLE + 1) * CYCLES_PER_SAMPLE;
-        cycles = std::min(cycles, next - total_cycles_);
     }
     for (const auto& t : threads_) {
         if (t.getState() == ThreadState::Sleeping && t.getSleepUntil() > 0) {
@@ -228,34 +221,22 @@ void CPU::setAudio(Audio* audio)
     audio_ = audio;
 }
 
-// the audio sample of this cycle when it is a sample cycle and the sample is not made yet (10 3.12);
-// a track end raises HW_AUDIOn at once (10 3.11). A halted CPU runs no cycle: no sample
-void CPU::stepAudio()
+// the start-of-cycle device steps of total_cycles_ (DMA ends, audio sample), then their waiters (01 3.5.1)
+void CPU::startOfCycle()
 {
-    if (audio_ == nullptr || cpu_state_ == CPUState::Halted || total_cycles_ % CYCLES_PER_SAMPLE != 0
-        || audio_->sampleCount() > total_cycles_ / CYCLES_PER_SAMPLE) {
+    if (sched_ == nullptr) {
         return;
     }
-    const u32 ended = audio_->step(mem_);
-    for (u32 n = 0; n < AUDIO_PLAYERS; n++) {
-        if (ended & (1u << n)) {
-            wakeThreadOnEvent(HW_AUDIO0 + n);
-        }
+    SchedEvents ev;
+    sched_->startOfCycle(total_cycles_, mem_, cpu_state_ == CPUState::Halted, ev);
+    for (u32 i = 0; i < ev.count; i++) {
+        wakeThreadOnEvent(ev.list[i]);
     }
 }
 
-// apply the DMA transfers whose end cycle is reached and wake their waiters (08 3.6)
-void CPU::applyDmaEnds()
+void CPU::setScheduler(Scheduler* sched)
 {
-    if (dma_ == nullptr || total_cycles_ < dma_->nextEndCycle()) {
-        return;
-    }
-    const u32 ended = dma_->process(total_cycles_, mem_);
-    for (u32 n = 0; n < DMA_CHANNELS; n++) {
-        if (ended & (1u << n)) {
-            wakeThreadOnEvent(HW_DMA0 + n);
-        }
-    }
+    sched_ = sched;
 }
 
 void CPU::setCartridge(const Cartridge* cart)

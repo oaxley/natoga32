@@ -32,6 +32,7 @@ class Dma;
 class Input;
 class Mpu;
 class Audio;
+class Scheduler;
 // forward declarations
 class Memory;
 class Cartridge;
@@ -69,7 +70,11 @@ public:
     // video chip of I/O slot 0 (nullptr = none, its page faults)
     void setVideo(Video* video);
 
-    // DMA of I/O slot 1 (nullptr = none, its page faults); its ends are applied by tick() (08)
+    // start-of-cycle device steps (DMA ends, audio samples), made by tick() and skipIdle() (08 I3);
+    // nullptr = none, no device step
+    void setScheduler(Scheduler* sched);
+
+    // DMA of I/O slot 1 (nullptr = none, its page faults); its ends are applied by the scheduler (08)
     void setDma(Dma* dma);
 
     // input device of I/O slot 6 (nullptr = none, its page faults) (12)
@@ -78,8 +83,8 @@ public:
     // MPU of I/O slot 3 (nullptr = none, its page faults); stepped in lockstep by tick() and skipIdle() (11 3.1)
     void setMpu(Mpu* mpu);
 
-    // audio chip of I/O slot 2 (nullptr = none, its page faults); one sample at every cycle n x 375,
-    // before the instruction of that cycle, by tick() and skipIdle() (10 3.12)
+    // audio chip of I/O slot 2 (nullptr = none, its page faults); its samples are made by the
+    // scheduler, one at every cycle n x 375 before the instruction of that cycle (10 3.12)
     void setAudio(Audio* audio);
 
     // debug access
@@ -109,6 +114,7 @@ private:
     Mpu* mpu_ = nullptr;
     Audio* audio_ = nullptr;
     Input* input_ = nullptr;
+    Scheduler* sched_ = nullptr;
     CPUState cpu_state_;
 
     //----- private methods
@@ -121,9 +127,8 @@ private:
     void endT();
     void newT(u8 rd, u8 rs1, u8 rs2);
     bool stackOverflowed();
-    void applyDmaEnds();
+    void startOfCycle();
     void stepMpu();
-    void stepAudio();
     bool eventAlreadyDone(u32 waitkey) const;
 
     // interruption / exception trigger
