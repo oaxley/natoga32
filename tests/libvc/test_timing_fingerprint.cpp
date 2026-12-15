@@ -11,8 +11,9 @@
  *
  * @brief	Tests - timing fingerprint of the test programs (hidden, no assertion)
  *
- * Prints one line per program: name, total cycles, CRC-32 of the whole RAM and
- * audio sample count after 600 frames. Run before and after a timing refactor,
+ * Prints one line per program: name, total cycles, CRC-32 of the whole RAM,
+ * audio sample count and CRC-32 of the audio output (the mixed stereo samples
+ * taken after every frame) after 600 frames. Run before and after a timing refactor,
  * the outputs must be identical.
  */
 
@@ -20,6 +21,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -74,17 +76,24 @@ constexpr int FINGERPRINT_FRAMES = 600;
     if (keyboard) {
         c.getInput().setKeyboardConnected(true);
     }
+    std::vector<i16> buf(2 * 4096);                     // stereo frames
+    u32 audio_crc = 0;
     for (int frame = 0; frame < FINGERPRINT_FRAMES; ++frame) {
         if (start && frame == 10) {
             c.getInput().setPadConnected(0, true, false);
             c.getInput().setPadState(0, PAD_START, 0, 0, 0);
         }
         c.runFrame();
+        size_t n;
+        while ((n = c.getAudio().takeSamples(buf.data(), 4096)) != 0) {
+            audio_crc = crc32(std::span<const u8>(reinterpret_cast<const u8*>(buf.data()), n * 2 * sizeof(i16)),
+                              audio_crc);
+        }
     }
     auto ram = c.getMemory().memview<const u8>(0, MMAP_RAM_SIZE);
-    std::printf("%s %llu %08X %llu\n", name.c_str(),
+    std::printf("%s %llu %08X %llu %08X\n", name.c_str(),
                 static_cast<unsigned long long>(c.getCPU().getTotalCycles()), crc32(ram),
-                static_cast<unsigned long long>(c.getAudio().sampleCount()));
+                static_cast<unsigned long long>(c.getAudio().sampleCount()), audio_crc);
 }
 
 } // namespace
