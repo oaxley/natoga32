@@ -1,5 +1,6 @@
 {
     "name": "Boot entry",
+    "game_id": "0x135A477BCCD379F9",
     "date": "2026-12-10T00:00:00Z",
     "regions": ["americas", "europe", "asia"],
     "languages": ["english"],

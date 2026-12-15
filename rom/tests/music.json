@@ -1,5 +1,6 @@
 {
     "name": "Music",
+    "game_id": "0x2426611183EFF2EF",
     "regions": ["americas", "europe", "asia"],
     "rscv": "music.rscv",
     "assets": [

@@ -379,6 +379,10 @@ func checkTypes(file []byte) error {
 			}
 		}
 	}
+	// an explicit empty game_id is malformed; only an absent (or null) field means no ID
+	if v, ok := top["game_id"].(string); ok && v == "" {
+		return errors.New("game_id must be 0x and 16 hex digits")
+	}
 	for _, name := range []string{"regions", "languages", "memcard_read"} {
 		if v, ok := top[name]; ok && v != nil && !isStringList(v) {
 			return fmt.Errorf("%s must be a list of strings", name)

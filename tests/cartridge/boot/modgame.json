@@ -1,5 +1,6 @@
 {
     "name": "Boot modgame",
+    "game_id": "0x209A05AB04F5A125",
     "date": "2026-12-12T00:00:00Z",
     "regions": ["americas", "europe", "asia"],
     "languages": ["english"],

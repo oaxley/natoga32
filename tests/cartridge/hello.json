@@ -1,5 +1,6 @@
 {
     "name": "Hello",
+    "game_id": "0xD038E977CD8D14F2",
     "date": "2026-11-18T00:00:00Z",
     "regions": ["americas", "europe", "asia"],
     "languages": ["english"],

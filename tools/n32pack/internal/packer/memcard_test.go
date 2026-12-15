@@ -109,6 +109,7 @@ func TestManifestGameIDErrors(t *testing.T) {
 		{"game_id without 0x", `{` + base + `, "game_id": "0123456789ABCDEF"}`, "game_id must be 0x and 16 hex digits"},
 		{"game_id 17 digits", `{` + base + `, "game_id": "0x0123456789ABCDEF0"}`, "game_id must be 0x and 16 hex digits"},
 		{"game_id bad digit", `{` + base + `, "game_id": "0x0123456789ABCDEG"}`, "game_id must be 0x and 16 hex digits"},
+		{"empty game_id", `{` + base + `, "game_id": ""}`, "game_id must be 0x and 16 hex digits"},
 		{"game_id not a string", `{` + base + `, "game_id": 12}`, "game_id must be a string"},
 		{"memcard_read not a list", `{` + base + `, "game_id": "0x1111111111111111", "memcard_read": "0x2222222222222222"}`, "memcard_read must be a list of strings"},
 		{"memcard_read without game_id", `{` + base + `, "memcard_read": ["0x2222222222222222"]}`, "memcard_read needs a game_id"},
@@ -129,6 +130,15 @@ func TestManifestGameIDErrors(t *testing.T) {
 				t.Errorf("error = %q, want %q prefixed with the path", err, tc.want)
 			}
 		})
+	}
+	// absent or null game_id: no ID
+	for _, json := range []string{`{` + base + `}`, `{` + base + `, "game_id": null}`} {
+		m, err := loadManifest(writeManifest(t, json))
+		if err != nil {
+			t.Errorf("%s: %v", json, err)
+		} else if m.GameID != "" {
+			t.Errorf("%s: game_id %q", json, m.GameID)
+		}
 	}
 	// 16 IDs are accepted
 	path := writeManifest(t, `{`+base+`, "game_id": "0x1111111111111111", "memcard_read": `+ids(16)+`}`)

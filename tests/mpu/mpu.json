@@ -1,5 +1,6 @@
 {
     "name": "MPU Test",
+    "game_id": "0xE4C91BC67012B36B",
     "version": "1.00",
     "min_rom": "0.1",
     "regions": ["europe"],

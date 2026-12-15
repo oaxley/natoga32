@@ -1,5 +1,6 @@
 {
     "name": "Boot module",
+    "game_id": "0x0898A7A968612554",
     "date": "2026-12-12T00:00:00Z",
     "regions": ["americas", "europe", "asia"],
     "languages": ["english"],
