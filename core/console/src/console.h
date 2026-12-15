@@ -27,6 +27,7 @@
 #include "core/input/input.h"
 #include "core/mpu/mpu.h"
 #include "core/audio/audio.h"
+#include "core/memcard/memcard.h"
 #include "core/scheduler.h"
 
 namespace vc
@@ -178,6 +179,10 @@ public:
     Input& getInput() { return input_; }
     const Input& getInput() const { return input_; }
 
+    // memory card slot (13)
+    Memcard& getMemcard() { return memcard_; }
+    const Memcard& getMemcard() const { return memcard_; }
+
     //----- Error handling
 
     // Get last error message
@@ -197,6 +202,7 @@ private:
     Audio audio_;                           // outlives cpu_, which reaches its registers and makes its samples
     Mpu mpu_;                               // outlives cpu_, which reaches its registers and steps it; dma_ writes
                                             // it (DMA channel 2), never in its destructor
+    Memcard memcard_;                       // outlives cpu_, which reaches its registers; the scheduler applies its ends
     Scheduler scheduler_;                   // outlives cpu_, which runs its start-of-cycle steps
     std::unique_ptr<CPU> cpu_;
 

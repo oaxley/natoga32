@@ -15,6 +15,7 @@
 
 // standard library headers
 #include <array>
+#include <cassert>
 #include <limits>
 
 // program-specific headers
@@ -35,7 +36,7 @@ constexpr u64 SCHED_NONE = std::numeric_limits<u64>::max();
 struct SchedEvents {                 // events raised by one start-of-cycle step, in order
     std::array<u32, 16> list{};
     u32 count = 0;
-    void push(u32 e) { list[count++] = e; }
+    void push(u32 e) { assert(count < list.size()); list[count++] = e; }
 };
 
 /// the device steps made at the start of a cycle, before its instruction (01 3.5.1),
@@ -45,7 +46,7 @@ class Scheduler
 public:
     void setDma(Dma* dma);
     void setAudio(Audio* audio);
-    void setMemcard(Memcard* card);   // Task 5; declared now, a null pointer until then
+    void setMemcard(Memcard* card);
 
     /// Start of cycle `cycle`, before its instruction (01 3.5.1): DMA ends <= cycle, then card ends
     /// <= cycle, then the audio sample when `cycle` is a sample cycle not yet made and !cpu_halted.

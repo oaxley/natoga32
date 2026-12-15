@@ -65,8 +65,10 @@ bool Console::initialize()
         cpu_->setInput(&input_);
         cpu_->setMpu(&mpu_);
         cpu_->setAudio(&audio_);
+        cpu_->setMemcard(&memcard_);
         scheduler_.setDma(&dma_);
         scheduler_.setAudio(&audio_);
+        scheduler_.setMemcard(&memcard_);
         cpu_->setScheduler(&scheduler_);
         dma_.setMpu(&mpu_);
 
@@ -112,6 +114,7 @@ void Console::reset()
     input_.reset();
     mpu_.reset();
     audio_.reset();
+    memcard_.reset();                       // a queued change is applied, a running command dropped (13 3.8)
 
     // Clear error state
     clearError();
@@ -303,14 +306,16 @@ void Console::runFrame()
     }
 
     // a frame is CYCLES_PER_FRAME cycles of the 18 MHz clock, then the composition
-    // (no CPU cycle, 09 decision 56), the input latch (12 3.1), then the vblank event:
-    // a thread woken by HW_VBLANK sees the new picture and the new inputs
+    // (no CPU cycle, 09 decision 56), the input latch (12 3.1), the memory card change queued by the
+    // host (13 3.7), then the vblank event: a thread woken by HW_VBLANK sees the new picture, the new
+    // inputs and the new card
     run(CYCLES_PER_FRAME);
     if (state_ != ConsoleState::Running) {
         return;
     }
     video_.vblank(*memory_);
     input_.latch(video_.width(), video_.height());
+    memcard_.frameBoundary();
     triggerEvent(HW_VBLANK);
 }
 

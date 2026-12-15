@@ -241,6 +241,7 @@ bool Memcard::takeFlush()
 const std::vector<u8>* Memcard::takeRemoved()
 {
     if (!has_removed_) {
+        taken_ = std::vector<u8>();         // the previous image is freed at the next call (13 3.10)
         return nullptr;
     }
     taken_ = std::move(removed_);

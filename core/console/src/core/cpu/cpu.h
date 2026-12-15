@@ -32,6 +32,7 @@ class Dma;
 class Input;
 class Mpu;
 class Audio;
+class Memcard;
 class Scheduler;
 // forward declarations
 class Memory;
@@ -87,6 +88,9 @@ public:
     // scheduler, one at every cycle n x 375 before the instruction of that cycle (10 3.12)
     void setAudio(Audio* audio);
 
+    // memory card of I/O slot 4 (nullptr = none, its slot faults); its ends are applied by the scheduler (13)
+    void setMemcard(Memcard* card);
+
     // debug access
     CPUThread& getThread(int id);
     // CSR of a thread (shared CSRs give the same value for every thread), no trap
@@ -114,6 +118,7 @@ private:
     Mpu* mpu_ = nullptr;
     Audio* audio_ = nullptr;
     Input* input_ = nullptr;
+    Memcard* memcard_ = nullptr;
     Scheduler* sched_ = nullptr;
     CPUState cpu_state_;
 

@@ -24,6 +24,7 @@
 #include "core/memcard/memcard.h"
 #include "core/memcard/format.h"
 #include "core/crc32.h"
+#include "console.h"
 
 using namespace vc;
 
@@ -590,4 +591,190 @@ TEST_CASE("page buffer offsets", "[memcard]")
     std::vector<u8> out(5);
     mc.readBuffer(4091, out);
     CHECK(out == in);
+}
+
+TEST_CASE("takeRemoved returning nullptr frees the previous image (13 3.10)", "[memcard]")
+{
+    const std::vector<u8> img = makeCard(16);
+    Memcard mc;
+    insert(mc, img);
+    mc.queueRemove();
+    mc.frameBoundary();
+    const std::vector<u8>* removed = mc.takeRemoved();
+    REQUIRE(removed != nullptr);
+    CHECK(removed->size() == img.size());
+    CHECK(mc.takeRemoved() == nullptr);
+    CHECK(removed->empty());            // the buffer the pointer named is freed by the next call
+}
+
+
+//----- the card in the console loop (13 3.7, 3.8)
+
+namespace
+{
+
+constexpr u32 OP_J_SELF = 0x0000006F;           // j .
+
+// ROM: `code` at RESET_DEFAULT_ADDR
+std::vector<u8> makeRom(const std::vector<u32>& code)
+{
+    std::vector<u8> rom(0x100 + code.size() * 4, 0);
+    for (size_t i = 0; i < code.size(); ++i) {
+        for (size_t b = 0; b < 4; ++b) {
+            rom[0x100 + i * 4 + b] = static_cast<u8>(code[i] >> (8 * b));
+        }
+    }
+    return rom;
+}
+
+// M: ACK, MC_BLOCK = 20, sleep 290,000 cycles, then WRITE (ends 40,000 cycles later), then j .
+std::vector<u8> makeWriteRom()
+{
+    return makeRom({
+        0x080092B7,     // lui   t0, 0x08009          (page 1 of the memory card slot)
+        0x00400313,     // addi  t1, zero, 4          (MC_CMD_ACK)
+        0x0062A223,     // sw    t1, 4(t0)            (MC_COMMAND)
+        0x01400313,     // addi  t1, zero, 20
+        0x0062A423,     // sw    t1, 8(t0)            (MC_BLOCK)
+        0x000475B7,     // lui   a1, 0x47
+        0xCD058593,     // addi  a1, a1, -816         (a1 = 290,000)
+        0x00B0400B,     // sleep.t zero, a1
+        0x00200313,     // addi  t1, zero, 2          (MC_CMD_WRITE)
+        0x0062A223,     // sw    t1, 4(t0)            (MC_COMMAND)
+        OP_J_SELF,
+    });
+}
+
+void startConsole(Console& c, const std::vector<u8>& rom)
+{
+    REQUIRE(c.initialize());
+    REQUIRE(c.loadROM(rom.data(), rom.size()));
+    c.reset();
+    c.resume();
+}
+
+u32 status(const Console& c) { return rd(c.getMemcard(), MC_STATUS); }
+
+void ack(Console& c)
+{
+    bool event = false;
+    REQUIRE(c.getMemcard().writeRegister(PAGE1 + MC_COMMAND, 4, MC_CMD_ACK, Mode::M, c.getTotalCycles(), event));
+}
+
+}
+
+TEST_CASE("Console: an insert is applied at the frame boundary only (13 3.7)", "[memcard][console]")
+{
+    const std::vector<u8> img = makeCard(16);
+    Console c;
+    startConsole(c, makeRom({ OP_J_SELF }));
+
+    REQUIRE(c.getMemcard().queueInsert(img.data(), img.size(), false));
+    c.run(CYCLES_PER_FRAME - 1);
+    CHECK(status(c) == 0);
+    c.runFrame();
+    CHECK(status(c) == (MC_STATUS_PRESENT | MC_STATUS_CHANGED));
+}
+
+TEST_CASE("Console: a paused console applies nothing (13 3.7)", "[memcard][console]")
+{
+    const std::vector<u8> img = makeCard(16);
+    Console c;
+    startConsole(c, makeRom({ OP_J_SELF }));
+
+    REQUIRE(c.getMemcard().queueInsert(img.data(), img.size(), false));
+    c.pause();
+    c.runFrame();
+    CHECK(status(c) == 0);
+    c.resume();
+    c.runFrame();
+    CHECK(status(c) == (MC_STATUS_PRESENT | MC_STATUS_CHANGED));
+}
+
+TEST_CASE("Console: a change waits past a long WRITE (13 3.7)", "[memcard][console]")
+{
+    const std::vector<u8> img = makeCard(16);
+    Console c;
+    REQUIRE(c.initialize());
+    REQUIRE(c.getMemcard().queueInsert(img.data(), img.size(), false));
+    const auto rom = makeWriteRom();
+    REQUIRE(c.loadROM(rom.data(), rom.size()));
+    c.reset();                                          // applies the insert
+    c.resume();
+    fillBuffer(c.getMemcard(), 0x5A);
+    std::vector<u8> written(MC_BLOCK_SIZE);
+    c.getMemcard().readBuffer(0, written);
+    REQUIRE(written != blockOf(img.data(), 20));
+
+    // the WRITE starts ~10,000 cycles before the first boundary; the remove is queued before it
+    c.getMemcard().queueRemove();
+    c.runFrame();
+    CHECK(c.getMemcard().isBusy());
+    CHECK(c.getMemcard().nextEndCycle() > c.getTotalCycles());
+    CHECK((status(c) & MC_STATUS_PRESENT) != 0);        // not applied at that boundary
+    CHECK(c.getMemcard().takeRemoved() == nullptr);
+
+    c.runFrame();
+    CHECK_FALSE(c.getMemcard().isBusy());
+    CHECK(status(c) == MC_STATUS_CHANGED);              // applied at the next one
+    const std::vector<u8>* removed = c.getMemcard().takeRemoved();
+    REQUIRE(removed != nullptr);
+    CHECK(blockOf(removed->data(), 20) == written);
+    CHECK(blockOf(removed->data(), 21) == blockOf(img.data(), 21));
+}
+
+TEST_CASE("Console: reset drops the WRITE, applies the removal (13 3.8)", "[memcard][console]")
+{
+    const std::vector<u8> img = makeCard(16);
+    Console c;
+    REQUIRE(c.initialize());
+    REQUIRE(c.getMemcard().queueInsert(img.data(), img.size(), false));
+    const auto rom = makeWriteRom();
+    REQUIRE(c.loadROM(rom.data(), rom.size()));
+    c.reset();
+    c.resume();
+    fillBuffer(c.getMemcard(), 0x5A);
+
+    c.run(295'000);
+    REQUIRE(c.getMemcard().isBusy());
+    c.getMemcard().queueRemove();
+    c.reset();
+    CHECK_FALSE(c.getMemcard().isBusy());
+    CHECK(status(c) == 0);                              // no card: changed = 0 after a reset (13 3.8)
+    const std::vector<u8>* removed = c.getMemcard().takeRemoved();
+    REQUIRE(removed != nullptr);
+    CHECK(blockOf(removed->data(), 20) == blockOf(img.data(), 20));   // the dropped WRITE never landed
+}
+
+TEST_CASE("Console: remove + insert in one frame, both applied (13 3.7)", "[memcard][console]")
+{
+    const std::vector<u8> a = makeCard(16);
+    std::vector<u8> b(32 * MIB);
+    REQUIRE(formatMemcardImage(b, SERIAL, "B", 0));
+    Console c;
+    startConsole(c, makeRom({ OP_J_SELF }));
+    REQUIRE(c.getMemcard().queueInsert(a.data(), a.size(), false));
+    c.runFrame();
+    ack(c);
+    REQUIRE(status(c) == MC_STATUS_PRESENT);
+
+    c.getMemcard().queueRemove();
+    REQUIRE(c.getMemcard().queueInsert(b.data(), b.size(), false));
+    c.runFrame();
+    CHECK(status(c) == (MC_STATUS_PRESENT | MC_STATUS_CHANGED));
+    CHECK(rd(c.getMemcard(), MC_BLOCKS) == 8192);
+    const std::vector<u8>* removed = c.getMemcard().takeRemoved();
+    REQUIRE(removed != nullptr);
+    CHECK(*removed == a);
+}
+
+TEST_CASE("Console: reset applies a pending insert (13 3.8)", "[memcard][console]")
+{
+    const std::vector<u8> img = makeCard(16);
+    Console c;
+    startConsole(c, makeRom({ OP_J_SELF }));
+    REQUIRE(c.getMemcard().queueInsert(img.data(), img.size(), false));
+    c.reset();
+    CHECK(status(c) == (MC_STATUS_PRESENT | MC_STATUS_CHANGED));
+    CHECK(rd(c.getMemcard(), MC_BLOCKS) == 4096);
 }

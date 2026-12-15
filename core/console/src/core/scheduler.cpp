@@ -20,6 +20,7 @@
 #include "core/scheduler.h"
 #include "core/dma/dma.h"
 #include "core/audio/audio.h"
+#include "core/memcard/memcard.h"
 
 namespace vc
 {
@@ -51,7 +52,11 @@ void Scheduler::startOfCycle(u64 cycle, Memory& mem, bool cpu_halted, SchedEvent
         }
     }
 
-    // memory card ends: added by Task 5 (13)
+    // the memory card command whose end cycle is reached (13 3.4), after the DMA ends: on one cycle a
+    // channel-1 copy into the page buffer lands first, then a READ end overwrites it (13 3.3)
+    if (card_ != nullptr && cycle >= card_->nextEndCycle() && card_->process(cycle)) {
+        out.push(HW_MEMCARD);
+    }
 
     // the audio sample of this cycle when it is a sample cycle and the sample is not made yet (10 3.12);
     // a track end raises HW_AUDIOn at once (10 3.11). A halted CPU runs no cycle: no sample
@@ -78,7 +83,13 @@ u64 Scheduler::nextDueCycle(u64 cycle) const
         }
     }
 
-    // memory card ends: added by Task 5 (13)
+    // never jump over a memory card end (13 3.4)
+    if (card_ != nullptr) {
+        const u64 end = card_->nextEndCycle();
+        if (end != MC_NO_END) {
+            due = std::min(due, end);
+        }
+    }
 
     // never jump over an audio sample cycle (10 3.12)
     if (audio_ != nullptr) {

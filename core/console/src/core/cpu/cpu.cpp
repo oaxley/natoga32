@@ -34,6 +34,7 @@
 #include "core/dma/dma.h"
 #include "core/input/input.h"
 #include "core/mpu/mpu.h"
+#include "core/memcard/memcard.h"
 #include "core/scheduler.h"
 #include "core/cpu/cpu_thread.h"
 #include "core/cpu/csr.h"
@@ -239,6 +240,11 @@ void CPU::setScheduler(Scheduler* sched)
     sched_ = sched;
 }
 
+void CPU::setMemcard(Memcard* card)
+{
+    memcard_ = card;
+}
+
 void CPU::setCartridge(const Cartridge* cart)
 {
     cartridge_ = cart;
@@ -346,7 +352,7 @@ void CPU::yieldT()
 
 // true when `waitkey` is a one-time hardware event whose condition is already met (03 3.6).
 // HW_DMAn: channel n not busy. HW_AUDIOn: player n stopped (10 3.11).
-// Recurring events (HW_VBLANK) and every other key: false. HW_MEMCARD joins this list with its device (13)
+// HW_MEMCARD: no command running (13 3.4). Recurring events (HW_VBLANK) and every other key: false
 bool CPU::eventAlreadyDone(u32 waitkey) const
 {
     if (dma_ != nullptr && waitkey >= HW_DMA0 && waitkey < HW_DMA0 + DMA_CHANNELS) {
@@ -358,6 +364,9 @@ bool CPU::eventAlreadyDone(u32 waitkey) const
     if (mpu_ != nullptr && waitkey == HW_MPU) {
         // the routine has ended, or it raised a signal not yet cleared (11 3.7)
         return !mpu_->running() || mpu_->signalPending();
+    }
+    if (memcard_ != nullptr && waitkey == HW_MEMCARD) {
+        return !memcard_->isBusy();
     }
     return false;
 }
@@ -570,7 +579,8 @@ bool CPU::busRead(u32 addr, u32 size, u32& value)
             return cartridge().readWindow(cart, addr - MMAP_CART_WINDOW, size, value);
 
         case zones::Device::Io:
-            // only the video, DMA, audio, cartridge, input and MPU slots are built; every other slot and page faults (05 3.6)
+            // only the video, DMA, audio, cartridge, input, MPU and memory card slots are built; every other slot
+            // and page faults (05 3.6)
             if (audio_ != nullptr && addr >= IO_AUDIO && addr < IO_AUDIO + IO_PAGE_SIZE) {
                 return audio_->readRegister(addr - IO_AUDIO, size, value);
             }
@@ -588,6 +598,10 @@ bool CPU::busRead(u32 addr, u32 size, u32& value)
             }
             if (mpu_ != nullptr && addr >= IO_MPU && addr < IO_MPU + IO_PAGE_SIZE) {
                 return mpu_->readRegister(addr - IO_MPU, size, value);
+            }
+            if (memcard_ != nullptr && addr >= IO_MEMCARD && addr < IO_MEMCARD + IO_SLOT_SIZE) {
+                // the whole slot: the device checks the page and the effective mode (13 3.2)
+                return memcard_->readRegister(addr - IO_MEMCARD, size, effectiveMode(threads_[current_thread_]), value);
             }
             return false;
     }
@@ -652,6 +666,19 @@ bool CPU::busWrite(u32 addr, u32 size, u32 value)
                 }
                 if (event) {
                     wakeThreadOnEvent(HW_MPU);
+                }
+                return true;
+            }
+            if (memcard_ != nullptr && addr >= IO_MEMCARD && addr < IO_MEMCARD + IO_SLOT_SIZE) {
+                // the start cycle is the counter value after this store; a refused command raises
+                // HW_MEMCARD at once (13 3.4, 3.5)
+                bool event = false;
+                if (!memcard_->writeRegister(addr - IO_MEMCARD, size, value, effectiveMode(threads_[current_thread_]),
+                                             total_cycles_ + 1, event)) {
+                    return false;
+                }
+                if (event) {
+                    wakeThreadOnEvent(HW_MEMCARD);
                 }
                 return true;
             }
