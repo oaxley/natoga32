@@ -1584,3 +1584,526 @@ TEST_CASE("mc_load: errors and their order", "[memcard][rom]")
         expectCrash(r, "CAUSE  04  DMA REFUSED", vc::ROMRAM_STATE);
     }
 }
+
+//----- mc_save (0x101), mc_delete (0x103) (13 3.13, 3.15)
+
+namespace
+{
+
+constexpr u32 SYS_MC_SAVE = 0x101;
+constexpr u32 SYS_MC_DELETE = 0x103;
+constexpr u32 SAVE_NAME = GAME_BUFFERS;
+constexpr u32 SAVE_BUF = GAME_BUFFERS + 0x10000;
+constexpr i32 ERR_FULL = -4;
+constexpr i32 ERR_DIR_FULL = -5;
+constexpr i32 ERR_CHANGED = -9;
+constexpr i32 ERR_WP = -10;
+constexpr i32 ERR_IO = -15;
+
+// the data is copied to SAVE_BUF (nothing is copied when `copy` is false: the call must not read it)
+i32 save(McRom& r, const std::string& name, u32 type, const std::vector<u8>& data, bool copy = true)
+{
+    r.writeName(SAVE_NAME, name);
+    if (copy) {
+        r.writeBytes(SAVE_BUF, data);
+    }
+    return r.call(0, SYS_MC_SAVE, SAVE_NAME, type, SAVE_BUF, static_cast<u32>(data.size()), 3000);
+}
+
+i32 del(McRom& r, const std::string& name)
+{
+    r.writeName(SAVE_NAME, name);
+    return r.call(0, SYS_MC_DELETE, SAVE_NAME);
+}
+
+u32 freeBlocks(const std::vector<u8>& img, u32 dataStart = 19, u32 blocks = 4096)
+{
+    u32 n = 0;
+    for (u32 b = dataStart; b < blocks; ++b) {
+        n += img[FAT_OFF + 2 * b] == 0 && img[FAT_OFF + 2 * b + 1] == 0;
+    }
+    return n;
+}
+
+// after a change: one FLUSH, the image as expected, a clean card, the mutex free, the free count right
+void expectChange(McRom& r, const std::vector<u8>& expected)
+{
+    const auto image = r.image();
+    REQUIRE(image.size() == expected.size());
+    REQUIRE(firstDiff(image, expected) == -1);
+    REQUIRE(checkCard(image) == 0);
+    REQUIRE(r.c.getMemcard().takeFlush());
+    REQUIRE_FALSE(r.c.getMemcard().takeFlush());
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+    REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 1);
+    REQUIRE(r.read32(CR_CARD + CS_FREE) == freeBlocks(image));
+}
+
+// after a refused call: the card untouched, no FLUSH, the mutex free
+void expectUntouched(McRom& r, const std::vector<u8>& img)
+{
+    REQUIRE(firstDiff(r.image(), img) == -1);
+    REQUIRE_FALSE(r.c.getMemcard().takeFlush());
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+}
+
+} // namespace
+
+TEST_CASE("mc_save: new files of every size, like n32card import", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const std::vector<std::pair<std::string, size_t>> files = {
+        { "z0", 0 }, { "z1", 1 }, { "z4095", 4095 }, { "z4096", 4096 }, { "z4097", 4097 }, { "z64k", 65536 }
+    };
+    auto expected = cardWithFiles();
+    McRom r;
+    r.boot(bootFile("memcard.n32"), expected);
+
+    u32 seed = 40;
+    for (const auto& f : files) {
+        INFO(f.first);
+        const auto data = pattern(f.second, seed++);
+        expected = importFile(expected, { GAME_ID, f.first, 1, data });
+        REQUIRE(save(r, f.first, 1, data) == 0);
+        expectChange(r, expected);
+        fillBuf(r, f.second);
+        REQUIRE(load(r, f.first, 65536) == static_cast<i32>(f.second));
+        REQUIRE(r.readBytes(LOAD_BUF, static_cast<u32>(f.second)) == data);
+        REQUIRE(exportFile(r.image(), GAME_ID, f.first).value() == data);
+    }
+}
+
+TEST_CASE("mc_save: replacing a file, smaller then larger, like n32card import", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    auto expected = makeCard(16, { { GAME_ID, "a", 1, pattern(8192, 1) },
+                                   { GAME_ID, "x", 1, pattern(5000, 2) },
+                                   { 0x0123'4567'89AB'CDEFull, "x", 1, pattern(4096, 3) },
+                                   { GAME_ID, "b", 2, pattern(10, 4) } });
+    McRom r;
+    r.boot(bootFile("memcard.n32"), expected);
+
+    const std::vector<size_t> sizes = { 100, 20000, 0, 4096, 9000 };
+    u32 seed = 50;
+    for (size_t n : sizes) {
+        INFO(n);
+        const auto data = pattern(n, seed++);
+        expected = importFile(expected, { GAME_ID, "x", 3, data });
+        REQUIRE(save(r, "x", 3, data) == 0);
+        expectChange(r, expected);
+        fillBuf(r, n);
+        REQUIRE(load(r, "x", 65536) == static_cast<i32>(n));
+        REQUIRE(r.readBytes(LOAD_BUF, static_cast<u32>(n)) == data);
+    }
+    REQUIRE(exportFile(r.image(), 0x0123'4567'89AB'CDEFull, "x").value() == pattern(4096, 3));
+}
+
+TEST_CASE("mc_save: types 4, 0x80 and 0xFF are accepted, bad types are ARG", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto start = cardWithFiles();
+    SECTION("accepted") {
+        auto expected = start;
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        for (u32 t : { 4u, 0x80u, 0xFFu }) {
+            INFO(t);
+            const auto data = pattern(300, t);
+            expected = importFile(expected, { GAME_ID, "t" + std::to_string(t), static_cast<u8>(t), data });
+            REQUIRE(save(r, "t" + std::to_string(t), t, data) == 0);
+            expectChange(r, expected);
+        }
+    }
+
+    SECTION("refused: nothing mounted, nothing written") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        for (u32 t : { 0u, 5u, 0x7Fu, 0x100u, 0x101u, 0x180u, 0xFFFF'FF80u, 0xFFFF'FFFFu, 0x8000'0001u }) {
+            INFO(t);
+            REQUIRE(save(r, "t", t, pattern(10, 1)) == ERR_ARG);
+            REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+            expectUntouched(r, start);
+        }
+    }
+}
+
+TEST_CASE("mc_delete: like n32card rm; a missing file is NOT_FOUND", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    auto expected = makeCard(16, { { GAME_ID, "a", 1, pattern(8192, 1) },
+                                   { GAME_ID, "b", 1, pattern(5000, 2) },
+                                   { 0x0123'4567'89AB'CDEFull, "b", 1, pattern(4096, 3) },
+                                   { GAME_ID, "e", 1, {} },
+                                   { GAME_ID, "c", 2, pattern(10, 4) } });
+    McRom r;
+    r.boot(bootFile("memcard.n32"), expected);
+
+    REQUIRE(del(r, "nope") == ERR_NOT_FOUND);
+    expectUntouched(r, expected);
+    REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 1);
+
+    for (const char* name : { "b", "e", "a" }) {
+        INFO(name);
+        expected = removeFile(expected, GAME_ID, name);
+        REQUIRE(del(r, name) == 0);
+        expectChange(r, expected);
+        REQUIRE(del(r, name) == ERR_NOT_FOUND);
+        expectUntouched(r, expected);
+        REQUIRE(load(r, name, 100) == ERR_NOT_FOUND);
+    }
+    REQUIRE(exportFile(r.image(), 0x0123'4567'89AB'CDEFull, "b").value() == pattern(4096, 3));
+
+    // the freed slot and blocks are the next ones used
+    const auto data = pattern(9000, 9);
+    expected = importFile(expected, { GAME_ID, "n", 1, data });
+    REQUIRE(save(r, "n", 1, data) == 0);
+    expectChange(r, expected);
+}
+
+TEST_CASE("mc_save, mc_delete: write-protected card", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto start = cardWithFiles();
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start, true);
+    REQUIRE(save(r, "new", 1, pattern(100, 1)) == ERR_WP);
+    expectUntouched(r, start);
+    REQUIRE(save(r, "SAVE1", 1, pattern(100, 1)) == ERR_WP);
+    expectUntouched(r, start);
+    REQUIRE(del(r, "SAVE1") == ERR_WP);
+    expectUntouched(r, start);
+    REQUIRE(del(r, "nope") == ERR_WP);
+    expectUntouched(r, start);
+    REQUIRE(save(r, "new", 0, pattern(100, 1)) == ERR_ARG);
+    REQUIRE(save(r, "new", 0x100, pattern(100, 1)) == ERR_ARG);
+    REQUIRE(save(r, "", 1, pattern(100, 1)) == ERR_ARG);
+    expectUntouched(r, start);
+    REQUIRE(r.read32(CR_CARD + CS_WP) == 1);
+}
+
+TEST_CASE("mc_save: FULL counts the blocks of the old file as used", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    SECTION("a new file one block too big, and a length of 4 GiB - 1") {
+        const auto start = makeCard(16, { { GAME_ID, "seven", 1, pattern(7 * 4096, 1) } });
+        REQUIRE(freeBlocks(start) == 4070);
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        REQUIRE(save(r, "big", 1, std::vector<u8>(4071u * 4096u), false) == ERR_FULL);
+        expectUntouched(r, start);
+        REQUIRE(r.read32(CR_CARD + CS_FREE) == 4070);
+        r.writeName(SAVE_NAME, "big");
+        REQUIRE(r.call(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, 0xFFFF'FFFFu) == ERR_FULL);
+        expectUntouched(r, start);
+        REQUIRE(r.call(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, 0xFFFF'F001u) == ERR_FULL);
+        REQUIRE(r.call(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, 0x8000'0000u) == ERR_FULL);
+        expectUntouched(r, start);
+    }
+
+    SECTION("a replace: the old file's 10 blocks stay used, 15 free") {
+        auto start = makeCard(16, { { GAME_ID, "x", 1, pattern(10 * 4096, 1) },
+                                    { GAME_ID, "filler", 1, pattern(4052u * 4096u, 2) } });
+        REQUIRE(freeBlocks(start) == 15);
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        REQUIRE(save(r, "x", 1, std::vector<u8>(16u * 4096u), false) == ERR_FULL);
+        expectUntouched(r, start);
+        REQUIRE(save(r, "x", 1, std::vector<u8>(15u * 4096u + 1u), false) == ERR_FULL);
+        expectUntouched(r, start);
+
+        const auto data = pattern(15 * 4096, 3);       // exactly the 15 free blocks
+        const auto expected = importFile(start, { GAME_ID, "x", 1, data });
+        REQUIRE(save(r, "x", 1, data) == 0);
+        expectChange(r, expected);
+        REQUIRE(r.read32(CR_CARD + CS_FREE) == 10);
+    }
+}
+
+TEST_CASE("mc_save: a length of 0 never touches the buffer", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto start = cardWithFiles();
+    const auto expected = importFile(start, { GAME_ID, "empty", 1, {} });
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start);
+    r.writeName(SAVE_NAME, "empty");
+    REQUIRE(r.call(0, SYS_MC_SAVE, SAVE_NAME, 1, 0x0020'8000, 0) == 0);
+    expectChange(r, expected);
+}
+
+TEST_CASE("mc_save: DIR_FULL with 1,024 entries", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    // 1,024 empty files written into the directory (made by hand: one n32card import each is too slow)
+    auto card = makeCard(16, {});
+    Edit e{ card };
+    for (u32 slot = 0; slot < 1024; ++slot) {
+        e.put8(slot, 0, 2);
+        e.put8(slot, 1, 1);
+        e.put32(slot, 0x08, 0xAAAA'0000u + slot);
+        e.put32(slot, 0x0C, 0x5555'0000u);
+        e.put32(slot, 0x10, slot + 1);
+        e.name(slot, "f" + std::to_string(slot));
+    }
+    put32le(card, 0x1C, 1025);
+    e.dirty(false);
+    std::string report;
+    REQUIRE(checkCard(card, &report) == 0);
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), card);
+    REQUIRE(save(r, "new", 1, pattern(100, 1)) == ERR_DIR_FULL);
+    expectUntouched(r, card);
+    REQUIRE(save(r, "new", 1, {}) == ERR_DIR_FULL);
+    expectUntouched(r, card);
+    r.writeName(SAVE_NAME, "new");
+    REQUIRE(r.call(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, 0xFFFF'FFFFu) == ERR_FULL);     // FULL comes first
+
+    // a replace needs a free entry too (the old one stays until the commit)
+    r.writeName(SAVE_NAME, "f5");
+    REQUIRE(r.call(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, 0) == ERR_DIR_FULL);
+    expectUntouched(r, card);
+}
+
+TEST_CASE("mc_save, mc_delete: arguments and their order", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto start = cardWithFiles();
+    SECTION("game without an ID: NO_ID before anything") {
+        McRom r;
+        r.boot(memcardCart(0, {}), start);
+        REQUIRE(save(r, "x", 1, pattern(10, 1)) == ERR_NO_ID);
+        REQUIRE(save(r, "", 0, pattern(10, 1)) == ERR_NO_ID);
+        REQUIRE(del(r, "SAVE1") == ERR_NO_ID);
+        REQUIRE(r.call(0, SYS_MC_DELETE, vc::ROMRAM_STATE) == ERR_NO_ID);
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+        expectUntouched(r, start);
+    }
+
+    SECTION("names: 32 bytes accepted, 33 and empty refused, no mount") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        const std::string n32(32, 'n');
+        auto expected = importFile(start, { GAME_ID, n32, 1, pattern(5, 1) });
+        REQUIRE(save(r, n32, 1, pattern(5, 1)) == 0);
+        expectChange(r, expected);
+
+        REQUIRE(save(r, std::string(33, 'n'), 1, pattern(5, 1)) == ERR_ARG);
+        REQUIRE(save(r, "", 1, pattern(5, 1)) == ERR_ARG);
+        REQUIRE(save(r, "", 0, pattern(5, 1)) == ERR_ARG);
+        REQUIRE(del(r, std::string(33, 'n')) == ERR_ARG);
+        REQUIRE(del(r, "") == ERR_ARG);
+        expectUntouched(r, expected);
+        REQUIRE(del(r, n32) == 0);
+        expectChange(r, removeFile(expected, GAME_ID, n32));
+    }
+
+    SECTION("bad arguments never mount") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        REQUIRE(save(r, "", 1, pattern(5, 1)) == ERR_ARG);
+        REQUIRE(save(r, "x", 9, pattern(5, 1)) == ERR_ARG);
+        REQUIRE(del(r, "") == ERR_ARG);
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+    }
+
+    SECTION("no card, unformatted card") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"));
+        REQUIRE(save(r, "x", 1, pattern(5, 1)) == ERR_NO_CARD);
+        REQUIRE(del(r, "x") == ERR_NO_CARD);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        McRom u;
+        u.boot(bootFile("memcard.n32"), std::vector<u8>(16u * 1024 * 1024, 0));
+        REQUIRE(save(r, "x", 1, pattern(5, 1)) == ERR_NO_CARD);
+        REQUIRE(save(u, "x", 1, pattern(5, 1)) == ERR_FORMAT);
+        REQUIRE(del(u, "x") == ERR_FORMAT);
+        REQUIRE(u.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("a dirty card is checked first, then the change is made on the repaired card") {
+        auto img = start;
+        Edit e{ img };
+        e.put8(1, 0, 1);                        // SAVE2 half written
+        e.dirty();
+        const auto repaired = fixCard(img);
+        const auto expected = importFile(repaired, { GAME_ID, "SAVE1", 1, pattern(7000, 1) });
+        McRom r;
+        r.boot(bootFile("memcard.n32"), img);
+        REQUIRE(save(r, "SAVE1", 1, pattern(7000, 1)) == 0);
+        expectChange(r, expected);
+    }
+
+    SECTION("a buffer the game cannot read: DMA REFUSED") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        r.writeName(SAVE_NAME, "x");
+        r.start(0, SYS_MC_SAVE, SAVE_NAME, 1, vc::ROMRAM_STATE, 10);
+        expectCrash(r, "CAUSE  03  DMA REFUSED", vc::ROMRAM_STATE);
+    }
+
+    SECTION("a name pointer the game cannot read: LOAD FAULT") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        r.start(0, SYS_MC_SAVE, vc::ROMRAM_STATE, 1, SAVE_BUF, 10);
+        expectCrash(r, "CAUSE  05  LOAD FAULT", vc::ROMRAM_STATE);
+    }
+}
+
+TEST_CASE("mc_save: the dirty flag set at the start of a change stays set", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto start = cardWithFiles();
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start);
+    callInfo(r);
+    r.c.getMemory().write32(CR_CARD + CS_WAS_DIRTY, 1);       // as if the flag were set at the start (B2: open handles)
+
+    auto expected = importFile(start, { GAME_ID, "n", 1, pattern(6000, 1) });
+    Edit e{ expected };
+    e.dirty();
+    REQUIRE(save(r, "n", 1, pattern(6000, 1)) == 0);
+    REQUIRE(firstDiff(r.image(), expected) == -1);
+    REQUIRE(r.c.getMemcard().takeFlush());
+
+    auto expected2 = removeFile(start, GAME_ID, "SAVE1");
+    Edit e2{ expected2 };
+    e2.dirty();
+    McRom d;
+    d.boot(bootFile("memcard.n32"), start);
+    callInfo(d);
+    d.c.getMemory().write32(CR_CARD + CS_WAS_DIRTY, 1);
+    REQUIRE(del(d, "SAVE1") == 0);
+    REQUIRE(firstDiff(d.image(), expected2) == -1);
+}
+
+TEST_CASE("mc_save, mc_delete: the card removed during the writes", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto start = cardWithFiles();
+    for (int frames : { 0, 1, 2, 4 }) {
+        INFO(frames);
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        callInfo(r);
+        r.writeName(SAVE_NAME, "big");
+        r.writeBytes(SAVE_BUF, pattern(400 * 4096, 7));
+        r.start(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, 400 * 4096);
+        for (int f = 0; f < frames; ++f) {
+            r.c.runFrame();
+        }
+        REQUIRE_FALSE(r.done(0));
+        const bool swap = (frames & 1) != 0;       // a card swapped: CHANGED; removed: no card, so IO (mc_cmd)
+        if (swap) {
+            REQUIRE(r.c.getMemcard().queueInsert(start.data(), start.size(), false));
+        } else {
+            r.c.getMemcard().queueRemove();
+        }
+        for (int f = 0; f < 3000 && !r.done(0); ++f) {
+            r.c.runFrame();
+        }
+        REQUIRE(r.done(0));
+        REQUIRE(r.result(0) == (swap ? ERR_CHANGED : ERR_IO));
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+    }
+}
+
+TEST_CASE("mc_save: two threads, one after the other", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto start = cardWithFiles();
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start);
+    const auto d1 = pattern(9000, 1);
+    const auto d2 = pattern(5000, 2);
+    r.writeName(SAVE_NAME, "t0");
+    r.writeName(SAVE_NAME + 0x100, "t1");
+    r.writeBytes(SAVE_BUF, d1);
+    r.writeBytes(SAVE_BUF + 0x10000, d2);
+    r.start(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, 9000);
+    r.start(1, SYS_MC_SAVE, SAVE_NAME + 0x100, 1, SAVE_BUF + 0x10000, 5000);
+    for (int f = 0; f < 3000 && !(r.done(0) && r.done(1)); ++f) {
+        r.c.runFrame();
+    }
+    REQUIRE(r.done(0));
+    REQUIRE(r.done(1));
+    REQUIRE(r.result(0) == 0);
+    REQUIRE(r.result(1) == 0);
+    const auto image = r.image();
+    REQUIRE(checkCard(image) == 0);
+    REQUIRE(exportFile(image, GAME_ID, "t0").value() == d1);
+    REQUIRE(exportFile(image, GAME_ID, "t1").value() == d2);
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+}
+
+TEST_CASE("mc_save: a call that waits for the mutex leaves the name of the running save alone", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto start = cardWithFiles();
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start);
+    const auto data = pattern(40 * 4096, 5);
+    r.writeName(SAVE_NAME, "saved");
+    r.writeName(SAVE_NAME + 0x100, "SAVE1");
+    r.writeBytes(SAVE_BUF, data);
+    r.start(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, 40 * 4096);
+    for (int f = 0; f < 2; ++f) {
+        r.c.runFrame();
+    }
+    REQUIRE_FALSE(r.done(0));
+    r.start(1, SYS_MC_LOAD, SAVE_NAME + 0x100, GAME_BUFFERS + 0x80000, 100, 0);      // reads another name while the save runs
+    for (int f = 0; f < 3000 && !(r.done(0) && r.done(1)); ++f) {
+        r.c.runFrame();
+    }
+    REQUIRE(r.done(0));
+    REQUIRE(r.done(1));
+    REQUIRE(r.result(0) == 0);
+    REQUIRE(r.result(1) == 1);
+    const auto image = r.image();
+    std::string rep;
+    const int chk = checkCard(image, &rep);
+    INFO(rep);
+    REQUIRE(chk == 0);
+    REQUIRE(exportFile(image, GAME_ID, "saved").value() == data);
+    REQUIRE(exportFile(image, GAME_ID, "SAVE1").value() == std::vector<u8>(1, 0x11));
+}
