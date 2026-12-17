@@ -270,13 +270,15 @@ std::vector<u8> expectedInfo()
 {
     std::vector<u8> info(64, 0);
     info[0x00] = 1;                         // version 1.0
-    info[0x04] = 0x3;                       // SYS_FEAT_MODULES | SYS_FEAT_MPUC
+    info[0x04] = 0x7;                       // SYS_FEAT_MODULES | SYS_FEAT_MPUC | SYS_FEAT_MC
     const char name[] = "NATOGA32";
     for (u32 i = 0; i < sizeof(name) - 1; ++i) {
         info[0x08 + i] = static_cast<u8>(name[i]);
     }
     info[0x28] = 0x11;                      // highest system call: load_mpuc
-    return info;                            // no memory card call, reserved 0
+    info[0x2C] = 0x04;                      // highest memory card call: mc_list (0x104)
+    info[0x2D] = 0x01;
+    return info;                            // reserved 0
 }
 
 std::vector<u8> readBytes(const Memory& mem, u32 addr, u32 size)
@@ -367,8 +369,8 @@ TEST_CASE("Boot ROM syscalls", "[rom][syscalls]") {
         checkBadCall({ 2, 0x001 });
     }
 
-    SECTION("BAD SYSCALL: 0x100, group 1 has no call") {
-        checkBadCall({ 3, 0x100 });
+    SECTION("BAD SYSCALL: 0x105, past the count of group 1") {
+        checkBadCall({ 3, 0x105 });
     }
 
     SECTION("BAD SYSCALL: 0x1000, bits 12-31 not 0") {

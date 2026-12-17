@@ -441,7 +441,7 @@ sys_info:
     call rom_store_u32_u
 
     addi a0, s0, SYS_INFO_FEATURES
-    li a1, SYS_FEAT_MODULES | SYS_FEAT_MPUC
+    li a1, SYS_FEAT_MODULES | SYS_FEAT_MPUC | SYS_FEAT_MC
     call rom_store_u32_u
 
     ; casual name: the 32 bytes of the ROM header, zero-padded there
@@ -459,7 +459,7 @@ sys_info_name:
     li a1, SYS_NR_LOAD_MPUC
     call rom_store_u32_u
     addi a0, s0, SYS_INFO_MAX_MC
-    li a1, 0                            ; no memory card call in this ROM
+    li a1, SYS_NR_MC_LIST
     call rom_store_u32_u
 
     ; reserved: 0
@@ -488,7 +488,7 @@ syscall_table:
     .word SYS_GROUPS
 syscall_groups:
     .word SYS_GROUP0_COUNT, syscall_group0
-    .word SYS_GROUP1_COUNT, 0
+    .word SYS_GROUP1_COUNT, syscall_group1
 
 ; group 0: system and cartridge
 syscall_group0:
@@ -497,6 +497,14 @@ syscall_group0:
     .word 0, 0, 0, 0, 0, 0, 0           ; 0x009-0x00F: free
     .word load_module                   ; 0x010
     .word load_mpuc                     ; 0x011
+
+; group 1: memory card
+syscall_group1:
+    .word mc_info                       ; 0x100
+    .word mc_save                       ; 0x101
+    .word mc_load                       ; 0x102
+    .word mc_delete                     ; 0x103
+    .word mc_list                       ; 0x104
 
 msg_bad_syscall:
     .string "BAD SYSCALL"

@@ -25,6 +25,14 @@ mc_boot_init:
     addi sp, sp, -16
     sw ra, 12(sp)
 
+    ; the zero block must be all 0: Card RAM is not guaranteed 0 after a reset
+    li t0, CR_ZERO
+    li t1, CR_ZERO + MC_BLOCK_SIZE
+mc_boot_init_zero:
+    sw zero, 0(t0)
+    addi t0, t0, 4
+    bne t0, t1, mc_boot_init_zero
+
     ; card state: not mounted, mutex free, handle table empty
     li t0, CR_CARD
     sw zero, CS_MOUNTED(t0)
@@ -87,3 +95,601 @@ mc_boot_init_done:
     lw ra, 12(sp)
     addi sp, sp, 16
     ret
+
+;----- Mutex (13 3.12): every card syscall holds it from its start to its return
+; Threads are cooperative: nothing runs between the test and the set. A thread
+; that finds the mutex taken sleeps on the mutex word's address, then tests
+; again (a wake may be spurious). They use t0 and t1 only.
+
+mc_lock:
+    li t0, MC_MUTEX_KEY
+mc_lock_try:
+    lw t1, 0(t0)
+    beqz t1, mc_lock_take
+    sleep.t t0, zero
+    j mc_lock_try
+mc_lock_take:
+    li t1, 1
+    sw t1, 0(t0)
+    ret
+
+mc_unlock:
+    li t0, MC_MUTEX_KEY
+    sw zero, 0(t0)
+    wake.t t0
+    ret
+
+;----- mc_return(a0 = result): the end of every card syscall
+; Jumped to once the routine has restored its registers and its stack: unlocks,
+; then returns to the dispatcher with a0. Uses t0, t1
+
+mc_return:
+    j mc_unlock
+
+;----- Calls not written yet: bad argument (no lock taken, nothing read)
+
+mc_save:
+mc_load:
+mc_delete:
+mc_list:
+    li a0, MC_ERR_ARG
+    ret
+
+;----- mc_check: check of a card whose dirty flag is set (13 3.12), in the caches
+; Not written yet: nothing to repair, returns 0
+
+mc_check:
+    li a0, 0
+    ret
+
+;----- mc_cmd(a0 = command, a1 = block): one card command, waited for (13 3.4, 3.12)
+; Sleeps on HW_MEMCARD until the device is not busy (every wake is checked
+; again), then reads the error code. The code is kept in CS_DEV_ERR.
+; returns a0 = 0, MC_ERR_CHANGED (device code 5) or MC_ERR_IO. Keeps a1-a7, uses t0-t2
+
+mc_cmd:
+    li t0, MC_REGS
+    sw a1, MC_BLOCK(t0)
+    sw a0, MC_COMMAND(t0)
+mc_cmd_wait:
+    lw t1, MC_STATUS(t0)
+    andi t2, t1, MC_STATUS_BUSY
+    beqz t2, mc_cmd_done
+    li t2, HW_MEMCARD
+    sleep.t t2, zero
+    j mc_cmd_wait
+mc_cmd_done:
+    srli t1, t1, MC_STATUS_ERROR_SHIFT
+    andi t1, t1, 0xFF
+    li a0, 0
+    beqz t1, mc_cmd_ret
+    li t2, CR_CARD
+    sw t1, CS_DEV_ERR(t2)
+    li t2, MC_DEV_ERR_CHANGED
+    li a0, MC_ERR_CHANGED
+    beq t1, t2, mc_cmd_ret
+    li a0, MC_ERR_IO
+mc_cmd_ret:
+    ret
+
+;----- mc_dma(a0 = DMA_CTL, a1 = SRC, a2 = SRC_OFFSET, a3 = DST, a4 = LEN, a5 = game buffer)
+; One transfer on channel 1 (the page buffer), started in M and waited for like
+; dma_run. When a5 = 1 the memory side is a game buffer: MPRV = 1 with MPP = U
+; only around the DMA_CTL start store, so the buffer is checked with U rights
+; (14 3.9). A refused start on a game buffer (code 3 or 4) is fatal: the game
+; passed a bad pointer (dma_refused, ADDR = that pointer).
+; returns a0 = 0 or MC_ERR_IO (the code is kept in CS_DEV_ERR). Keeps a1-a5, uses t0-t3
+
+mc_dma:
+    li t0, DMA_CARD_REGS
+mc_dma_idle:
+    lw t1, DMA_STATUS(t0)
+    andi t1, t1, DMA_STATUS_BUSY
+    beqz t1, mc_dma_start
+    li t2, HW_DMA1
+    sleep.t t2, zero
+    j mc_dma_idle
+mc_dma_start:
+    sw a1, DMA_SRC(t0)
+    sw a2, DMA_SRC_OFFSET(t0)
+    sw a3, DMA_DST(t0)
+    sw a4, DMA_LEN(t0)
+    beqz a5, mc_dma_go_m
+    li t1, MSTATUS_MPP
+    csrc CSR_MSTATUS, t1
+    li t1, MSTATUS_MPRV
+    csrs CSR_MSTATUS, t1
+    sw a0, DMA_CTL(t0)
+    csrc CSR_MSTATUS, t1
+    j mc_dma_started
+mc_dma_go_m:
+    sw a0, DMA_CTL(t0)
+mc_dma_started:
+    lw t1, DMA_STATUS(t0)               ; the code is read right after the start
+    srli t2, t1, DMA_STATUS_ERROR_SHIFT
+    andi t2, t2, 0xFF
+    bnez t2, mc_dma_error
+mc_dma_wait:
+    andi t1, t1, DMA_STATUS_BUSY
+    beqz t1, mc_dma_ok
+    li t2, HW_DMA1
+    sleep.t t2, zero
+    lw t1, DMA_STATUS(t0)
+    j mc_dma_wait
+mc_dma_ok:
+    li a0, 0
+    ret
+mc_dma_error:
+    li t3, CR_CARD
+    sw t2, CS_DEV_ERR(t3)
+    beqz a5, mc_dma_io
+    li t3, DMA_ERR_SRC
+    beq t2, t3, mc_dma_bad_ptr
+    li t3, DMA_ERR_DST
+    bne t2, t3, mc_dma_io
+mc_dma_bad_ptr:
+    andi t3, a0, DMA_CTL_DIR            ; the game pointer is SRC to the device, DST from it
+    bnez t3, mc_dma_fatal
+    mv a1, a3
+mc_dma_fatal:
+    mv a0, t2
+    j dma_refused
+mc_dma_io:
+    li a0, MC_ERR_IO
+    ret
+
+;----- mc_read_block(a0 = block, a1 = Card RAM destination): one card block
+; READ, then channel 1 page buffer -> Card RAM (4096 bytes)
+; returns a0 = 0, MC_ERR_CHANGED or MC_ERR_IO. Uses a0-a5, t0-t3
+
+mc_read_block:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    sw s0, 8(sp)
+    mv s0, a1
+    li t0, MC_REGS
+    li t1, MC_BLOCK_SIZE
+    sw t1, MC_LENGTH(t0)
+    mv a1, a0
+    li a0, MC_CMD_READ
+    call mc_cmd
+    bnez a0, mc_read_block_end
+    li a0, DMA_CTL_START
+    li a1, 0
+    li a2, 0
+    mv a3, s0
+    li a4, MC_BLOCK_SIZE
+    li a5, 0
+    call mc_dma
+mc_read_block_end:
+    lw ra, 12(sp)
+    lw s0, 8(sp)
+    addi sp, sp, 16
+    ret
+
+;----- mc_write_block(a0 = Card RAM source, a1 = block): one card block
+; channel 1 Card RAM -> page buffer, then WRITE (4096 bytes)
+; returns a0 = 0, MC_ERR_CHANGED or MC_ERR_IO. Uses a0-a5, t0-t3
+
+mc_write_block:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    sw s0, 8(sp)
+    mv s0, a1
+    mv a1, a0
+    li a0, DMA_CTL_START + DMA_CTL_DIR
+    li a2, 0
+    li a3, 0
+    li a4, MC_BLOCK_SIZE
+    li a5, 0
+    call mc_dma
+    bnez a0, mc_write_block_end
+    li t0, MC_REGS
+    li t1, MC_BLOCK_SIZE
+    sw t1, MC_LENGTH(t0)
+    li a0, MC_CMD_WRITE
+    mv a1, s0
+    call mc_cmd
+mc_write_block_end:
+    lw ra, 12(sp)
+    lw s0, 8(sp)
+    addi sp, sp, 16
+    ret
+
+;----- mc_read_blocks(a0 = first block, a1 = count, a2 = Card RAM destination)
+; count blocks one after the other; stops at the first error
+; returns a0 = 0 or the error of mc_read_block. Uses a0-a5, t0-t3
+
+mc_read_blocks:
+    addi sp, sp, -32
+    sw ra, 28(sp)
+    sw s0, 24(sp)
+    sw s1, 20(sp)
+    sw s2, 16(sp)
+    mv s0, a0
+    mv s1, a1
+    mv s2, a2
+    li a0, 0
+mc_read_blocks_next:
+    beqz s1, mc_read_blocks_end
+    mv a0, s0
+    mv a1, s2
+    call mc_read_block
+    bnez a0, mc_read_blocks_end
+    addi s0, s0, 1
+    addi s1, s1, -1
+    li t0, MC_BLOCK_SIZE
+    add s2, s2, t0
+    j mc_read_blocks_next
+mc_read_blocks_end:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    addi sp, sp, 32
+    ret
+
+;----- crc32_sw(a0 = address, a1 = length, a2 = crc): CRC-32 in software
+; Bitwise, zlib form (polynomial 0xEDB88320, crc 0 to start): for the 124
+; bytes of a header only, the file CRCs come from the CRC unit (13 3.6).
+; returns a0 = the CRC. Uses a1, a2, t0-t3
+
+crc32_sw:
+    not a2, a2
+    add a1, a0, a1                      ; end
+    li t3, 0xEDB88320
+crc32_sw_byte:
+    beq a0, a1, crc32_sw_end
+    lbu t0, 0(a0)
+    addi a0, a0, 1
+    xor a2, a2, t0
+    li t1, 8
+crc32_sw_bit:
+    andi t2, a2, 1
+    srli a2, a2, 1
+    beqz t2, crc32_sw_next
+    xor a2, a2, t3
+crc32_sw_next:
+    addi t1, t1, -1
+    bnez t1, crc32_sw_bit
+    j crc32_sw_byte
+crc32_sw_end:
+    not a0, a2
+    ret
+
+;----- Card layouts (13 3.9): per type 0-3 (16, 32, 64, 128 MiB), four halves:
+; blocks, FAT blocks, directory start, data start
+
+.align 2
+mc_layouts:
+    .half 4096, 2, 3, 19
+    .half 8192, 4, 5, 21
+    .half 16384, 8, 9, 25
+    .half 32768, 16, 17, 33
+
+;----- mc_check_header: is the block in CR_HEADER a valid header (13 3.9)?
+; The rules of checkHeader in n32card: magic and version, type 0-3, layout
+; fields of the type, reserved fields 0, header CRC, and MH_BLOCKS equal to the
+; blocks of the card in the slot (the image size rule).
+; returns a0 = 0 and a1 = the layout row of the type, or a0 = MC_ERR_FORMAT.
+; Uses a0-a2, t0-t3 (calls crc32_sw)
+
+mc_check_header:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    li t0, CR_HEADER
+
+    ; magic, version, type
+    lw t1, MH_MAGIC(t0)
+    li t2, MC_MAGIC
+    bne t1, t2, mc_check_header_bad
+    lbu t1, MH_VERSION(t0)
+    li t2, MC_VERSION
+    bne t1, t2, mc_check_header_bad
+    lbu t1, MH_TYPE(t0)
+    li t2, 3
+    bgtu t1, t2, mc_check_header_bad
+
+    ; layout fields = the row of the type
+    slli t1, t1, 3
+    la a1, mc_layouts
+    add a1, a1, t1
+    lhu t1, MH_BLOCKS(t0)
+    lhu t2, 0(a1)
+    bne t1, t2, mc_check_header_bad
+    lhu t1, MH_FAT_START(t0)
+    li t2, 1
+    bne t1, t2, mc_check_header_bad
+    lhu t1, MH_FAT_COUNT(t0)
+    lhu t2, 2(a1)
+    bne t1, t2, mc_check_header_bad
+    lhu t1, MH_DIR_START(t0)
+    lhu t2, 4(a1)
+    bne t1, t2, mc_check_header_bad
+    lhu t1, MH_DIR_COUNT(t0)
+    li t2, MC_DIR_BLOCKS
+    bne t1, t2, mc_check_header_bad
+    lhu t1, MH_DATA_START(t0)
+    lhu t2, 6(a1)
+    bne t1, t2, mc_check_header_bad
+
+    ; reserved fields: 0
+    lhu t1, MH_RESERVED1(t0)
+    bnez t1, mc_check_header_bad
+    addi t1, t0, MH_RESERVED2
+    addi t2, t0, MH_CRC
+mc_check_header_reserved:
+    lw t3, 0(t1)
+    bnez t3, mc_check_header_bad
+    addi t1, t1, 4
+    bne t1, t2, mc_check_header_reserved
+
+    ; the image size rule: the card has the blocks of its type
+    li t1, MC_REGS
+    lw t1, MC_BLOCKS(t1)
+    lhu t2, MH_BLOCKS(t0)
+    bne t1, t2, mc_check_header_bad
+
+    ; header CRC over the bytes before it
+    mv a0, t0
+    li a1, MH_CRC
+    li a2, 0
+    call crc32_sw
+    li t0, CR_HEADER
+    lw t1, MH_CRC(t0)
+    bne a0, t1, mc_check_header_bad
+
+    ; a1 is lost by the CRC call: the row again
+    lbu t1, MH_TYPE(t0)
+    slli t1, t1, 3
+    la a1, mc_layouts
+    add a1, a1, t1
+    li a0, 0
+    j mc_check_header_end
+mc_check_header_bad:
+    li a0, MC_ERR_FORMAT
+mc_check_header_end:
+    lw ra, 12(sp)
+    addi sp, sp, 16
+    ret
+
+;----- mc_mount: the card is mounted, or mounts it (13 3.12 Mount)
+; 0. mounted and not changed: nothing to do.
+; 1. changed: ACK, mounted = 0 (the handle table is B2: nothing to mark yet).
+; 2. no card: MC_ERR_NO_CARD.
+; 3. READ block 0 into CR_HEADER, valid header or MC_ERR_FORMAT; write-protect
+;    flag from the status.
+; 4. FAT and directory caches, card state fields, free blocks counted from the
+;    FAT cache (mc_check rebuilds the count when it runs).
+; 5. dirty flag set: mc_check.
+; 6. mounted = 1.
+; Any error leaves CS_MOUNTED = 0. The caller holds the mutex.
+; returns a0 = 0, MC_ERR_NO_CARD, MC_ERR_FORMAT, MC_ERR_CHANGED or MC_ERR_IO.
+; Uses a0-a5, t0-t6
+
+mc_mount:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    sw s0, 8(sp)
+    li s0, CR_CARD
+
+    ; steps 0 and 1
+    li t0, MC_REGS
+    lw t1, MC_STATUS(t0)
+    andi t2, t1, MC_STATUS_CHANGED
+    bnez t2, mc_mount_ack
+    lw t2, CS_MOUNTED(s0)
+    beqz t2, mc_mount_present
+    li a0, 0
+    j mc_mount_ret
+mc_mount_ack:
+    li t2, MC_CMD_ACK
+    sw t2, MC_COMMAND(t0)
+    sw zero, CS_MOUNTED(s0)
+
+    ; step 2: the status after the ACK is the one of the card to mount
+mc_mount_present:
+    li t0, MC_REGS
+    lw t1, MC_STATUS(t0)
+    andi t2, t1, MC_STATUS_PRESENT
+    beqz t2, mc_mount_no_card
+    srli t2, t1, 3                      ; MC_STATUS_WP is bit 3
+    andi t2, t2, 1
+    sw t2, CS_WP(s0)
+
+    ; step 3: header
+    li a0, 0
+    li a1, CR_HEADER
+    call mc_read_block
+    bnez a0, mc_mount_fail
+    call mc_check_header
+    bnez a0, mc_mount_fail
+
+    ; step 4: card state, FAT and directory caches
+    lhu t0, 0(a1)
+    sw t0, CS_BLOCKS(s0)
+    lhu t0, 2(a1)
+    sw t0, CS_FAT_BLOCKS(s0)
+    lhu t0, 4(a1)
+    sw t0, CS_DIR_START(s0)
+    lhu t0, 6(a1)
+    sw t0, CS_DATA_START(s0)
+    sw zero, CS_DIRTY_SET(s0)
+    li t1, CR_HEADER
+    lbu t0, MH_FLAGS(t1)
+    andi t0, t0, MH_DIRTY
+    sw t0, CS_WAS_DIRTY(s0)
+    li a0, 1
+    lw a1, CS_FAT_BLOCKS(s0)
+    li a2, CR_FAT
+    call mc_read_blocks
+    bnez a0, mc_mount_fail
+    lw a0, CS_DIR_START(s0)
+    li a1, MC_DIR_BLOCKS
+    li a2, CR_DIR
+    call mc_read_blocks
+    bnez a0, mc_mount_fail
+
+    ; free blocks: the zero FAT entries of the data range
+    lw t0, CS_DATA_START(s0)
+    lw t1, CS_BLOCKS(s0)
+    li t2, CR_FAT
+    slli t3, t0, 1
+    add t3, t3, t2                      ; first data entry
+    slli t4, t1, 1
+    add t4, t4, t2                      ; end of the FAT entries
+    li t5, 0
+mc_mount_free:
+    bgeu t3, t4, mc_mount_free_done
+    lhu t6, 0(t3)
+    bnez t6, mc_mount_free_next
+    addi t5, t5, 1
+mc_mount_free_next:
+    addi t3, t3, 2
+    j mc_mount_free
+mc_mount_free_done:
+    sw t5, CS_FREE(s0)
+
+    ; step 5: a card left dirty is checked
+    lw t0, CS_WAS_DIRTY(s0)
+    beqz t0, mc_mount_done
+    call mc_check
+    bnez a0, mc_mount_fail
+
+    ; step 6
+mc_mount_done:
+    li t0, 1
+    sw t0, CS_MOUNTED(s0)
+    li a0, 0
+    j mc_mount_ret
+
+mc_mount_no_card:
+    li a0, MC_ERR_NO_CARD
+mc_mount_fail:
+    sw zero, CS_MOUNTED(s0)
+mc_mount_ret:
+    lw ra, 12(sp)
+    lw s0, 8(sp)
+    addi sp, sp, 16
+    ret
+
+;----- mc_info (0x100, 13 3.15): a0 = pointer to the 64-byte info struct
+; The struct is built in the work block, then written with U rights.
+; No card: flags 0. Not formatted: present (and write-protected), the rest 0.
+; MC_ERR_CHANGED and MC_ERR_IO are returned as they are, the struct is not
+; written. Mounted: every field. returns 0 (or CHANGED / IO)
+
+mc_info:
+    addi sp, sp, -32
+    sw ra, 28(sp)
+    sw s0, 24(sp)
+    sw s1, 20(sp)
+    sw s2, 16(sp)
+    sw s3, 12(sp)
+    mv s0, a0                           ; the game's struct
+    call mc_lock
+    call mc_mount
+    mv s1, a0                           ; the mount result
+
+    ; the struct in the work block, all 0 (reserved too)
+    li s2, CR_WORK
+    mv t0, s2
+    addi t1, s2, MC_INFO_SIZE
+mc_info_clear:
+    sw zero, 0(t0)
+    addi t0, t0, 4
+    bne t0, t1, mc_info_clear
+
+    beqz s1, mc_info_mounted
+    li t0, MC_ERR_NO_CARD
+    beq s1, t0, mc_info_copy            ; flags 0
+    li t0, MC_ERR_FORMAT
+    bne s1, t0, mc_info_end             ; CHANGED, IO: as they are
+    li t0, MC_REGS
+    lw t1, MC_STATUS(t0)
+    srli t1, t1, 1                      ; MC_STATUS_WP (bit 3) -> MC_INFO_WP (bit 2)
+    andi t1, t1, MC_INFO_WP
+    ori t1, t1, MC_INFO_PRESENT
+    sw t1, MC_INFO_FLAGS(s2)
+    j mc_info_copy
+
+    ; mounted: header and card state
+mc_info_mounted:
+    li s3, CR_CARD
+    lw t0, CS_WP(s3)
+    slli t0, t0, 2
+    ori t0, t0, MC_INFO_PRESENT | MC_INFO_FORMATTED
+    sw t0, MC_INFO_FLAGS(s2)
+    li t1, CR_HEADER
+    lw t0, MH_SERIAL(t1)
+    sw t0, MC_INFO_SERIAL(s2)
+    lw t0, CS_BLOCKS(s3)
+    sw t0, MC_INFO_BLOCKS(s2)
+    lw t0, CS_FREE(s3)
+    slli t0, t0, 12                     ; free data blocks * 4096
+    sw t0, MC_INFO_FREE(s2)
+    li t2, 0
+mc_info_label:
+    add t3, t1, t2
+    lw t0, MH_LABEL(t3)
+    add t3, s2, t2
+    sw t0, MC_INFO_LABEL(t3)
+    addi t2, t2, 4
+    li t3, MC_NAME_MAX
+    bne t2, t3, mc_info_label
+
+    ; directory: own valid files (none without a game ID) and free entries
+    li t0, CR_DIR
+    li t1, CR_DIR + MC_DIR_ENTRIES * MC_ENT_SIZE_BYTES
+    li t2, 0                            ; own files
+    li t3, 0                            ; free entries
+    li t4, CR_GAME
+    lw t5, (GS_ID + 4)(t4)
+    lw t4, GS_ID(t4)
+mc_info_dir:
+    bgeu t0, t1, mc_info_dir_done
+    lbu t6, MC_ENT_STATE(t0)
+    bnez t6, mc_info_dir_used
+    addi t3, t3, 1
+    j mc_info_dir_next
+mc_info_dir_used:
+    li a1, ENT_VALID
+    bne t6, a1, mc_info_dir_next
+    lw a1, MC_ENT_OWNER(t0)
+    bne a1, t4, mc_info_dir_next
+    lw a1, (MC_ENT_OWNER + 4)(t0)
+    bne a1, t5, mc_info_dir_next
+    addi t2, t2, 1
+mc_info_dir_next:
+    addi t0, t0, MC_ENT_SIZE_BYTES
+    j mc_info_dir
+mc_info_dir_done:
+    or a1, t4, t5
+    bnez a1, mc_info_dir_store
+    li t2, 0
+mc_info_dir_store:
+    sw t2, MC_INFO_FILES(s2)
+    sw t3, MC_INFO_FREE_ENTRIES(s2)
+
+    ; the 64 bytes to the game, word by word
+mc_info_copy:
+    li s3, 0
+mc_info_copy_word:
+    add t0, s2, s3
+    lw a1, 0(t0)
+    add a0, s0, s3
+    call rom_store_u32_u
+    addi s3, s3, 4
+    li t0, MC_INFO_SIZE
+    bne s3, t0, mc_info_copy_word
+    li s1, 0
+
+mc_info_end:
+    mv a0, s1
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    addi sp, sp, 32
+    j mc_return

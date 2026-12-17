@@ -188,7 +188,7 @@
 
 .equ SYS_GROUPS,        2               ; group 0 system / cartridge, group 1 memory card
 .equ SYS_GROUP0_COUNT,  SYS_NR_LOAD_MPUC + 1    ; 0x000-0x011
-.equ SYS_GROUP1_COUNT,  0               ; no memory card call in this ROM
+.equ SYS_GROUP1_COUNT,  SYS_NR_MC_LIST - SYS_NR_MC_INFO + 1  ; 0x100-0x104
 
 ;----- Card RAM (13 3.11), at MMAP_CARD_RAM: M only, 192 KiB
 

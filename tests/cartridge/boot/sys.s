@@ -207,7 +207,7 @@ ecall_2:
     ecall
 
 .org ECALL_BASE + 3 * ECALL_STEP
-    li a7, 0x100                            ; group 1: no call
+    li a7, SYS_NR_MC_LIST + 1               ; 0x105: past the count of group 1
     li a0, BAD_A0
     j ecall_3
 .org ECALL_BASE + 3 * ECALL_STEP + ECALL_AT

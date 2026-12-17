@@ -360,6 +360,7 @@ inline std::vector<u8> removeFile(const std::vector<u8>& img, u64 owner, const s
 struct McRom
 {
     vc::Console c;
+    bool poisonCardRam = false;     // fills Card RAM with 0xA5 right after the reset: a warm reset keeps nothing it can rely on
 
     // loads the ROM and `cart`, queues `card` (none when empty) so the reset applies it, then skips the
     // splash with Start: the game is entered
@@ -373,6 +374,11 @@ struct McRom
             REQUIRE(c.getMemcard().queueInsert(card.data(), card.size(), wp));
         }
         c.reset();
+        if (poisonCardRam) {
+            for (u32 off = 0; off < 0x30000; off += 4) {
+                c.getMemory().write32(CARD_RAM + off, 0xA5A5'A5A5);
+            }
+        }
         c.resume();
         REQUIRE(c.getCartridgeStatus() == 3);
 
