@@ -311,7 +311,7 @@ TEST_CASE("mc_info: card present, formatted", "[memcard][rom]")
         REQUIRE(r.read32(CR_CARD + CS_FREE) == 4073);
         REQUIRE(r.read32(CR_CARD + CS_WAS_DIRTY) == 0);
 
-        // mounted and not changed: the second call needs no card command
+        // mounted and not changed: the second call answers from the mounted state
         REQUIRE(callInfo(r) == expectedMcInfo(cardFields16()));
         REQUIRE(callInfo(r, INFO_BUF2, 1) == expectedMcInfo(cardFields16()));
     }

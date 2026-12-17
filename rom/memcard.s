@@ -695,7 +695,8 @@ mc_cmd_ret:
 ; only around the DMA_CTL start store, so the buffer is checked with U rights
 ; (14 3.9). A refused start on a game buffer (code 3 or 4) is fatal: the game
 ; passed a bad pointer (dma_refused, ADDR = that pointer).
-; returns a0 = 0 or MC_ERR_IO (the code is kept in CS_DEV_ERR). Keeps a1-a5, uses t0-t3
+; returns a0 = 0 or MC_ERR_IO (the code is kept in CS_DEV_ERR). Keeps a1-a5 (the fatal
+; path does not return), uses t0-t3
 
 mc_dma:
     li t0, DMA_CARD_REGS

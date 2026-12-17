@@ -92,7 +92,8 @@ A file being written (state 1) is not listed.
 | `+0x08` | 8 | `MC_ENT_OWNER` | Game ID of the owner |
 | `+0x10` | 4 | `MC_ENT_SEQ` | Sequence number |
 | `+0x14` | 4 | `MC_ENT_CRC` | CRC-32 of the data |
-| `+0x18` | 8 | `MC_ENT_DATE` | Date (0 when the ROM wrote the file) |
+| `+0x18` | 4 | `MC_ENT_DATE` | Date (0 when the ROM wrote the file) |
+| `+0x1C` | 4 | | Reserved (0) |
 | `+0x20` | 32 | `MC_ENT_NAME` | Name, zero-padded |
 
 `MC_ENT_SIZE_BYTES` is 64: the same as the directory entry of [Format](format.md).
