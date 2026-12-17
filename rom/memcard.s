@@ -656,7 +656,8 @@ mc_check_end:
 
 ;----- mc_cmd(a0 = command, a1 = block): one card command, waited for (13 3.4, 3.12)
 ; Sleeps on HW_MEMCARD until the device is not busy (every wake is checked
-; again), then reads the error code. The code is kept in CS_DEV_ERR.
+; again), then reads the error code. The code is kept in CS_DEV_ERR, and an
+; error leaves CS_MOUNTED = 0.
 ; returns a0 = 0, MC_ERR_CHANGED (device code 5, or 1: the card was removed)
 ; or MC_ERR_IO. Keeps a1-a7, uses t0-t2
 
@@ -678,6 +679,7 @@ mc_cmd_done:
     beqz t1, mc_cmd_ret
     li t2, CR_CARD
     sw t1, CS_DEV_ERR(t2)
+    sw zero, CS_MOUNTED(t2)                 ; a failed command leaves the card unmounted
     li t2, MC_DEV_ERR_CHANGED
     li a0, MC_ERR_CHANGED
     beq t1, t2, mc_cmd_ret

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <catch2/catch_all.hpp>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -2107,4 +2108,372 @@ TEST_CASE("mc_save: a call that waits for the mutex leaves the name of the runni
     REQUIRE(chk == 0);
     REQUIRE(exportFile(image, GAME_ID, "saved").value() == data);
     REQUIRE(exportFile(image, GAME_ID, "SAVE1").value() == std::vector<u8>(1, 0x11));
+}
+
+//----- robustness (13 5): crashes, card changes, threads, stacks
+
+namespace
+{
+
+constexpr u32 TRAP_FRAME_BYTES = 128;
+
+// runs the machine to the end of the call of `mailbox`, stopping at the end of each card command; after each
+// WRITE end `onWrite(k)` (k from 1) is called, it returns false to stop. Returns the number of WRITEs seen
+template <class F>
+int stepWrites(McRom& r, u32 mailbox, F&& onWrite)
+{
+    auto& card = r.c.getMemcard();
+    int writes = 0;
+    for (long i = 0; i < 600000 && !r.done(mailbox); ++i) {
+        const u32 cmd = card.runningCommand();
+        if (cmd == 0) {
+            r.c.run(100);
+            continue;
+        }
+        const u64 end = card.nextEndCycle();
+        const u64 now = r.c.getTotalCycles();
+        r.c.run(end > now ? static_cast<u32>(end - now) : 1);
+        while (card.isBusy() && card.runningCommand() == cmd) {
+            r.c.run(1);
+        }
+        if (cmd == vc::MC_CMD_WRITE) {
+            ++writes;
+            if (!onWrite(writes)) {
+                break;
+            }
+        }
+    }
+    return writes;
+}
+
+// starts a call right after a frame: the vblank has just woken the workers, they start it at once
+void beginCall(McRom& r, u32 mailbox, u32 nr, u32 a0, u32 a1 = 0, u32 a2 = 0, u32 a3 = 0)
+{
+    r.start(mailbox, nr, a0, a1, a2, a3);
+}
+
+// the machine after a reset on the card `image`: boots, mounts (check, repair) with mc_info; returns the card
+std::vector<u8> remount(const std::vector<u8>& image)
+{
+    McRom r;
+    r.boot(bootFile("memcard.n32"), image);
+    callInfo(r);
+    return r.image();
+}
+
+using OptData = std::optional<std::vector<u8>>;
+
+// a crash after each WRITE of the call `begin` starts: the remounted card is clean, the file `name` is `oldData` or `newData`,
+// the file "keep" is untouched; the last WRITE leaves the new state. Returns the number of WRITEs
+int crashAfterEachWrite(const std::vector<u8>& start, const std::function<void(McRom&)>& begin, const std::string& name,
+                        const OptData& oldData, const OptData& newData, const std::vector<u8>& keep)
+{
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start);
+    begin(r);
+    const int total = stepWrites(r, 0, [&](int k) {
+        INFO("crash after WRITE " << k);
+        const auto image = remount(r.image());
+        std::string rep;
+        const int chk = checkCard(image, &rep);
+        INFO(rep);
+        REQUIRE(chk == 0);
+        const auto file = exportFile(image, GAME_ID, name);
+        REQUIRE((file == oldData || file == newData));
+        REQUIRE(exportFile(image, GAME_ID, "keep").value() == keep);
+        return true;
+    });
+    for (int f = 0; f < 600 && !r.done(0); ++f) {
+        r.c.runFrame();
+    }
+    REQUIRE(r.done(0));
+    REQUIRE(r.result(0) == 0);
+    REQUIRE(exportFile(r.image(), GAME_ID, name) == newData);
+    return total;
+}
+
+} // namespace
+
+TEST_CASE("robustness: crash after each block write of a save", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto oldData = pattern(3 * 4096, 1);
+    const auto keep = pattern(5000, 9);
+    const auto start = makeCard(16, { { GAME_ID, "f", 1, oldData }, { GAME_ID, "keep", 1, keep } });
+
+    SECTION("replace f (3 blocks) with 2 blocks")
+    {
+        const auto newData = pattern(2 * 4096, 2);
+        const int n = crashAfterEachWrite(start, [&](McRom& r) {
+            r.writeName(SAVE_NAME, "f");
+            r.writeBytes(SAVE_BUF, newData);
+            r.start(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(newData.size()));
+        }, "f", oldData, newData, keep);
+        REQUIRE(n == 8);
+    }
+
+    SECTION("new file g")
+    {
+        const auto newData = pattern(2 * 4096 + 100, 3);
+        const int n = crashAfterEachWrite(start, [&](McRom& r) {
+            r.writeName(SAVE_NAME, "g");
+            r.writeBytes(SAVE_BUF, newData);
+            r.start(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(newData.size()));
+        }, "g", std::nullopt, newData, keep);
+        REQUIRE(n > 4);
+    }
+
+    SECTION("mc_delete of f")
+    {
+        const int n = crashAfterEachWrite(start, [&](McRom& r) {
+            r.writeName(SAVE_NAME, "f");
+            r.start(0, SYS_MC_DELETE, SAVE_NAME);
+        }, "f", oldData, std::nullopt, keep);
+        REQUIRE(n > 2);
+    }
+}
+
+TEST_CASE("robustness: card swapped or removed during a save", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto oldData = pattern(3 * 4096, 1);
+    const auto start = makeCard(16, { { GAME_ID, "f", 1, oldData } });
+    const auto cardB = cardWithFiles();
+    const auto big = pattern(64 * 1024, 4);
+
+    for (const std::string name : { "f", "g" }) {
+        INFO(name);
+        const OptData before = name == "f" ? OptData(oldData) : std::nullopt;
+
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        r.writeName(SAVE_NAME, name);
+        r.writeBytes(SAVE_BUF, big);
+
+        SECTION("swapped for another card")
+        {
+            beginCall(r, 0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(big.size()));
+            stepWrites(r, 0, [&](int k) {
+                if (k == 3) {
+                    REQUIRE(r.c.getMemcard().queueInsert(cardB.data(), cardB.size(), false));
+                    r.c.getMemcard().frameBoundary();       // the boundary of a frame that ends between two commands
+                    return false;
+                }
+                return true;
+            });
+            for (int f = 0; f < 600 && !r.done(0); ++f) {
+                r.c.runFrame();
+            }
+            REQUIRE(r.done(0));
+            REQUIRE(r.result(0) == ERR_CHANGED);
+            REQUIRE(r.read32(CR_MUTEX) == 0);
+            REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+
+            const auto* removed = r.c.getMemcard().takeRemoved();
+            REQUIRE(removed != nullptr);
+            const auto fixed = fixCard(*removed);
+            REQUIRE(checkCard(fixed) == 0);
+            REQUIRE(exportFile(fixed, GAME_ID, name) == before);
+
+            REQUIRE(firstDiff(r.image(), cardB) == -1);
+            const auto info = callInfo(r);
+            REQUIRE(info[0] == 3);
+            REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 1);
+            REQUIRE(firstDiff(r.image(), cardB) == -1);
+        }
+
+        SECTION("removed, then put back")
+        {
+            beginCall(r, 0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(big.size()));
+            stepWrites(r, 0, [&](int k) {
+                if (k == 3) {
+                    r.c.getMemcard().queueRemove();
+                    r.c.getMemcard().frameBoundary();
+                    return false;
+                }
+                return true;
+            });
+            for (int f = 0; f < 600 && !r.done(0); ++f) {
+                r.c.runFrame();
+            }
+            REQUIRE(r.done(0));
+            REQUIRE(r.result(0) == ERR_CHANGED);
+            REQUIRE(r.read32(CR_MUTEX) == 0);
+            REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+
+            const auto* removed = r.c.getMemcard().takeRemoved();
+            REQUIRE(removed != nullptr);
+            const std::vector<u8> back = *removed;
+            REQUIRE(r.c.getMemcard().queueInsert(back.data(), back.size(), false));
+            for (int f = 0; f < 3; ++f) {
+                r.c.runFrame();
+            }
+            callInfo(r);
+            const auto image = r.image();
+            REQUIRE(checkCard(image) == 0);
+            REQUIRE(exportFile(image, GAME_ID, name) == before);
+        }
+    }
+}
+
+TEST_CASE("robustness: two threads save at once", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithFiles());
+    const auto a = pattern(40 * 1024, 11);
+    const auto b = pattern(40 * 1024, 12);
+    r.writeName(SAVE_NAME, "a");
+    r.writeName(SAVE_NAME + 0x100, "b");
+    r.writeBytes(SAVE_BUF, a);
+    r.writeBytes(SAVE_BUF + 0x10000, b);
+    r.start(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(a.size()));
+    r.start(1, SYS_MC_SAVE, SAVE_NAME + 0x100, 1, SAVE_BUF + 0x10000, static_cast<u32>(b.size()));
+    for (int f = 0; f < 3000 && !(r.done(0) && r.done(1)); ++f) {
+        r.c.runFrame();
+    }
+    REQUIRE(r.done(0));
+    REQUIRE(r.done(1));
+    REQUIRE(r.result(0) == 0);
+    REQUIRE(r.result(1) == 0);
+    const auto image = r.image();
+    std::string rep;
+    const int chk = checkCard(image, &rep);
+    INFO(rep);
+    REQUIRE(chk == 0);
+    REQUIRE(exportFile(image, GAME_ID, "a").value() == a);
+    REQUIRE(exportFile(image, GAME_ID, "b").value() == b);
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+}
+
+TEST_CASE("robustness: a broken stack canary during a save", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto oldData = pattern(3 * 4096, 1);
+    const auto start = makeCard(16, { { GAME_ID, "f", 1, oldData } });
+    const auto big = pattern(64 * 1024, 4);
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start);
+    r.writeName(SAVE_NAME, "f");
+    r.writeBytes(SAVE_BUF, big);
+    beginCall(r, 1, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(big.size()));
+    stepWrites(r, 1, [&](int) {
+        REQUIRE(r.read32(vc::STACK_BOTTOM(1)) == vc::STACK_CANARY_VALUE);
+        r.c.getMemory().write32(vc::STACK_BOTTOM(1), 0);
+        return false;
+    });
+    for (int frame = 0; frame < 10; ++frame) {
+        r.c.runFrame();
+    }
+    const u16* fb = r.c.getFramebuffer();
+    const auto& mem = r.c.getMemory();
+    REQUIRE(vc::readScreenText(fb, 0, mem) == "SYSTEM ERROR");
+    REQUIRE(vc::readScreenText(fb, 1, mem) == "CAUSE  26  STACK OVERFLOW");
+
+    const auto image = remount(r.image());
+    std::string rep;
+    const int chk = checkCard(image, &rep);
+    INFO(rep);
+    REQUIRE(chk == 0);
+    const auto file = exportFile(image, GAME_ID, "f");
+    REQUIRE((file == OptData(oldData) || file == OptData(big)));
+}
+
+TEST_CASE("robustness: kernel stack depth of a save", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    auto start = cardWithFiles();
+    Edit e{ start };
+    e.dirty();
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start);
+    const u32 base = vc::ROMRAM_KSTACKS;
+    const u32 limit = vc::KSTACK_TOP(0) - TRAP_FRAME_BYTES;
+    for (u32 a = base; a < limit; a += 4) {
+        r.c.getMemory().write32(a, 0xDEAD'BEEF);
+    }
+    const auto big = pattern(64 * 1024, 4);
+    REQUIRE(save(r, "SAVE1", 1, big) == 0);
+    REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 1);
+    u32 intact = 0;
+    while (base + intact < limit && r.read32(base + intact) == 0xDEAD'BEEF) {
+        intact += 4;
+    }
+    INFO(intact);
+    REQUIRE(intact >= 1024);
+}
+
+TEST_CASE("robustness: a card removed in the middle of mc_load", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const u32 size = 300 * 4096;
+    const auto start = makeCard(16, { { GAME_ID, "big", 1, pattern(size, 3) } });
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start);
+    r.writeName(LOAD_NAME, "big");
+    beginCall(r, 0, SYS_MC_LOAD, LOAD_NAME, LOAD_BUF, size, 0);
+    for (int f = 0; f < 2; ++f) {
+        r.c.runFrame();
+    }
+    REQUIRE_FALSE(r.done(0));
+    r.c.getMemcard().queueRemove();
+    for (int f = 0; f < 3000 && !r.done(0); ++f) {
+        r.c.runFrame();
+    }
+    REQUIRE(r.done(0));
+    REQUIRE(r.result(0) == ERR_CHANGED);
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+    REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+    REQUIRE(load(r, "big", size) == ERR_NO_CARD);
+}
+
+TEST_CASE("robustness: write-protected card, mc_save of 0xFFFFFFFF bytes is WP", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto start = cardWithFiles();
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start, true);
+    r.writeName(SAVE_NAME, "n");
+    REQUIRE(r.call(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, 0xFFFF'FFFF, 3000) == ERR_WP);
+    expectUntouched(r, start);
+}
+
+TEST_CASE("robustness: a game buffer refused after the first block", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto start = makeCard(16, { { GAME_ID, "x", 1, pattern(2 * 4096, 5) } });
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start);
+    const u32 buf = GAME_BUFFERS + 0x1F'F000;       // block 0 in the .bss, block 1 above it
+    r.writeName(LOAD_NAME, "x");
+    r.start(0, SYS_MC_LOAD, LOAD_NAME, buf, 2 * 4096, 0);
+    for (int f = 0; f < 600 && !r.done(0); ++f) {
+        r.c.runFrame();
+    }
+    expectCrash(r, "CAUSE  04  DMA REFUSED", buf + 4096);
 }

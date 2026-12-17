@@ -59,6 +59,9 @@ public:
 
     bool isBusy() const { return busy_; }
 
+    /// Command being executed (MC_CMD_*), 0 when not busy; for tests only: the register file never shows it
+    u32 runningCommand() const { return busy_ ? command_ : 0; }
+
     /// Frame boundary of a frame that ran: apply the queued change unless a command runs (13 3.7)
     void frameBoundary();
 
