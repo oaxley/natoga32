@@ -48,13 +48,19 @@ Example:
 | `0x010` | [`load_module`](#load_module-0x010) | `a0` = asset id | 0, or an `LD_ERR_*` code |
 | `0x011` | [`load_mpuc`](#load_mpuc-0x011) | `a0` = asset id | 0, or an `LD_ERR_*` code |
 | `0x012` and more | free | | `BAD SYSCALL` |
-| `0x100` to `0x1FF` | group 1, memory card: no call in this ROM | | `BAD SYSCALL` |
+| `0x100` | [`mc_info`](../console/memory-card/syscalls.md#mc_info-0x100) | `a0` = pointer to a 64-byte struct | 0, or `MC_ERR_*` |
+| `0x101` | [`mc_save`](../console/memory-card/syscalls.md#mc_save-0x101) | `a0` = name, `a1` = type, `a2` = buffer, `a3` = length | 0, or `MC_ERR_*` |
+| `0x102` | [`mc_load`](../console/memory-card/syscalls.md#mc_load-0x102) | `a0` = name, `a1` = buffer, `a2` = max length, `a3` = `src` | The size, or `MC_ERR_*` |
+| `0x103` | [`mc_delete`](../console/memory-card/syscalls.md#mc_delete-0x103) | `a0` = name | 0, or `MC_ERR_*` |
+| `0x104` | [`mc_list`](../console/memory-card/syscalls.md#mc_list-0x104) | `a0` = index, `a1` = pointer to a 64-byte entry, `a2` = `src` | 0, or `MC_ERR_*` |
+| `0x105` to `0x1FF` | free (the streaming calls `0x105`-`0x109` are not in this ROM) | | `BAD SYSCALL` |
 
 | Name in `n32sys.inc` | Value |
 |----------------------|-------|
 | `SYS_NR_INFO` | `0x000` |
 | `SYS_NR_LOAD_MODULE` | `0x010` |
 | `SYS_NR_LOAD_MPUC` | `0x011` |
+| `SYS_NR_MC_INFO` to `SYS_NR_MC_LIST` | `0x100` to `0x104` |
 
 ### Dispatch
 
@@ -72,13 +78,13 @@ The ROM header field `+0x10` points to this table. Games cannot read it: U canno
 | Group | Calls | Content |
 |-------|-------|---------|
 | 0 | 18 (`0x000` to `0x011`) | `sys_info` at 0, `load_module` at `0x10`, `load_mpuc` at `0x11`. The other 15 slots are empty |
-| 1 | 0 | none |
+| 1 | 5 (`0x100` to `0x104`) | `mc_info`, `mc_save`, `mc_load`, `mc_delete`, `mc_list` |
 
 The call is a `BAD SYSCALL` when bits 12 to 31 are not 0, the group is 2 or more, the index is not below the number of calls of the group, or the slot is empty.
 
 ### Reserved numbers
 
-The memory card calls (`0x100` and more) are not built: group 1 has no call.
+The memory card calls `0x105` to `0x109` (streaming files) are not built: group 1 has 5 calls. See [memory card syscalls](../console/memory-card/syscalls.md).
 
 ## Fatal errors
 
@@ -91,6 +97,7 @@ The screen shows the address of the game's `ecall` as `PC`, and the game's `ra` 
 | A game pointer that the game cannot read or write | `LOAD FAULT` or `STORE FAULT` | 5 or 7 | The faulting address |
 | A game pointer that is not a multiple of 4 | `MISALIGNED STORE` | 6 | The pointer |
 | A DMA start of the ROM that is refused during a call | `DMA REFUSED` | The DMA error code | `a0` of the call (the asset id for `load_module` and `load_mpuc`) |
+| A game buffer of a memory card call that the DMA refuses | `DMA REFUSED` | The DMA error code | The address of the block that was refused (`buffer + k * 4096`), not the start of the buffer |
 
 A game that calls a number the ROM does not have is broken. Check the ROM with `sys_info` first.
 
@@ -114,7 +121,7 @@ Each word is written with the rights of the game: `a0` must be a multiple of 4.
 | `+0x04` | 4 | `SYS_INFO_FEATURES` | Features, see below |
 | `+0x08` | 32 | `SYS_INFO_NAME` | Casual name of the ROM, padded with zeros, from the [ROM header](README.md#rom-header) |
 | `+0x28` | 4 | `SYS_INFO_MAX_SYS` | Highest system and cartridge call number: `0x011` |
-| `+0x2C` | 4 | `SYS_INFO_MAX_MC` | Highest memory card call number: 0 (none in this ROM) |
+| `+0x2C` | 4 | `SYS_INFO_MAX_MC` | Highest memory card call number: `0x104` |
 | `+0x30` | 16 | `SYS_INFO_RESERVED` | 0 |
 
 `SYS_INFO_SIZE` is 64.
@@ -123,7 +130,7 @@ Each word is written with the rights of the game: `a0` must be a multiple of 4.
 |-------------|----------------------|---------|----------|
 | 0 | `SYS_FEAT_MODULES` (`0x1`) | `load_module` is available | 1 |
 | 1 | `SYS_FEAT_MPUC` (`0x2`) | `load_mpuc` is available | 1 |
-| 2 | `SYS_FEAT_MC` (`0x4`) | Memory card calls are available | 0 |
+| 2 | `SYS_FEAT_MC` (`0x4`) | Memory card calls are available | 1 |
 
 The other bits are 0.
 `SYS_FEAT_*` are masks, not bit numbers: test with `andi t0, t0, SYS_FEAT_MPUC`.

@@ -235,7 +235,7 @@ State at the first instruction of the game:
 | Game sections | Copied; `.bss` is 0 from the reset |
 | ROM RAM | Keeps the ROM state |
 
-The memory card is not built: the ROM does not set it up.
+The ROM sets up the memory card state in Card RAM for the game (game ID and `MCRD` list); the card is mounted by the first card call. See [memory card syscalls](../console/memory-card/syscalls.md).
 
 ## Stop screens
 
