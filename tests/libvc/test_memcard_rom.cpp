@@ -12,6 +12,7 @@
  * @brief	Tests - Memory card in the boot ROM: Card RAM, boot hook, syscalls (13 3.11-3.15)
  */
 
+#include <algorithm>
 #include <catch2/catch_all.hpp>
 #include <string>
 #include <vector>
@@ -568,7 +569,8 @@ long firstDiff(const std::vector<u8>& a, const std::vector<u8>& b)
 }
 
 // boots on `broken`, mounts it with mc_info, and compares the card with what n32card check --fix leaves
-void expectRepaired(const std::vector<u8>& broken)
+// `dataStart` and `blocks` are the geometry of the card (16 MiB by default); `clean` = n32card check finds nothing left
+void expectRepaired(const std::vector<u8>& broken, u32 dataStart = 19, u32 blocks = 4096, bool clean = true)
 {
     REQUIRE(checkCard(broken) != 0);
     const auto expected = fixCard(broken);
@@ -582,11 +584,13 @@ void expectRepaired(const std::vector<u8>& broken)
     REQUIRE(r.read32(CR_MUTEX) == 0);
     const auto image = r.image();
     REQUIRE(firstDiff(image, expected) == -1);
-    REQUIRE(checkCard(image) == 0);
+    if (clean) {
+        REQUIRE(checkCard(image) == 0);
+    }
     REQUIRE(r.c.getMemcard().takeFlush());
     REQUIRE_FALSE(r.c.getMemcard().takeFlush());
     u32 free = 0;
-    for (u32 b = 19; b < 4096; ++b) {
+    for (u32 b = dataStart; b < blocks; ++b) {
         free += image[FAT_OFF + 2 * b] == 0 && image[FAT_OFF + 2 * b + 1] == 0;
     }
     REQUIRE(r.read32(CR_CARD + CS_FREE) == free);
@@ -865,4 +869,323 @@ TEST_CASE("check: write-protected card", "[memcard][rom]")
     REQUIRE_FALSE(r.c.getMemcard().takeFlush());
     REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 1);
     REQUIRE(r.read32(CR_CARD + CS_FREE) == 4075);
+}
+
+
+//----- mc_list and the argument checks (13 3.14, 3.15)
+
+namespace
+{
+
+constexpr u32 SYS_MC_LIST = 0x104;
+constexpr u32 LIST_BUF = GAME_BUFFERS + 0x400;
+constexpr i32 ERR_NO_CARD = -1;
+constexpr i32 ERR_FORMAT = -2;
+constexpr i32 ERR_NOT_FOUND = -3;
+constexpr i32 ERR_NO_ID = -11;
+constexpr i32 ERR_REFUSED = -12;
+
+// own files a (slot 0) and b (slot 2), another owner's file in slot 1, a file of MCRD entry 2 in slot 3
+std::vector<u8> listCard()
+{
+    return makeCard(16, { { GAME_ID, "a", 1, std::vector<u8>(100, 0x11) },
+                          { 0x0123'4567'89AB'CDEFull, "other", 1, std::vector<u8>(10, 0x22) },
+                          { GAME_ID, "b", 2, std::vector<u8>(5000, 0x33) },
+                          { MCRD_2, "shared", 3, std::vector<u8>(7, 0x44) } });
+}
+
+std::vector<u8> slotBytes(const std::vector<u8>& img, u32 slot)
+{
+    const size_t off = DIR_OFF + slot * ENTRY_BYTES;
+    return std::vector<u8>(img.begin() + off, img.begin() + off + ENTRY_BYTES);
+}
+
+void fillList(McRom& r)
+{
+    r.writeBytes(LIST_BUF, std::vector<u8>(ENTRY_BYTES, 0xEE));
+}
+
+}
+
+TEST_CASE("mc_list: own files, MCRD files, end of the list", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto img = listCard();
+    McRom r;
+    r.boot(bootFile("memcard.n32"), img);
+
+    fillList(r);
+    REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 0) == 0);
+    REQUIRE(r.readBytes(LIST_BUF, ENTRY_BYTES) == slotBytes(img, 0));
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+    REQUIRE(r.readBytes(LIST_BUF, 2)[0] == 2);              // state valid, type 1
+    REQUIRE(r.readBytes(LIST_BUF, 2)[1] == 1);
+
+    fillList(r);
+    REQUIRE(r.call(0, SYS_MC_LIST, 1, LIST_BUF, 0) == 0);
+    REQUIRE(r.readBytes(LIST_BUF, ENTRY_BYTES) == slotBytes(img, 2));
+    REQUIRE(r.readBytes(LIST_BUF, 2)[1] == 2);
+
+    fillList(r);
+    REQUIRE(r.call(0, SYS_MC_LIST, 2, LIST_BUF, 0) == ERR_NOT_FOUND);
+    REQUIRE(r.readBytes(LIST_BUF, ENTRY_BYTES) == std::vector<u8>(ENTRY_BYTES, 0xEE));
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+
+    fillList(r);
+    REQUIRE(r.call(0, SYS_MC_LIST, 0xFFFF'FFFF, LIST_BUF, 0) == ERR_NOT_FOUND);
+    REQUIRE(r.readBytes(LIST_BUF, ENTRY_BYTES) == std::vector<u8>(ENTRY_BYTES, 0xEE));
+
+    // MCRD entry 2 (src 2): its file in slot 3
+    fillList(r);
+    REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 2) == 0);
+    REQUIRE(r.readBytes(LIST_BUF, ENTRY_BYTES) == slotBytes(img, 3));
+    fillList(r);
+    REQUIRE(r.call(0, SYS_MC_LIST, 1, LIST_BUF, 2) == ERR_NOT_FOUND);
+
+    // MCRD entry 1 (src 1) has no file
+    fillList(r);
+    REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 1) == ERR_NOT_FOUND);
+    REQUIRE(r.readBytes(LIST_BUF, ENTRY_BYTES) == std::vector<u8>(ENTRY_BYTES, 0xEE));
+
+    // src past the list
+    REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 3) == ERR_REFUSED);
+    REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 17) == ERR_REFUSED);
+    REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 0xFFFF'FFFF) == ERR_REFUSED);
+    REQUIRE(r.image() == img);
+    REQUIRE_FALSE(r.c.getMemcard().takeFlush());
+}
+
+TEST_CASE("mc_list: errors and their order", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    SECTION("no card: NO_CARD") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"));
+        fillList(r);
+        REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 0) == ERR_NO_CARD);
+        REQUIRE(r.readBytes(LIST_BUF, ENTRY_BYTES) == std::vector<u8>(ENTRY_BYTES, 0xEE));
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("unformatted card: FORMAT") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), std::vector<u8>(16u * 1024 * 1024, 0));
+        REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 0) == ERR_FORMAT);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("src 3 without a card: REFUSED, no mount") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"));
+        REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 3) == ERR_REFUSED);
+    }
+
+    SECTION("game without an ID: NO_ID, with a card and without") {
+        McRom r;
+        r.boot(memcardCart(0, {}), listCard());
+        REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 0) == ERR_NO_ID);
+        REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 5) == ERR_NO_ID);
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);       // no mount
+
+        McRom none;
+        none.boot(memcardCart(0, {}));
+        REQUIRE(none.call(0, SYS_MC_LIST, 0, LIST_BUF, 0) == ERR_NO_ID);
+    }
+
+    SECTION("dirty card and a bad src: REFUSED, the image is unchanged (no check ran)") {
+        auto img = listCard();
+        Edit e{ img };
+        e.put8(1, 0, 1);
+        e.dirty();
+        McRom r;
+        r.boot(bootFile("memcard.n32"), img);
+        REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 3) == ERR_REFUSED);
+        REQUIRE(r.image() == img);
+        REQUIRE_FALSE(r.c.getMemcard().takeFlush());
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("dirty card, good src: the check runs first, the repaired list is returned") {
+        auto img = listCard();
+        Edit e{ img };
+        e.put8(0, 0, 1);                        // a: being written, dropped by the check
+        e.dirty();
+        McRom r;
+        r.boot(bootFile("memcard.n32"), img);
+        const auto fixed = fixCard(img);
+        fillList(r);
+        REQUIRE(r.call(0, SYS_MC_LIST, 0, LIST_BUF, 0) == 0);
+        REQUIRE(r.readBytes(LIST_BUF, ENTRY_BYTES) == slotBytes(fixed, 2));
+        REQUIRE(r.call(0, SYS_MC_LIST, 1, LIST_BUF, 0) == ERR_NOT_FOUND);
+    }
+
+    SECTION("a pointer the game cannot write is fatal") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), listCard());
+        r.start(0, SYS_MC_LIST, 0, vc::ROMRAM_STATE, 0);
+        for (int frame = 0; frame < 10; ++frame) {
+            r.c.runFrame();
+        }
+        REQUIRE(vc::readScreenText(r.c.getFramebuffer(), 0, r.c.getMemory()) == "SYSTEM ERROR");
+        REQUIRE(vc::readScreenText(r.c.getFramebuffer(), 1, r.c.getMemory()) == "CAUSE  07  STORE FAULT");
+    }
+}
+
+
+//----- coverage added after the review of mc_check: duplicate order, high slots and blocks, big cards, bad data CRC
+
+TEST_CASE("check: duplicate keys, the lower slot has the higher seq", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    auto img = brokenCard();
+    Edit e{ img };
+
+    SECTION("slot 0 seq 9, slot 3 seq 5: slot 0 kept") {
+        e.copyEntry(0, 3);
+        e.put32(0, 0x10, 9);
+        e.put32(3, 0x10, 5);
+        e.put16(3, 2, 23);
+        e.fat(23, 0xFFFF);
+        e.copyBlock(19, 23);
+        e.dirty();
+        expectRepaired(img);
+    }
+
+    SECTION("three entries, seq 5 / 9 / 9: the lower of the two 9 kept") {
+        e.copyEntry(0, 3);
+        e.copyEntry(0, 5);
+        e.put32(0, 0x10, 5);
+        e.put32(3, 0x10, 9);
+        e.put32(5, 0x10, 9);
+        e.put16(3, 2, 23);
+        e.put16(5, 2, 24);
+        e.fat(23, 0xFFFF);
+        e.fat(24, 0xFFFF);
+        e.copyBlock(19, 23);
+        e.copyBlock(19, 24);
+        e.dirty();
+        expectRepaired(img);
+    }
+
+    SECTION("three entries, seq 9 / 5 / 9: slot 0 kept") {
+        e.copyEntry(0, 3);
+        e.copyEntry(0, 5);
+        e.put32(0, 0x10, 9);
+        e.put32(3, 0x10, 5);
+        e.put32(5, 0x10, 9);
+        e.put16(3, 2, 23);
+        e.put16(5, 2, 24);
+        e.fat(23, 0xFFFF);
+        e.fat(24, 0xFFFF);
+        e.copyBlock(19, 23);
+        e.copyBlock(19, 24);
+        e.dirty();
+        expectRepaired(img);
+    }
+}
+
+namespace
+{
+
+// true when block `blk` of the two images differs
+bool blockDiffers(const std::vector<u8>& a, const std::vector<u8>& b, u32 blk)
+{
+    return !std::equal(a.begin() + blk * 4096, a.begin() + (blk + 1) * 4096, b.begin() + blk * 4096);
+}
+
+}
+
+TEST_CASE("check: high FAT and directory blocks of a 16 MiB card", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    auto img = brokenCard();
+    Edit e{ img };
+
+    SECTION("orphan at block 3000 (FAT block 2 of the cache)") {
+        e.fat(3000, 3001);
+        e.fat(3001, 0xFFFF);
+        e.dirty();
+        REQUIRE(blockDiffers(img, fixCard(img), 2));     // FAT cache block 1 is rewritten
+        expectRepaired(img);
+    }
+
+    SECTION("orphan at a block >= 2048 and an entry freed in slot 70 (directory block 1)") {
+        e.fat(2100, 0xFFFF);
+        e.copyEntry(0, 70);
+        e.put8(70, 0, 1);                       // being written: freed, with its block
+        e.put16(70, 2, 2200);
+        e.fat(2200, 0xFFFF);
+        e.name(70, "late");
+        e.dirty();
+        const auto fixed = fixCard(img);
+        REQUIRE(blockDiffers(img, fixed, 2));            // FAT cache block 1
+        REQUIRE(blockDiffers(img, fixed, 4));            // directory block 1
+        expectRepaired(img);
+    }
+
+    SECTION("entry freed in slot 1000 (directory block 15) and an orphan at block 4095") {
+        e.copyEntry(1, 1000);
+        e.put8(1000, 0, 7);
+        e.name(1000, "last");
+        e.fat(4095, 0xFFFF);
+        e.dirty();
+        const auto fixed = fixCard(img);
+        REQUIRE(blockDiffers(img, fixed, 2));
+        REQUIRE(blockDiffers(img, fixed, 3 + 15));       // directory block 15
+        expectRepaired(img);
+    }
+}
+
+TEST_CASE("check: 128 MiB card", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    auto img = makeCard(128, { { GAME_ID, "SAVE1", 1, std::vector<u8>(5000, 0x42) } });
+    Edit e{ img };
+    e.fat(32767, 0xFFFF);                       // an orphan on the last block
+    e.fat(20000, 20001);
+    e.fat(20001, 0xFFFF);
+    e.dirty();
+    expectRepaired(img, 33, 32768);
+}
+
+TEST_CASE("check: a file with a wrong data CRC is kept, never repaired", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    auto img = brokenCard();
+    Edit e{ img };
+    img[19 * 4096] ^= 0xFF;                     // SAVE1's data no longer matches its CRC
+    e.dirty();
+    REQUIRE(checkCard(img) != 0);
+
+    const auto expected = fixCard(img);
+    REQUIRE(checkCard(expected) != 0);          // n32card reports the bad CRC and leaves it
+    REQUIRE(expected[DIR_OFF] == 2);            // the entry is kept
+    REQUIRE(expected[FAT_OFF + 2 * 19] == 0xFF);
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), img);
+    callInfo(r);
+    REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 1);
+    REQUIRE(r.read32(CR_CARD + CS_WAS_DIRTY) == 0);
+    REQUIRE(firstDiff(r.image(), expected) == -1);
+    REQUIRE(r.read32(CR_MUTEX) == 0);
 }

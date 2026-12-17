@@ -131,7 +131,6 @@ mc_return:
 mc_save:
 mc_load:
 mc_delete:
-mc_list:
     li a0, MC_ERR_ARG
     ret
 
@@ -1215,3 +1214,167 @@ mc_info_end:
     lw s3, 12(sp)
     addi sp, sp, 32
     j mc_return
+
+;----- mc_read_name(a0 = game pointer): the name of the call, in CR_NAME
+; Reads at most 33 bytes of game memory (rom_load_u8_u): the name ends at the
+; first 0, the 33rd byte must be 0. CR_NAME (64 bytes) is cleared first, so
+; the name is zero-padded to 32. Used by mc_save, mc_load and mc_delete.
+; returns a0 = 0, or MC_ERR_ARG (length 0 or more than MC_NAME_MAX).
+; Uses a0-a2, t0-t1 (calls rom_load_u8_u; s0-s1 saved)
+
+mc_read_name:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    sw s0, 8(sp)
+    sw s1, 4(sp)
+    mv s0, a0                           ; the game's name
+    li t0, CR_NAME
+    addi t1, t0, 64
+mc_read_name_clear:
+    sw zero, 0(t0)
+    addi t0, t0, 4
+    bne t0, t1, mc_read_name_clear
+
+    li s1, 0                            ; bytes read
+mc_read_name_byte:
+    add a0, s0, s1
+    call rom_load_u8_u
+    beqz a0, mc_read_name_end
+    li t0, MC_NAME_MAX
+    bgeu s1, t0, mc_read_name_bad       ; a 33rd byte that is not 0
+    li t0, CR_NAME
+    add t0, t0, s1
+    sb a0, 0(t0)
+    addi s1, s1, 1
+    j mc_read_name_byte
+mc_read_name_end:
+    beqz s1, mc_read_name_bad           ; empty
+    li a0, 0
+    j mc_read_name_ret
+mc_read_name_bad:
+    li a0, MC_ERR_ARG
+mc_read_name_ret:
+    lw ra, 12(sp)
+    lw s0, 8(sp)
+    lw s1, 4(sp)
+    addi sp, sp, 16
+    ret
+
+;----- mc_check_type(a0 = type): MC_TYPE_SAVE to MC_TYPE_USER
+; returns a0 = 0 or MC_ERR_ARG. Uses a0, t0, t1
+
+mc_check_type:
+    addi t0, a0, -MC_TYPE_SAVE
+    li a0, 0
+    li t1, MC_TYPE_USER - MC_TYPE_SAVE
+    bleu t0, t1, mc_check_type_done
+    li a0, MC_ERR_ARG
+mc_check_type_done:
+    ret
+
+;----- mc_owner(a0 = src): the owner of the files the call works on (13 3.14)
+; No game ID: MC_ERR_NO_ID (whatever src). src 0: the game's own ID. 1 to
+; GS_MCRD_COUNT: entry src - 1 of the MCRD list. Else MC_ERR_REFUSED.
+; Card RAM only: no card access, no mutex needed.
+; returns a0 = 0 / MC_ERR_NO_ID / MC_ERR_REFUSED, a1 = owner low, a2 = owner high
+; Uses a0-a2, t0-t1
+
+mc_owner:
+    li t0, CR_GAME
+    lw a1, GS_ID(t0)
+    lw a2, (GS_ID + 4)(t0)
+    or t1, a1, a2
+    beqz t1, mc_owner_no_id
+    beqz a0, mc_owner_ok                ; src 0: own ID
+    lw t1, GS_MCRD_COUNT(t0)
+    bgtu a0, t1, mc_owner_refused       ; unsigned: a huge src is refused too
+    addi a0, a0, -1
+    slli a0, a0, 3
+    add t0, t0, a0
+    lw a1, GS_MCRD(t0)
+    lw a2, (GS_MCRD + 4)(t0)
+mc_owner_ok:
+    li a0, 0
+    ret
+mc_owner_no_id:
+    li a0, MC_ERR_NO_ID
+    ret
+mc_owner_refused:
+    li a0, MC_ERR_REFUSED
+    ret
+
+;----- mc_list (0x104, 13 3.15): a0 = index, a1 = entry pointer, a2 = src
+; Argument errors first (src: NO_ID, REFUSED), then the mount. The index-th
+; valid entry of the owner, in slot order, is copied as it is (64 bytes, with
+; rom_store_u32_u). Past the last one: MC_ERR_NOT_FOUND, nothing written.
+; returns 0 or an error. Uses a0-a2, t0-t6 (s0-s4 saved)
+
+mc_list:
+    addi sp, sp, -32
+    sw ra, 28(sp)
+    sw s0, 24(sp)
+    sw s1, 20(sp)
+    sw s2, 16(sp)
+    sw s3, 12(sp)
+    sw s4, 8(sp)
+    mv s0, a0                           ; index
+    mv s1, a1                           ; the game's entry buffer
+    mv a0, a2
+    call mc_owner
+    bnez a0, mc_list_args               ; no lock taken yet
+    mv s2, a1                           ; owner low
+    mv s3, a2                           ; owner high
+    call mc_lock
+    call mc_mount
+    bnez a0, mc_list_end
+
+    ; the index-th valid entry of the owner
+    li s4, CR_DIR
+    li t6, CR_DIR + MC_DIR_ENTRIES * MC_ENT_SIZE_BYTES
+mc_list_scan:
+    li a0, MC_ERR_NOT_FOUND
+    bgeu s4, t6, mc_list_end
+    lbu t0, MC_ENT_STATE(s4)
+    li t1, ENT_VALID
+    bne t0, t1, mc_list_next
+    lw t0, MC_ENT_OWNER(s4)
+    bne t0, s2, mc_list_next
+    lw t0, (MC_ENT_OWNER + 4)(s4)
+    bne t0, s3, mc_list_next
+    beqz s0, mc_list_found
+    addi s0, s0, -1
+mc_list_next:
+    addi s4, s4, MC_ENT_SIZE_BYTES
+    j mc_list_scan
+
+    ; found: the 64 bytes to the game, word by word
+mc_list_found:
+    li s0, 0
+mc_list_copy:
+    add t0, s4, s0
+    lw a1, 0(t0)
+    add a0, s1, s0
+    call rom_store_u32_u
+    addi s0, s0, 4
+    li t0, MC_ENT_SIZE_BYTES
+    bne s0, t0, mc_list_copy
+    li a0, 0
+
+mc_list_end:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    lw s4, 8(sp)
+    addi sp, sp, 32
+    j mc_return
+mc_list_args:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    lw s4, 8(sp)
+    addi sp, sp, 32
+    ret
