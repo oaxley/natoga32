@@ -129,7 +129,6 @@ mc_return:
 ;----- Calls not written yet: bad argument (no lock taken, nothing read)
 
 mc_save:
-mc_load:
 mc_delete:
     li a0, MC_ERR_ARG
     ret
@@ -1381,5 +1380,174 @@ mc_list_args:
     lw s2, 16(sp)
     lw s3, 12(sp)
     lw s4, 8(sp)
+    addi sp, sp, 32
+    ret
+
+;----- mc_find(a1 = owner low, a2 = owner high): a file by owner and name (CR_NAME)
+; The first valid entry (slot order) of the owner whose 32-byte name is CR_NAME
+; (zero-padded in both). Entries being written are never found. Card RAM only.
+; returns a0 = the slot, or -1. Keeps a1, a2, uses t0-t6
+
+mc_find:
+    li t0, CR_DIR
+    li t1, CR_DIR + MC_DIR_ENTRIES * MC_ENT_SIZE_BYTES
+mc_find_next:
+    bgeu t0, t1, mc_find_none
+    lbu t2, MC_ENT_STATE(t0)
+    li t3, ENT_VALID
+    bne t2, t3, mc_find_skip
+    lw t2, MC_ENT_OWNER(t0)
+    bne t2, a1, mc_find_skip
+    lw t2, (MC_ENT_OWNER + 4)(t0)
+    bne t2, a2, mc_find_skip
+    li t3, CR_NAME
+    li t4, 0                            ; byte offset in the name
+mc_find_name:
+    add t5, t0, t4
+    lw t5, MC_ENT_NAME(t5)
+    add t6, t3, t4
+    lw t6, 0(t6)
+    bne t5, t6, mc_find_skip
+    addi t4, t4, 4
+    li t5, MC_NAME_MAX
+    bne t4, t5, mc_find_name
+    li a0, CR_DIR
+    sub a0, t0, a0
+    srli a0, a0, 6                      ; 64-byte entries
+    ret
+mc_find_skip:
+    addi t0, t0, MC_ENT_SIZE_BYTES
+    j mc_find_next
+mc_find_none:
+    li a0, -1
+    ret
+
+;----- mc_load (0x102, 13 3.15): a0 = name, a1 = buffer, a2 = max length, a3 = src
+; Order: NO_ID, name (ARG), src (REFUSED): none of them mounts. Then mount,
+; file (NOT_FOUND), size > max (SMALL, nothing copied), chain (CORRUPT: checked
+; with mc_chain before the first READ, so a broken chain of a clean card ends
+; the call and no loop can run on it). Then for each block of the file:
+; MC_LENGTH = the file's bytes in it (4096, fewer in the last one), READ, and
+; DMA channel 1 page buffer -> buffer + offset (MPRV only around the DMA_CTL
+; start). MC_CRC starts at 0 and runs over the file bytes only; it must equal
+; the entry's CRC at the end, else CORRUPT (buffer undefined, design point 12).
+; An empty file touches nothing. returns the size, or an error.
+; Saved: s0 name -> entry, s1 buffer, s2 max -> bytes left, s3 src -> block,
+; s4 owner low -> offset, s5 owner high -> entry CRC, s6 owner result -> size
+; -> bytes of the current block. Uses a0-a5, t0-t6
+
+mc_load:
+    addi sp, sp, -32
+    sw ra, 28(sp)
+    sw s0, 24(sp)
+    sw s1, 20(sp)
+    sw s2, 16(sp)
+    sw s3, 12(sp)
+    sw s4, 8(sp)
+    sw s5, 4(sp)
+    sw s6, 0(sp)
+    mv s0, a0
+    mv s1, a1
+    mv s2, a2
+    mv a0, a3
+    call mc_owner
+    mv s6, a0                           ; 0, NO_ID or REFUSED
+    mv s4, a1
+    mv s5, a2
+    li t0, MC_ERR_NO_ID
+    beq s6, t0, mc_load_args
+    mv a0, s0
+    call mc_read_name
+    bnez a0, mc_load_args
+    mv a0, s6                           ; REFUSED after the name
+    bnez s6, mc_load_args
+
+    call mc_lock
+    call mc_mount
+    bnez a0, mc_load_end
+    mv a1, s4
+    mv a2, s5
+    call mc_find
+    bgez a0, mc_load_found
+    li a0, MC_ERR_NOT_FOUND
+    j mc_load_end
+
+mc_load_found:
+    slli a0, a0, 6
+    li t0, CR_DIR
+    add s0, a0, t0                      ; the entry
+    lw s6, MC_ENT_SIZE(s0)
+    li a0, MC_ERR_SMALL
+    bgtu s6, s2, mc_load_end
+    lhu s3, MC_ENT_FIRST(s0)
+    lw s5, MC_ENT_CRC(s0)
+    mv a0, s3
+    mv a1, s6
+    li a2, 0
+    call mc_chain
+    bnez a0, mc_load_corrupt
+    mv s2, s6                           ; bytes left
+    li s4, 0                            ; offset in the buffer
+    li t0, MC_REGS
+    sw zero, MC_CRC(t0)
+
+mc_load_block:
+    beqz s2, mc_load_crc
+    li t1, MC_BLOCK_SIZE
+    mv s6, s2
+    bleu s2, t1, mc_load_len
+    mv s6, t1
+mc_load_len:
+    li t0, MC_REGS
+    sw s6, MC_LENGTH(t0)
+    li a0, MC_CMD_READ
+    mv a1, s3
+    call mc_cmd
+    bnez a0, mc_load_end
+    li a0, DMA_CTL_START
+    li a1, 0
+    li a2, 0
+    add a3, s1, s4
+    mv a4, s6
+    li a5, 1                            ; game buffer
+    call mc_dma
+    bnez a0, mc_load_end
+    sub s2, s2, s6
+    add s4, s4, s6
+    beqz s2, mc_load_crc
+    mv a0, s3
+    call mc_fat                         ; the chain is known valid
+    mv s3, a0
+    j mc_load_block
+
+mc_load_crc:
+    li t0, MC_REGS
+    lw t1, MC_CRC(t0)
+    bne t1, s5, mc_load_corrupt
+    mv a0, s4                           ; the size
+    j mc_load_end
+mc_load_corrupt:
+    li a0, MC_ERR_CORRUPT
+
+mc_load_end:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    lw s4, 8(sp)
+    lw s5, 4(sp)
+    lw s6, 0(sp)
+    addi sp, sp, 32
+    j mc_return
+mc_load_args:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    lw s4, 8(sp)
+    lw s5, 4(sp)
+    lw s6, 0(sp)
     addi sp, sp, 32
     ret
