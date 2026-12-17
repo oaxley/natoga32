@@ -1218,7 +1218,8 @@ mc_info_end:
 ;----- mc_read_name(a0 = game pointer): the name of the call, in CR_NAME
 ; Reads at most 33 bytes of game memory (rom_load_u8_u): the name ends at the
 ; first 0, the 33rd byte must be 0. CR_NAME (64 bytes) is cleared first, so
-; the name is zero-padded to 32. Used by mc_save, mc_load and mc_delete.
+; the name is zero-padded to 32; after MC_ERR_ARG it holds a partial name
+; (per-call state, never used then). Used by mc_save, mc_load and mc_delete.
 ; returns a0 = 0, or MC_ERR_ARG (length 0 or more than MC_NAME_MAX).
 ; Uses a0-a2, t0-t1 (calls rom_load_u8_u; s0-s1 saved)
 
@@ -1260,14 +1261,18 @@ mc_read_name_ret:
     addi sp, sp, 16
     ret
 
-;----- mc_check_type(a0 = type): MC_TYPE_SAVE to MC_TYPE_USER
-; returns a0 = 0 or MC_ERR_ARG. Uses a0, t0, t1
+;----- mc_check_type(a0 = type): MC_TYPE_SAVE to MC_TYPE_USER, or 0x80-0xFF
+; (game-defined types, 13 3.14)
+; returns a0 = 0 or MC_ERR_ARG. Uses a0, t0-t2
 
 mc_check_type:
     addi t0, a0, -MC_TYPE_SAVE
+    addi t1, a0, -0x80
     li a0, 0
-    li t1, MC_TYPE_USER - MC_TYPE_SAVE
-    bleu t0, t1, mc_check_type_done
+    li t2, MC_TYPE_USER - MC_TYPE_SAVE
+    bleu t0, t2, mc_check_type_done
+    li t2, 0x7F
+    bleu t1, t2, mc_check_type_done
     li a0, MC_ERR_ARG
 mc_check_type_done:
     ret

@@ -1114,7 +1114,7 @@ TEST_CASE("check: high FAT and directory blocks of a 16 MiB card", "[memcard][ro
     auto img = brokenCard();
     Edit e{ img };
 
-    SECTION("orphan at block 3000 (FAT block 2 of the cache)") {
+    SECTION("orphan at block 3000 (FAT cache block 1, card block 2)") {
         e.fat(3000, 3001);
         e.fat(3001, 0xFFFF);
         e.dirty();
