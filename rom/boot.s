@@ -12,7 +12,7 @@
 ;
 ; This file holds the header and the entry point; it includes the screen
 ; routines (screen.s), the trap handler (trap.s), the loader (loader.s) and
-; the memory card routines (memcard.s).
+; the memory card routines (memcard.s, which includes its memcard_*.s parts).
 ; Every routine main calls uses a0-a7 and t0-t6 (and sp, ra when it calls
 ; another), and saves any s-register it uses: jingle_clear and boot_mpuc
 ; (s6, s7), mpuc_copy (s0-s5); the syscalls load_mpuc and sys_info save s0, s1.
