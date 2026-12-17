@@ -29,7 +29,14 @@ n32card rm <file> <game-id> <name>
 - The command comes first. The options can come before or after the other arguments, as `--name value`, `--name=value` or with one dash.
 - `<game-id>` is `0x` and exactly 16 hex digits, the `game_id` of the [cartridge manifest](n32pack/manifest.md#memory-card-fields).
 - `<name>` is the file name on the card: 1 to 32 bytes, no byte 0. A game ID and a name identify one file.
-- `<type>` is `save`, `replay`, `settings`, `user`, a number 1 to 4, or a number `0x80` to `0xFF` (game-defined).
+- `<type>` says what kind of data the file holds. It is a name or its number:
+  - `save` (1): the progress of a game;
+  - `replay` (2): a recording of a play session;
+  - `settings` (3): the options of a game;
+  - `user` (4): content the player made, such as a level built in an editor;
+  - a number `0x80` to `0xFF`: a type whose meaning the game chooses, such as a high-score table.
+
+  The type is only a label: n32card stores and reads every type the same way. `ls` prints the name, or the number for a game-defined type. See [File types](../console/memory-card/format.md#file-types).
 
 ## Commands
 

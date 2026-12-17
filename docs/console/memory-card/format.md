@@ -97,7 +97,7 @@ The FAT entries past the last block of the card do not exist (the FAT of each si
 | Offset | Size | Field |
 |--------|------|-------|
 | `+0x00` | 1 | State: 0 free, 1 being written, 2 valid. Other values: corrupt |
-| `+0x01` | 1 | Type: 1 save, 2 replay, 3 settings, 4 user content, `0x80`-`0xFF` game-defined. 0 and 5-`0x7F` are invalid |
+| `+0x01` | 1 | Type: 1 save, 2 replay, 3 settings, 4 user content, `0x80`-`0xFF` game-defined. 0 and 5-`0x7F` are invalid. See [File types](#file-types) |
 | `+0x02` | 2 | First block (0 = empty file, size 0) |
 | `+0x04` | 4 | Size in bytes |
 | `+0x08` | 8 | Owner game ID |
@@ -114,6 +114,21 @@ Each new or replaced file takes the next sequence number from the header, which 
 
 A file of `size` bytes uses exactly `ceil(size / 4096)` blocks.
 The bytes past the end of the file in its last block are 0 (the ROM and `n32card` write them as 0; readers ignore them).
+
+## File types
+
+The type says what kind of data a file holds, so that a game or a tool such as [n32card](../../tools/n32card.md) can show it to the player.
+It is only a label: the card, the ROM and n32card store every type the same way, and never choose how to store or read a file from its type.
+The type is not part of the key: a game cannot have two files with the same name and different types.
+
+| Value | Name in n32card | What it holds | Examples |
+|-------|-----------------|---------------|----------|
+| 1 | `save` | The progress of a game | The position in a story, the items found, the levels finished |
+| 2 | `replay` | A recording of a play session, to watch it again | The inputs of a race or of a fight |
+| 3 | `settings` | The options of a game | Controls, sound volume, difficulty |
+| 4 | `user` | Content the player made with the game | A level built in an editor, a ghost (the best lap of a racing game), a BASIC program typed with the [keyboard](../inputs.md#keyboard) |
+| `0x80`-`0xFF` | the number, for example `0x80` | Anything else, with a meaning chosen by the game; another game can give the same value another meaning | A high-score table, the list of unlocked bonuses |
+| 0, 5-`0x7F` | — | Invalid: the ROM and n32card refuse it, and the [check](#check) frees an entry that has it | — |
 
 ## Crash-safe write order
 
