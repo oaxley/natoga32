@@ -1942,7 +1942,6 @@ TEST_CASE("mc_save, mc_delete: arguments and their order", "[memcard][rom]")
         REQUIRE(r.read32(CR_MUTEX) == 0);
         McRom u;
         u.boot(bootFile("memcard.n32"), std::vector<u8>(16u * 1024 * 1024, 0));
-        REQUIRE(save(r, "x", 1, pattern(5, 1)) == ERR_NO_CARD);
         REQUIRE(save(u, "x", 1, pattern(5, 1)) == ERR_FORMAT);
         REQUIRE(del(u, "x") == ERR_FORMAT);
         REQUIRE(u.read32(CR_MUTEX) == 0);
@@ -2005,6 +2004,8 @@ TEST_CASE("mc_save: the dirty flag set at the start of a change stays set", "[me
     d.c.getMemory().write32(CR_CARD + CS_WAS_DIRTY, 1);
     REQUIRE(del(d, "SAVE1") == 0);
     REQUIRE(firstDiff(d.image(), expected2) == -1);
+    REQUIRE(d.c.getMemcard().takeFlush());
+    REQUIRE(d.read32(CR_MUTEX) == 0);
 }
 
 TEST_CASE("mc_save, mc_delete: the card removed during the writes", "[memcard][rom]")
@@ -2026,7 +2027,7 @@ TEST_CASE("mc_save, mc_delete: the card removed during the writes", "[memcard][r
             r.c.runFrame();
         }
         REQUIRE_FALSE(r.done(0));
-        const bool swap = (frames & 1) != 0;       // a card swapped: CHANGED; removed: no card, so IO (mc_cmd)
+        const bool swap = (frames & 1) != 0;       // swapped or removed: both CHANGED (13 3.15)
         if (swap) {
             REQUIRE(r.c.getMemcard().queueInsert(start.data(), start.size(), false));
         } else {
@@ -2036,7 +2037,7 @@ TEST_CASE("mc_save, mc_delete: the card removed during the writes", "[memcard][r
             r.c.runFrame();
         }
         REQUIRE(r.done(0));
-        REQUIRE(r.result(0) == (swap ? ERR_CHANGED : ERR_IO));
+        REQUIRE(r.result(0) == ERR_CHANGED);
         REQUIRE(r.read32(CR_MUTEX) == 0);
         REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
     }

@@ -657,7 +657,8 @@ mc_check_end:
 ;----- mc_cmd(a0 = command, a1 = block): one card command, waited for (13 3.4, 3.12)
 ; Sleeps on HW_MEMCARD until the device is not busy (every wake is checked
 ; again), then reads the error code. The code is kept in CS_DEV_ERR.
-; returns a0 = 0, MC_ERR_CHANGED (device code 5) or MC_ERR_IO. Keeps a1-a7, uses t0-t2
+; returns a0 = 0, MC_ERR_CHANGED (device code 5, or 1: the card was removed)
+; or MC_ERR_IO. Keeps a1-a7, uses t0-t2
 
 mc_cmd:
     li t0, MC_REGS
@@ -680,6 +681,8 @@ mc_cmd_done:
     li t2, MC_DEV_ERR_CHANGED
     li a0, MC_ERR_CHANGED
     beq t1, t2, mc_cmd_ret
+    li t2, MC_DEV_ERR_NO_CARD               ; a command is only sent on a mounted card:
+    beq t1, t2, mc_cmd_ret                  ; no card now means it was removed (3.15)
     li a0, MC_ERR_IO
 mc_cmd_ret:
     ret
@@ -1967,8 +1970,8 @@ mc_save_args:
 ; Order: NO_ID (no lock), mutex, name (ARG), mount, WP, NOT_FOUND. Then in the
 ; order of 3.13: header dirty, the entry zeroed and written, the chain freed and
 ; written, the header (next sequence unchanged), FLUSH. CS_MOUNTED is 0 from the
-; first write to the end. A mounted card has no chain shared with another file
-; (the check guarantees it), so there is no shared-chain test.
+; first write to the end. There is no shared-chain test: a dirty card is checked
+; at mount (the check removes shared chains) and a clean card is trusted.
 ; Saved: s0 name pointer -> slot. Uses a0-a5, t0-t6
 ; returns 0 or an error
 
