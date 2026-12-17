@@ -34,6 +34,7 @@ add_executable(vctests
     libvc/test_host_api.cpp
     libvc/test_bootrom.cpp
     libvc/test_syscalls.cpp
+    libvc/test_memcard_rom.cpp
     libvc/test_crc32.cpp
     libvc/test_cartridge.cpp
     libvc/test_video.cpp
@@ -145,6 +146,13 @@ if(TARGET vc_n32card)
     add_custom_target(vctests_memcard_images DEPENDS ${VC_N32CARD_IMAGES})
     add_dependencies(vctests vctests_memcard_images)
     target_compile_definitions(vctests PRIVATE VC_N32CARD_IMAGES_DIR="${VC_N32CARD_IMAGES_DIR}")
+
+    # ROM memory card tests: n32card builds and checks the images (13 3.15)
+    set(VC_MEMCARD_TMP_DIR ${CMAKE_CURRENT_BINARY_DIR}/memcard_tmp)
+    file(MAKE_DIRECTORY ${VC_MEMCARD_TMP_DIR})
+    target_compile_definitions(vctests PRIVATE
+        VC_N32CARD_EXE="${CMAKE_BINARY_DIR}/n32card"
+        VC_MEMCARD_TMP_DIR="${VC_MEMCARD_TMP_DIR}")
 endif()
 
 # boot ROM jingle: the committed rom/assets/jingle.n32t is a valid N32T and
@@ -236,7 +244,7 @@ if(TARGET vc_n32asm AND TARGET vc_n32pack)
     set(VC_BOOT_SRC ${VC_CART_SRC}/boot)
     set(VC_BOOT_DIR ${VC_CART_DIR}/boot)
     set(VC_BOOT_CARTS)
-    foreach(VC_BOOT_GAME entry crash sys mpuc module)
+    foreach(VC_BOOT_GAME entry crash sys mpuc module memcard)
         configure_file(${VC_BOOT_SRC}/${VC_BOOT_GAME}.s ${VC_BOOT_DIR}/${VC_BOOT_GAME}.s COPYONLY)
         configure_file(${VC_BOOT_SRC}/${VC_BOOT_GAME}.json ${VC_BOOT_DIR}/${VC_BOOT_GAME}.json COPYONLY)
         add_custom_command(

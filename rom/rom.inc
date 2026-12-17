@@ -51,6 +51,8 @@
 .equ DMA_CART_REGS,     DMA_REGS + DMA_CH_BASE + DMA_CH_CART * DMA_CH_SIZE     ; channel 0
 .equ DMA_MPU_REGS,      DMA_REGS + DMA_CH_BASE + DMA_CH_MPU * DMA_CH_SIZE      ; channel 2
 .equ DMA_MEM_REGS,      DMA_REGS + DMA_CH_BASE + DMA_CH_MEM * DMA_CH_SIZE      ; channel 3
+.equ DMA_CARD_REGS,     DMA_REGS + DMA_CH_BASE + DMA_CH_CARD * DMA_CH_SIZE     ; channel 1
+.equ MC_REGS,           IO_BASE + IO_SLOT_MEMCARD * IO_SLOT_SIZE + 0x1000      ; page 1 (M only)
 
 ;----- Jingle (14 3.2)
 
@@ -72,6 +74,8 @@
 .equ INDX_RSCV,         0x56435352      ; "RSCV" read as a little-endian word
 .equ INDX_MPUC,         0x4355504D      ; "MPUC" read as a little-endian word
 .equ INDX_CODE,         0x45444F43      ; "CODE" read as a little-endian word
+.equ INDX_MCRD,         0x4452434D      ; "MCRD" read as a little-endian word (13 3.14)
+.equ IHDR_GAME_ID,      MMAP_CART_HEADER + CH_IHDR + 0x38       ; 2 words: game ID, 0 = none (13 3.14)
 
 ;----- Game program: RSCV sections (14 3.4)
 
@@ -185,6 +189,78 @@
 .equ SYS_GROUPS,        2               ; group 0 system / cartridge, group 1 memory card
 .equ SYS_GROUP0_COUNT,  SYS_NR_LOAD_MPUC + 1    ; 0x000-0x011
 .equ SYS_GROUP1_COUNT,  0               ; no memory card call in this ROM
+
+;----- Card RAM (13 3.11), at MMAP_CARD_RAM: M only, 192 KiB
+
+.equ CARD_RAM,          MMAP_CARD_RAM
+.equ CR_FAT,            CARD_RAM + 0x00000      ; 64 KiB: FAT cache (32768 entries of 2 bytes)
+.equ CR_DIR,            CARD_RAM + 0x10000      ; 64 KiB: directory cache (16 blocks)
+.equ CR_ZERO,           CARD_RAM + 0x20000      ; 4 KiB, always 0
+.equ CR_WORK,           CARD_RAM + 0x21000      ; 4 KiB: work block
+.equ CR_CARD,           CARD_RAM + 0x22000      ; 256 bytes: card state (CS_*)
+.equ CR_GAME,           CARD_RAM + 0x22100      ; 256 bytes: game state (GS_*)
+.equ CR_HANDLES,        CARD_RAM + 0x22200      ; 256 bytes: handle table, cleared at boot
+.equ CR_MUTEX,          CARD_RAM + 0x22300      ; word: 0 free, 1 taken; its address is the sleep.t / wake.t key
+.equ CR_NAME,           CARD_RAM + 0x22400      ; 64 bytes: name of the current call, zero-padded to 32
+.equ CR_HEADER,         CARD_RAM + 0x23000      ; 4 KiB: header block cache (128 header bytes, rest 0)
+.equ CR_SEEN1,          CARD_RAM + 0x24000      ; 4 KiB: check, blocks used once (1 bit per block)
+.equ CR_SEEN2,          CARD_RAM + 0x25000      ; 4 KiB: check, blocks used more than once
+                                                ; 0x28000-0x2BFFF: reserved
+.equ MC_MUTEX_KEY,      CR_MUTEX
+
+; card state, from CR_CARD
+.equ CS_MOUNTED,        0x00                    ; 1 once the card is mounted
+.equ CS_WP,             0x04                    ; 1 = write-protected at mount
+.equ CS_BLOCKS,         0x08                    ; blocks of the card
+.equ CS_FAT_BLOCKS,     0x0C
+.equ CS_DIR_START,      0x10
+.equ CS_DATA_START,     0x14
+.equ CS_FREE,           0x18                    ; free data blocks, counted from the FAT cache
+.equ CS_DIRTY_SET,      0x1C                    ; bit i = FAT block 1 + i changed, bit 16 + i = directory block i changed
+.equ CS_WAS_DIRTY,      0x20
+.equ CS_DEV_ERR,        0x24                    ; last device or DMA error code, for the debugger
+
+; game state, from CR_GAME
+.equ GS_ID,             0x00                    ; 8 bytes: game ID, 0 = none
+.equ GS_MCRD_COUNT,     0x08                    ; game IDs of the MCRD chunk, 0-16
+.equ GS_INIT,           0x0C                    ; 1 once mc_boot_init ran
+.equ GS_MCRD,           0x10                    ; 16 IDs of 8 bytes
+.equ MCRD_MAX,          16
+.equ MCRD_MAX_BYTES,    MCRD_MAX * 8
+
+; card header block (13 3.8)
+.equ MH_MAGIC,          0x00
+.equ MH_VERSION,        0x04
+.equ MH_TYPE,           0x05
+.equ MH_FLAGS,          0x06
+.equ MH_SERIAL,         0x08
+.equ MH_BLOCKS,         0x0C
+.equ MH_FREE,           0x0E
+.equ MH_FAT_START,      0x10
+.equ MH_FAT_COUNT,      0x12
+.equ MH_DIR_START,      0x14
+.equ MH_DIR_COUNT,      0x16
+.equ MH_DATA_START,     0x18
+.equ MH_RESERVED1,      0x1A
+.equ MH_NEXT_SEQ,       0x1C
+.equ MH_DATE,           0x20
+.equ MH_LABEL,          0x24
+.equ MH_RESERVED2,      0x44
+.equ MH_CRC,            0x7C
+
+.equ MC_MAGIC,          0x4D32334E              ; "N32M"
+.equ MC_VERSION,        0x10
+.equ MH_DIRTY,          0x1                     ; bit of MH_FLAGS
+
+; FAT values, entry states, directory size
+.equ FAT_FREE,          0
+.equ FAT_END,           0xFFFF
+.equ FAT_RESERVED,      0xFFFE
+.equ ENT_FREE,          0
+.equ ENT_WRITING,       1
+.equ ENT_VALID,         2
+.equ MC_DIR_BLOCKS,     16
+.equ MC_DIR_ENTRIES,    1024
 
 ;----- Stacks
 

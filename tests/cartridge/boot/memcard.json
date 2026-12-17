@@ -1,0 +1,12 @@
+{
+    "name": "Boot memcard",
+    "game_id": "0x1111222233334444",
+    "memcard_read": ["0x5555666677778888", "0x9999AAAABBBBCCCC"],
+    "date": "2026-12-10T00:00:00Z",
+    "regions": ["americas", "europe", "asia"],
+    "languages": ["english"],
+    "graphics_mode": 1,
+    "rscv": "memcard.rscv",
+    "dsym": "memcard.sym",
+    "entry": "main"
+}

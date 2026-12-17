@@ -11,10 +11,12 @@
 ; @brief    NATOGA32 boot ROM: boot sequence, splash loop and stop screens
 ;
 ; This file holds the header and the entry point; it includes the screen
-; routines (screen.s), the trap handler (trap.s) and the loader (loader.s).
+; routines (screen.s), the trap handler (trap.s), the loader (loader.s) and
+; the memory card routines (memcard.s).
 ; Every routine main calls uses a0-a7 and t0-t6 (and sp, ra when it calls
 ; another), and saves any s-register it uses: jingle_clear and boot_mpuc
 ; (s6, s7), mpuc_copy (s0-s5); the syscalls load_mpuc and sys_info save s0, s1.
+; mc_boot_init uses no s-register.
 ; So main keeps its state in s0-s11.
 
 ;----- Constants
@@ -136,6 +138,7 @@ splash_end:
     call boot_mpuc
     mv s1, a0
     bnez s1, splash_stop
+    call mc_boot_init                   ; game ID and MCRD in Card RAM (13 3.14)
     j game_entry                        ; too far for a branch
 
     ; stop screen, until reset (14 3.3)
@@ -239,6 +242,7 @@ read_skip_pad:
 .include "screen.s"
 .include "trap.s"
 .include "loader.s"
+.include "memcard.s"
 
 .align 4
 logo:
