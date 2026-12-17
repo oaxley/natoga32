@@ -2146,13 +2146,7 @@ int stepWrites(McRom& r, u32 mailbox, F&& onWrite)
     return writes;
 }
 
-// starts a call right after a frame: the vblank has just woken the workers, they start it at once
-void beginCall(McRom& r, u32 mailbox, u32 nr, u32 a0, u32 a1 = 0, u32 a2 = 0, u32 a3 = 0)
-{
-    r.start(mailbox, nr, a0, a1, a2, a3);
-}
-
-// the machine after a reset on the card `image`: boots, mounts (check, repair) with mc_info; returns the card
+// the machine after a reset on the card `image` (modelled by a fresh console: a reset re-runs mc_boot_init): boots, mounts (check, repair) with mc_info; returns the card
 std::vector<u8> remount(const std::vector<u8>& image)
 {
     McRom r;
@@ -2171,6 +2165,7 @@ int crashAfterEachWrite(const std::vector<u8>& start, const std::function<void(M
     McRom r;
     r.boot(bootFile("memcard.n32"), start);
     begin(r);
+    std::vector<u8> last;
     const int total = stepWrites(r, 0, [&](int k) {
         INFO("crash after WRITE " << k);
         const auto image = remount(r.image());
@@ -2181,8 +2176,10 @@ int crashAfterEachWrite(const std::vector<u8>& start, const std::function<void(M
         const auto file = exportFile(image, GAME_ID, name);
         REQUIRE((file == oldData || file == newData));
         REQUIRE(exportFile(image, GAME_ID, "keep").value() == keep);
+        last = image;
         return true;
     });
+    REQUIRE(exportFile(last, GAME_ID, name) == newData);       // the last WRITE leaves the new state
     for (int f = 0; f < 600 && !r.done(0); ++f) {
         r.c.runFrame();
     }
@@ -2258,7 +2255,7 @@ TEST_CASE("robustness: card swapped or removed during a save", "[memcard][rom]")
 
         SECTION("swapped for another card")
         {
-            beginCall(r, 0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(big.size()));
+            r.start(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(big.size()));
             stepWrites(r, 0, [&](int k) {
                 if (k == 3) {
                     REQUIRE(r.c.getMemcard().queueInsert(cardB.data(), cardB.size(), false));
@@ -2290,7 +2287,7 @@ TEST_CASE("robustness: card swapped or removed during a save", "[memcard][rom]")
 
         SECTION("removed, then put back")
         {
-            beginCall(r, 0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(big.size()));
+            r.start(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(big.size()));
             stepWrites(r, 0, [&](int k) {
                 if (k == 3) {
                     r.c.getMemcard().queueRemove();
@@ -2369,7 +2366,7 @@ TEST_CASE("robustness: a broken stack canary during a save", "[memcard][rom]")
     r.boot(bootFile("memcard.n32"), start);
     r.writeName(SAVE_NAME, "f");
     r.writeBytes(SAVE_BUF, big);
-    beginCall(r, 1, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(big.size()));
+    r.start(1, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(big.size()));
     stepWrites(r, 1, [&](int) {
         REQUIRE(r.read32(vc::STACK_BOTTOM(1)) == vc::STACK_CANARY_VALUE);
         r.c.getMemory().write32(vc::STACK_BOTTOM(1), 0);
@@ -2430,7 +2427,7 @@ TEST_CASE("robustness: a card removed in the middle of mc_load", "[memcard][rom]
     McRom r;
     r.boot(bootFile("memcard.n32"), start);
     r.writeName(LOAD_NAME, "big");
-    beginCall(r, 0, SYS_MC_LOAD, LOAD_NAME, LOAD_BUF, size, 0);
+    r.start(0, SYS_MC_LOAD, LOAD_NAME, LOAD_BUF, size, 0);
     for (int f = 0; f < 2; ++f) {
         r.c.runFrame();
     }

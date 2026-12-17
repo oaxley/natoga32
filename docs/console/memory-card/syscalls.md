@@ -37,6 +37,7 @@ A call checks in this order, and returns the first error:
 ### mc_info (0x100)
 
 Writes the 64-byte info struct at `a0` (a multiple of 4) and returns 0, with a card or without.
+If the card changes or a card command fails during the mount, it returns `MC_ERR_CHANGED` or `MC_ERR_IO` and does not write the struct.
 It mounts the card (and repairs it if it was left dirty).
 It is the only call that works for a game with ID 0.
 
@@ -51,7 +52,7 @@ It is the only call that works for a game with ID 0.
 | `+0x18` | 32 | `MC_INFO_LABEL` | Label, zero-padded |
 | `+0x38` | 8 | `MC_INFO_RESERVED` | 0 |
 
-`MC_INFO_SIZE` is 64. With no card only the flags are set (0), and everything else is 0. A card that is not formatted has flags 1 (present); the other fields are 0.
+`MC_INFO_SIZE` is 64. With no card only the flags are set (0), and everything else is 0. A card that is not formatted has flags 1 (present), or 5 when it is write-protected; the other fields are 0.
 
 ### mc_save (0x101)
 
@@ -68,7 +69,7 @@ The call returns `MC_ERR_SMALL` when the size is more than `a2`, and copies noth
 Errors, in order: `NO_ID`, `ARG` (name), `REFUSED` (`src`), mount errors, `NOT_FOUND`, `SMALL`, `CORRUPT`.
 `MC_ERR_CORRUPT` (a broken chain, or a CRC that does not match) leaves the contents of the buffer undefined: the data was copied before the CRC was known. Do not use it.
 An empty file returns 0 and touches nothing.
-A file of a game of the `MCRD` list is read with `src` = 1 to 16; the call never writes to the card.
+A file of a game of the `MCRD` list is read with `src` = 1 to 16; the call does not change the files (only the mount may repair a dirty card).
 
 ### mc_delete (0x103)
 

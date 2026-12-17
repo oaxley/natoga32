@@ -752,6 +752,8 @@ mc_dma_fatal:
     mv a0, t2
     j dma_refused
 mc_dma_io:
+    li t3, CR_CARD
+    sw zero, CS_MOUNTED(t3)                 ; like mc_cmd: a failed transfer unmounts
     li a0, MC_ERR_IO
     ret
 

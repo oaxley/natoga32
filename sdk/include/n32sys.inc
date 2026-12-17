@@ -56,7 +56,7 @@
 .equ MC_INFO_FLAGS,         0x00        ; MC_INFO_* masks below
 .equ MC_INFO_SERIAL,        0x04
 .equ MC_INFO_BLOCKS,        0x08        ; blocks of the card
-.equ MC_INFO_FREE,          0x0C        ; free data blocks
+.equ MC_INFO_FREE,          0x0C        ; free bytes (free data blocks x 4096)
 .equ MC_INFO_FILES,         0x10        ; valid files
 .equ MC_INFO_FREE_ENTRIES,  0x14        ; free directory entries
 .equ MC_INFO_LABEL,         0x18        ; 32 bytes, zero-padded
