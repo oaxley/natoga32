@@ -2879,3 +2879,405 @@ TEST_CASE("mc_write: a card change makes the handle stale at the next mount", "[
     REQUIRE(handleField(r, 0, HS_SIZE) == 10);
     REQUIRE(r.read32(CR_MUTEX) == 0);
 }
+
+//----- mc_close (0x109) of a created file: the commit (13 3.13, 3.15)
+
+namespace
+{
+
+u32 le32(const std::vector<u8>& v, size_t off)
+{
+    return v[off] | (static_cast<u32>(v[off + 1]) << 8) | (static_cast<u32>(v[off + 2]) << 16) | (static_cast<u32>(v[off + 3]) << 24);
+}
+
+// the lines of n32card ls that end with the name
+size_t lsCount(const std::vector<u8>& img, const std::string& name)
+{
+    std::string text = lsCard(img);
+    size_t n = 0;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t eol = text.find('\n', pos);
+        eol = eol == std::string::npos ? text.size() : eol;
+        const std::string line = text.substr(pos, eol - pos);
+        if (line.size() > name.size() && line.compare(line.size() - name.size() - 1, std::string::npos, " " + name) == 0) {
+            ++n;
+        }
+        pos = eol + 1;
+    }
+    return n;
+}
+
+// the line of n32card ls for the name
+std::string lsLine(const std::vector<u8>& img, const std::string& name)
+{
+    std::string text = lsCard(img);
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t eol = text.find('\n', pos);
+        eol = eol == std::string::npos ? text.size() : eol;
+        const std::string line = text.substr(pos, eol - pos);
+        if (line.size() > name.size() && line.compare(line.size() - name.size() - 1, std::string::npos, " " + name) == 0) {
+            return line;
+        }
+        pos = eol + 1;
+    }
+    return {};
+}
+
+// a stream of `data` in `piece`-byte calls (0: one call)
+void writeAll(McRom& r, u32 h, const std::vector<u8>& data, size_t piece)
+{
+    if (piece == 0 || data.empty()) {
+        REQUIRE(writeH(r, h, data) == static_cast<i32>(data.size()));
+        return;
+    }
+    for (size_t off = 0; off < data.size(); off += piece) {
+        const size_t n = std::min(piece, data.size() - off);
+        REQUIRE(writeH(r, h, sliceOf(data, off, n)) == static_cast<i32>(n));
+    }
+}
+
+} // namespace
+
+TEST_CASE("mc_close: a created file, every size, one call and pieces", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    for (u32 piece : { 0u, 1000u }) {
+        for (size_t len : { size_t{ 0 }, size_t{ 1 }, size_t{ 4096 }, size_t{ 4097 }, size_t{ 65536 } }) {
+            INFO("piece " << piece << " length " << len);
+            const auto data = pattern(len, 90 + static_cast<u32>(len));
+            const auto start = cardWithFiles();
+            McRom r;
+            r.boot(bootFile("memcard.n32"), start);
+            REQUIRE(create(r, "strm", 1) == 0);
+            writeAll(r, 0, data, piece);
+            REQUIRE_FALSE(r.c.getMemcard().takeFlush());
+            REQUIRE(closeH(r, 0) == 0);
+
+            REQUIRE(r.read32(CR_MUTEX) == 0);
+            REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 1);
+            REQUIRE(handleField(r, 0, HS_MODE) == 0);
+            const auto image = r.image();
+            REQUIRE(checkCard(image) == 0);
+            REQUIRE((image[6] & 1) == 0);
+            REQUIRE(r.c.getMemcard().takeFlush());
+            REQUIRE_FALSE(r.c.getMemcard().takeFlush());
+            REQUIRE(r.read32(CR_CARD + CS_FREE) == freeBlocks(image));
+            REQUIRE(freeBlocks(image) == freeBlocks(start) - static_cast<u32>((len + 4095) / 4096));
+
+            const auto back = exportFile(image, GAME_ID, "strm");
+            REQUIRE(back.has_value());
+            REQUIRE(*back == data);
+            const std::string line = lsLine(image, "strm");
+            REQUIRE(line.find("save") != std::string::npos);
+            REQUIRE(line.find(" " + std::to_string(len) + " ") != std::string::npos);
+
+            fillBuf(r, len);
+            REQUIRE(load(r, "strm", 65536) == static_cast<i32>(len));
+            REQUIRE(r.readBytes(LOAD_BUF, static_cast<u32>(len)) == data);
+        }
+    }
+}
+
+TEST_CASE("mc_close: replaces an existing file, the old content is readable until then", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto oldData = pattern(3 * 4096, 11);
+    const auto newData = pattern(2 * 4096, 12);
+    const auto start = makeCard(16, { { GAME_ID, "f", 1, oldData } });
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start);
+    const u32 freeAtStart = le32(callInfo(r), 0x0C);
+
+    REQUIRE(create(r, "f", 1) == 0);
+    writeAll(r, 0, newData, 0);
+    fillBuf(r, oldData.size());
+    REQUIRE(load(r, "f", 3 * 4096) == 3 * 4096);
+    REQUIRE(r.readBytes(LOAD_BUF, 3 * 4096) == oldData);
+
+    REQUIRE(closeH(r, 0) == 0);
+    const auto image = r.image();
+    REQUIRE(checkCard(image) == 0);
+    REQUIRE(*exportFile(image, GAME_ID, "f") == newData);
+    REQUIRE(lsCount(image, "f") == 1);
+    REQUIRE(le32(callInfo(r), 0x0C) == freeAtStart + 3 * 4096 - 2 * 4096);
+    REQUIRE(freeBlocks(image) == freeBlocks(start) + 1);
+    REQUIRE(r.read32(CR_CARD + CS_FREE) == freeBlocks(image));
+}
+
+TEST_CASE("mc_close: a change made while a stream is open keeps the header dirty until the close", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithFiles());
+    const auto all = pattern(5000, 21);
+    REQUIRE(create(r, "s", 1) == 0);
+    writeAll(r, 0, all, 0);
+    REQUIRE(save(r, "a", 1, pattern(100, 22)) == 0);
+    REQUIRE((r.image()[6] & 1) == 1);                       // mc_save did not clear the flag
+    REQUIRE(del(r, "SAVE1") == 0);
+    REQUIRE((r.image()[6] & 1) == 1);                       // nor did mc_delete
+
+    REQUIRE(closeH(r, 0) == 0);
+    const auto image = r.image();
+    REQUIRE((image[6] & 1) == 0);
+    REQUIRE(checkCard(image) == 0);
+    REQUIRE(*exportFile(image, GAME_ID, "s") == all);
+    REQUIRE(*exportFile(image, GAME_ID, "a") == pattern(100, 22));
+    REQUIRE_FALSE(exportFile(image, GAME_ID, "SAVE1").has_value());
+}
+
+TEST_CASE("mc_close: an mc_save between two writes does not reuse the stream's blocks", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto first = pattern(8192, 31);
+    const auto second = pattern(8192, 32);
+    const auto other = pattern(8192, 33);
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithFiles());
+    REQUIRE(create(r, "s", 1) == 0);
+    REQUIRE(writeH(r, 0, first) == 8192);
+    REQUIRE(save(r, "a", 1, other) == 0);
+    REQUIRE(writeH(r, 0, second) == 8192);
+    REQUIRE(closeH(r, 0) == 0);
+
+    auto both = first;
+    both.insert(both.end(), second.begin(), second.end());
+    const auto image = r.image();
+    REQUIRE(checkCard(image) == 0);
+    REQUIRE(*exportFile(image, GAME_ID, "s") == both);
+    REQUIRE(*exportFile(image, GAME_ID, "a") == other);
+}
+
+TEST_CASE("mc_close: MC_CRC is restored by mc_write after another call used it", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto all = pattern(10000, 41);
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithFiles());
+    REQUIRE(create(r, "s", 1) == 0);
+    REQUIRE(writeH(r, 0, sliceOf(all, 0, 5000)) == 5000);   // one full block written, 904 bytes staged
+    REQUIRE(handleField(r, 0, HS_CRC) == vc::crc32(std::span<const u8>(all.data(), 4096)));
+
+    REQUIRE(save(r, "a", 1, pattern(9000, 42)) == 0);       // MC_CRC now runs over another file
+    fillBuf(r, 5000);
+    REQUIRE(load(r, "SAVE2", 5000) == 5000);               // and over a third one
+    REQUIRE(handleField(r, 0, HS_CRC) == vc::crc32(std::span<const u8>(all.data(), 4096)));
+
+    REQUIRE(writeH(r, 0, sliceOf(all, 5000, 5000)) == 5000);   // a second full block, 1808 bytes staged
+    REQUIRE(handleField(r, 0, HS_CRC) == vc::crc32(std::span<const u8>(all.data(), 8192)));
+    REQUIRE(closeH(r, 0) == 0);
+
+    const auto image = r.image();
+    REQUIRE(checkCard(image) == 0);
+    REQUIRE(*exportFile(image, GAME_ID, "s") == all);
+    REQUIRE(*exportFile(image, GAME_ID, "a") == pattern(9000, 42));
+}
+
+TEST_CASE("mc_close: two creates of the same name, the last closed wins", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const std::vector<u8> aaaa{ 'A', 'A', 'A', 'A' };
+    const std::vector<u8> bbbb{ 'B', 'B', 'B', 'B' };
+    for (bool h1First : { true, false }) {
+        INFO("h1 closed first: " << h1First);
+        McRom r;
+        r.boot(bootFile("memcard.n32"), cardWithFiles());
+        REQUIRE(create(r, "d", 1) == 0);
+        REQUIRE(create(r, "d", 1) == 1);
+        REQUIRE(writeH(r, 0, aaaa) == 4);
+        REQUIRE(writeH(r, 1, bbbb) == 4);
+        REQUIRE(closeH(r, h1First ? 1 : 0) == 0);
+        REQUIRE((r.image()[6] & 1) == 1);                   // the other stream is still open
+        REQUIRE(closeH(r, h1First ? 0 : 1) == 0);
+
+        const auto image = r.image();
+        REQUIRE(checkCard(image) == 0);
+        REQUIRE((image[6] & 1) == 0);
+        REQUIRE(lsCount(image, "d") == 1);
+        REQUIRE(*exportFile(image, GAME_ID, "d") == (h1First ? aaaa : bbbb));
+        REQUIRE(r.read32(CR_CARD + CS_FREE) == freeBlocks(image));
+    }
+}
+
+TEST_CASE("mc_close: mc_save of the same name while a create is open, then the close", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto streamed = pattern(6000, 51);
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithFiles());
+    REQUIRE(create(r, "d", 1) == 0);
+    writeAll(r, 0, streamed, 0);
+    REQUIRE(save(r, "d", 1, pattern(300, 52)) == 0);
+    REQUIRE(*exportFile(r.image(), GAME_ID, "d") == pattern(300, 52));
+    REQUIRE(closeH(r, 0) == 0);
+
+    const auto image = r.image();
+    REQUIRE(checkCard(image) == 0);
+    REQUIRE(lsCount(image, "d") == 1);
+    REQUIRE(*exportFile(image, GAME_ID, "d") == streamed);
+    REQUIRE(r.read32(CR_CARD + CS_FREE) == freeBlocks(image));
+}
+
+TEST_CASE("mc_close: FULL in the middle of a stream, the close keeps the bytes written before", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto card = makeCard(16, { { GAME_ID, "filler", 1, pattern(4074u * 4096u, 2) } });
+    REQUIRE(freeBlocks(card) == 3);
+
+    SECTION("whole blocks") {
+        const auto data = pattern(3 * 4096, 5);
+        McRom r;
+        r.boot(bootFile("memcard.n32"), card);
+        REQUIRE(create(r, "w", 1) == 0);
+        REQUIRE(writeH(r, 0, data) == 3 * 4096);
+        REQUIRE(writeH(r, 0, pattern(1, 6)) == ERR_FULL);
+        REQUIRE(closeH(r, 0) == 0);
+        const auto image = r.image();
+        REQUIRE(checkCard(image) == 0);
+        REQUIRE(*exportFile(image, GAME_ID, "w") == data);
+        REQUIRE(freeBlocks(image) == 0);
+    }
+
+    SECTION("a staged block") {
+        const auto data = pattern(3 * 4096 - 100, 5);
+        McRom r;
+        r.boot(bootFile("memcard.n32"), card);
+        REQUIRE(create(r, "w", 1) == 0);
+        REQUIRE(writeH(r, 0, data) == static_cast<i32>(data.size()));
+        REQUIRE(writeH(r, 0, pattern(200, 6)) == ERR_FULL);
+        REQUIRE(closeH(r, 0) == 0);
+        const auto image = r.image();
+        REQUIRE(checkCard(image) == 0);
+        REQUIRE(*exportFile(image, GAME_ID, "w") == data);
+        REQUIRE(r.read32(CR_CARD + CS_FREE) == freeBlocks(image));
+    }
+}
+
+TEST_CASE("mc_close: bad handles are ARG, a handle closes once", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithFiles());
+    REQUIRE(closeH(r, 0) == ERR_ARG);                      // free
+    REQUIRE(closeH(r, 4) == ERR_ARG);
+    REQUIRE(closeH(r, 0xFFFF'FFFFu) == ERR_ARG);
+    REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);          // no mount for a bad handle
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+
+    REQUIRE(create(r, "x", 1) == 0);
+    REQUIRE(closeH(r, 1) == ERR_ARG);
+    REQUIRE(closeH(r, 0) == 0);
+    REQUIRE(closeH(r, 0) == ERR_ARG);
+    REQUIRE(handleField(r, 0, HS_MODE) == 0);
+    REQUIRE(create(r, "y", 1) == 0);                       // the handle is free again
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+}
+
+TEST_CASE("mc_close: a stale handle or a read handle is freed without touching the card", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    SECTION("card changed: 0, nothing written") {
+        const auto start = cardWithFiles();
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        REQUIRE(create(r, "s", 1) == 0);
+        REQUIRE(writeH(r, 0, pattern(5000, 61)) == 5000);
+        const auto other = makeCard(16, {});
+        REQUIRE(r.c.getMemcard().queueInsert(other.data(), other.size(), false));
+        for (int f = 0; f < 3; ++f) {
+            r.c.runFrame();
+        }
+        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE(handleField(r, 0, HS_MODE) == 0);
+        REQUIRE(firstDiff(r.image(), other) == -1);
+        REQUIRE_FALSE(r.c.getMemcard().takeFlush());
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        REQUIRE(closeH(r, 0) == ERR_ARG);
+    }
+
+    SECTION("card removed: the mount fails, the handle is stale, 0") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), cardWithFiles());
+        REQUIRE(create(r, "s", 1) == 0);
+        r.c.getMemcard().queueRemove();
+        for (int f = 0; f < 3; ++f) {
+            r.c.runFrame();
+        }
+        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE(handleField(r, 0, HS_MODE) == 0);
+    }
+
+    SECTION("a read handle: 0, the card is not read") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), cardWithFiles());
+        r.c.getMemory().write32(CR_HANDLES + 64 + HS_MODE, 2);
+        REQUIRE(closeH(r, 1) == 0);
+        REQUIRE(handleField(r, 1, HS_MODE) == 0);
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+        REQUIRE(closeH(r, 1) == ERR_ARG);
+    }
+}
+
+TEST_CASE("mc_close: the header keeps the dirty flag CS_WAS_DIRTY says", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    auto start = cardWithFiles();
+    Edit{ start }.dirty();
+
+    SECTION("a dirty card checked at the mount is clean after the close") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        REQUIRE(create(r, "s", 1) == 0);
+        REQUIRE(r.read32(CR_CARD + CS_WAS_DIRTY) == 0);
+        REQUIRE(writeH(r, 0, pattern(10, 71)) == 10);
+        REQUIRE(closeH(r, 0) == 0);
+        const auto image = r.image();
+        REQUIRE((image[6] & 1) == 0);
+        REQUIRE(checkCard(image) == 0);
+        REQUIRE(*exportFile(image, GAME_ID, "s") == pattern(10, 71));
+    }
+
+    SECTION("CS_WAS_DIRTY set: the dirty flag stays") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        REQUIRE(create(r, "s", 1) == 0);
+        r.c.getMemory().write32(CR_CARD + CS_WAS_DIRTY, 1);
+        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE((r.image()[6] & 1) == 1);
+    }
+}

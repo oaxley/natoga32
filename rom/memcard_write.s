@@ -180,9 +180,88 @@ mc_drop_end:
     addi sp, sp, 16
     ret
 
+;----- mc_next_seq: the sequence of the next entry
+; The header's next sequence, or the highest valid sequence + 1 when that is more.
+; returns a0 = the sequence. Uses a0, t0-t3 (calls mc_max_seq)
+
+mc_next_seq:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    call mc_max_seq
+    addi a0, a0, 1                      ; highest sequence + 1
+    li t0, CR_HEADER
+    lw t1, MH_NEXT_SEQ(t0)
+    bgeu t1, a0, mc_next_seq_end
+    mv t1, a0
+mc_next_seq_end:
+    mv a0, t1
+    lw ra, 12(sp)
+    addi sp, sp, 16
+    ret
+
+;----- mc_put_entry(a0 = slot, a1 = type, a2 = first block, a3 = size, a4 = sequence, a5 = CRC)
+; 13 3.13 step 4: the slot gets a valid entry of the game's own ID (date and
+; reserved: 0) and the name in CR_NAME; its directory block is marked changed.
+; Keeps a0-a5. Uses t0-t4 (calls mc_free_entry)
+
+mc_put_entry:
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    call mc_free_entry
+    slli t0, a0, 6
+    li t1, CR_DIR
+    add t0, t0, t1
+    li t1, ENT_VALID
+    sb t1, MC_ENT_STATE(t0)
+    sb a1, MC_ENT_TYPE(t0)
+    sh a2, MC_ENT_FIRST(t0)
+    sw a3, MC_ENT_SIZE(t0)
+    li t1, CR_GAME
+    lw t2, GS_ID(t1)
+    sw t2, MC_ENT_OWNER(t0)
+    lw t2, (GS_ID + 4)(t1)
+    sw t2, (MC_ENT_OWNER + 4)(t0)
+    sw a4, MC_ENT_SEQ(t0)
+    sw a5, MC_ENT_CRC(t0)
+    li t1, CR_NAME
+    addi t2, t0, MC_ENT_NAME
+    addi t3, t2, MC_NAME_MAX
+mc_put_entry_name:
+    lw t4, 0(t1)
+    sw t4, 0(t2)
+    addi t1, t1, 4
+    addi t2, t2, 4
+    bne t2, t3, mc_put_entry_name
+    lw ra, 12(sp)
+    addi sp, sp, 16
+    ret
+
+;----- mc_writers: the open write handles that are not stale
+; returns a0 = their number. Uses a0, t0-t3
+
+mc_writers:
+    li a0, 0
+    li t0, CR_HANDLES
+    li t1, CR_HANDLES + MC_HANDLES * MC_HANDLE_SIZE
+mc_writers_next:
+    bgeu t0, t1, mc_writers_end
+    lw t2, HS_MODE(t0)
+    li t3, HM_WRITE
+    bne t2, t3, mc_writers_skip
+    lw t2, HS_STALE(t0)
+    bnez t2, mc_writers_skip
+    addi a0, a0, 1
+mc_writers_skip:
+    addi t0, t0, MC_HANDLE_SIZE
+    j mc_writers_next
+mc_writers_end:
+    ret
+
 ;----- mc_finish(a0 = next sequence): 13 3.13 step 6, the header, then FLUSH
 ; CS_FREE is counted again from the FAT cache. The header gets the free count,
-; the next sequence and the dirty flag as it was at the start (CS_WAS_DIRTY).
+; the next sequence and the dirty flag as it was at the start (CS_WAS_DIRTY), or
+; set while a write handle is open (mc_writers): the FAT links of a stream are
+; in the cache, and the blocks they take are orphans on the card until its close.
 ; The card is mounted again: the writes are done.
 ; returns a0 = 0, MC_ERR_CHANGED or MC_ERR_IO. Uses a0-a5, t0-t4 (s0 saved)
 
@@ -195,13 +274,16 @@ mc_finish:
     li t0, CR_CARD
     sw a0, CS_FREE(t0)
     mv a1, a0
+    call mc_writers                     ; keeps a1
+    li t0, CR_CARD
+    lw t4, CS_WAS_DIRTY(t0)
+    or t4, t4, a0
     li t1, CR_HEADER
     lhu a0, MH_FLAGS(t1)
     li t2, MH_DIRTY
     not t2, t2
     and a0, a0, t2
-    lw t3, CS_WAS_DIRTY(t0)
-    beqz t3, mc_finish_header
+    beqz t4, mc_finish_header
     ori a0, a0, MH_DIRTY
 mc_finish_header:
     mv a2, s0
@@ -290,13 +372,8 @@ mc_save:
     mv s4, a0
     li a0, MC_ERR_DIR_FULL
     bltz s4, mc_save_end
-    call mc_max_seq
-    addi a0, a0, 1                      ; highest sequence + 1
-    li t0, CR_HEADER
-    lw s5, MH_NEXT_SEQ(t0)
-    bgeu s5, a0, mc_save_seq_ok
+    call mc_next_seq
     mv s5, a0
-mc_save_seq_ok:
 
     ; step 1 (unmounted from here: an error leaves the caches unreliable)
     li t0, CR_CARD
@@ -376,30 +453,12 @@ mc_save_data_done:
 
     ; step 4: the new entry
     mv a0, s4
-    call mc_free_entry
-    li a0, 0
-    call mc_owner
-    slli t0, s4, 6
-    li t1, CR_DIR
-    add t0, t0, t1
-    li t1, ENT_VALID
-    sb t1, MC_ENT_STATE(t0)
-    sb s2, MC_ENT_TYPE(t0)
-    sh s7, MC_ENT_FIRST(t0)
-    sw s9, MC_ENT_SIZE(t0)
-    sw a1, MC_ENT_OWNER(t0)
-    sw a2, (MC_ENT_OWNER + 4)(t0)
-    sw s5, MC_ENT_SEQ(t0)
-    sw s8, MC_ENT_CRC(t0)               ; date and reserved: 0
-    li t1, CR_NAME
-    addi t2, t0, MC_ENT_NAME
-    addi t3, t2, MC_NAME_MAX
-mc_save_name:
-    lw t4, 0(t1)
-    sw t4, 0(t2)
-    addi t1, t1, 4
-    addi t2, t2, 4
-    bne t2, t3, mc_save_name
+    mv a1, s2
+    mv a2, s7
+    mv a3, s9
+    mv a4, s5
+    mv a5, s8
+    call mc_put_entry
     call mc_flush_meta
     bnez a0, mc_save_end
 

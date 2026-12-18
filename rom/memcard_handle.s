@@ -8,7 +8,7 @@
 ; @author   Sebastien LEGRAND
 ; @license  MIT License
 ;
-; @brief    NATOGA32 boot ROM: memory card handles and streams: mc_create, mc_write (13 3.15)
+; @brief    NATOGA32 boot ROM: memory card handles and streams: mc_create, mc_write, mc_close (13 3.15)
 ;
 ; Included from memcard.s (see its file order). Card RAM is M only: MPRV = 0
 ; unless a routine says otherwise. The 4 handles are in Card RAM (CR_HANDLES,
@@ -360,4 +360,149 @@ mc_write_end:
     lw s6, 16(sp)
     lw s7, 12(sp)
     addi sp, sp, 48
+    j mc_return
+
+;----- mc_close (0x109, 13 3.15): a0 = handle
+; Order: mutex, handle number and mode not free (ARG; no card access). The
+; handle is then always freed. A stale handle and a read handle: 0, the card is
+; not read. A write handle: mount; if the handle became stale (a full mount
+; stales every handle, so every mount error too): 0. Else the commit, in the
+; order of 3.13 (the handle is already free, so mc_finish does not count it):
+; (1) header dirty; (2) the staged bytes (size & 0xFFF) -> page buffer, the rest
+; of the page buffer from CR_ZERO, MC_CRC = HS_CRC, MC_LENGTH = the staged
+; bytes, WRITE of the last block, its CRC (an empty or whole-block file: HS_CRC);
+; (3) the FAT blocks and the directory blocks the stream changed; (4) the name
+; to CR_NAME, the valid own entry of that name (old, last close wins), the
+; sequence, the entry in the reserved slot, written; (5) old dropped; (6) header
+; and FLUSH (mc_finish). The blocks and the slot are already taken (mc_create,
+; mc_write): the commit needs no free block and no free slot, only the card.
+; CS_MOUNTED is 0 from step 1 to the end: an error (CHANGED, IO) leaves the card
+; unmounted, the dirty card is repaired by the next mount.
+; Saved: s0 handle address, s1 staged bytes, s2 CRC -> sequence, s3 old slot.
+; Uses a0-a5, t0-t6
+; returns 0 or an error
+
+mc_close:
+    addi sp, sp, -32
+    sw ra, 28(sp)
+    sw s0, 24(sp)
+    sw s1, 20(sp)
+    sw s2, 16(sp)
+    sw s3, 12(sp)
+    mv s0, a0
+    call mc_lock
+    li t0, MC_HANDLES
+    li a0, MC_ERR_ARG
+    bgeu s0, t0, mc_close_end           ; unsigned: a huge number too
+    slli t1, s0, MC_HANDLE_SHIFT
+    li t0, CR_HANDLES
+    add s0, t1, t0
+    lw t2, HS_MODE(s0)
+    beqz t2, mc_close_end               ; free
+    li a0, 0
+    lw t1, HS_STALE(s0)
+    bnez t1, mc_close_free
+    li t1, HM_WRITE
+    bne t2, t1, mc_close_free           ; a read handle
+    call mc_mount
+    lw t1, HS_STALE(s0)
+    bnez t1, mc_close_free              ; a full mount staled it: 0, whatever the mount said
+
+    ; the commit: the handle is freed first
+    sw zero, HS_MODE(s0)
+    li t0, CR_CARD
+    sw zero, CS_MOUNTED(t0)
+    call mc_set_dirty                   ; step 1
+    bnez a0, mc_close_end
+
+    ; step 2: the last block
+    lw t0, HS_SIZE(s0)
+    slli s1, t0, 20
+    srli s1, s1, 20                     ; staged = size & 0xFFF
+    lw s2, HS_CRC(s0)
+    beqz s1, mc_close_meta
+    li t0, CR_HANDLES
+    sub t0, s0, t0
+    slli t0, t0, 12 - MC_HANDLE_SHIFT   ; the staging block of the handle
+    li a1, CR_STAGE
+    add a1, a1, t0
+    li a0, DMA_CTL_START + DMA_CTL_DIR
+    li a2, 0
+    li a3, 0
+    mv a4, s1
+    li a5, 0
+    call mc_dma
+    bnez a0, mc_close_end
+    li a0, DMA_CTL_START + DMA_CTL_DIR  ; the rest of the page buffer: zeros
+    li a1, CR_ZERO
+    mv a2, s1
+    li a3, 0
+    li a4, MC_BLOCK_SIZE
+    sub a4, a4, s1
+    li a5, 0
+    call mc_dma
+    bnez a0, mc_close_end
+    li t0, MC_REGS
+    sw s2, MC_CRC(t0)
+    sw s1, MC_LENGTH(t0)
+    li a0, MC_CMD_WRITE
+    lw a1, HS_LAST(s0)
+    call mc_cmd
+    bnez a0, mc_close_end
+    li t0, MC_REGS
+    lw s2, MC_CRC(t0)
+
+    ; step 3: the FAT blocks
+mc_close_meta:
+    call mc_flush_meta
+    bnez a0, mc_close_end
+
+    ; step 4: the entry in the reserved slot; the file it replaces
+    li t1, CR_NAME
+    addi t2, s0, HS_NAME
+    addi t3, t2, MC_NAME_MAX
+mc_close_name:
+    lw t4, 0(t2)
+    sw t4, 0(t1)
+    addi t1, t1, 4
+    addi t2, t2, 4
+    bne t2, t3, mc_close_name
+    li a0, 0
+    call mc_owner
+    call mc_find
+    mv s3, a0                           ; old slot or -1
+    call mc_next_seq
+    mv a4, a0
+    mv s1, a0                           ; the sequence
+    lw a0, HS_SLOT(s0)
+    lw a1, HS_TYPE(s0)
+    lw a2, HS_FIRST(s0)
+    lw a3, HS_SIZE(s0)
+    mv a5, s2
+    call mc_put_entry
+    call mc_flush_meta
+    bnez a0, mc_close_end
+
+    ; step 5: the old file
+    bltz s3, mc_close_finish
+    mv a0, s3
+    call mc_drop
+    bnez a0, mc_close_end
+
+    ; step 6
+mc_close_finish:
+    addi a0, s1, 1
+    call mc_finish
+    j mc_close_end
+
+mc_close_free:
+    li a0, 0
+    sw zero, HS_MODE(s0)
+mc_close_end:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    addi sp, sp, 32
     j mc_return
