@@ -2157,36 +2157,66 @@ std::vector<u8> remount(const std::vector<u8>& image)
 
 using OptData = std::optional<std::vector<u8>>;
 
-// a crash after each WRITE of the call `begin` starts: the remounted card is clean, the file `name` is `oldData` or `newData`,
-// the file "keep" is untouched; the last WRITE leaves the new state. Returns the number of WRITEs
-int crashAfterEachWrite(const std::vector<u8>& start, const std::function<void(McRom&)>& begin, const std::string& name,
+using Step = std::function<void(McRom&)>;      // starts a call on mailbox 0
+
+struct SeqRun
+{
+    int writes = 0;                 // WRITEs of the whole sequence
+    std::vector<u8> last;           // the remounted card after the last WRITE
+    std::vector<i32> results;       // the result of each call
+    std::vector<u8> finalImage;     // the card at the end of the sequence
+};
+
+// a crash after each WRITE of a sequence of calls: `begin` of each step starts the call, the card is remounted by a fresh console after
+// every WRITE (k from 1, over the whole sequence) and `check(image, k)` looks at it. Every call ends with its own result
+SeqRun crashAfterEachWriteOf(McRom& r, const std::vector<Step>& steps, const std::function<void(const std::vector<u8>&, int)>& check)
+{
+    SeqRun run;
+    bool first = true;
+    for (const auto& begin : steps) {
+        if (!first) {
+            r.c.runFrame();         // the worker sleeps until the next vblank: the call starts right after it, as for the first one
+        }
+        first = false;
+        begin(r);
+        const int before = run.writes;
+        run.writes += stepWrites(r, 0, [&](int k) {
+            INFO("crash after WRITE " << before + k);
+            const auto image = remount(r.image());
+            std::string rep;
+            const int chk = checkCard(image, &rep);
+            INFO(rep);
+            REQUIRE(chk == 0);
+            check(image, before + k);
+            run.last = image;
+            return true;
+        });
+        for (int f = 0; f < 600 && !r.done(0); ++f) {
+            r.c.runFrame();
+        }
+        REQUIRE(r.done(0));
+        run.results.push_back(r.result(0));
+    }
+    run.finalImage = r.image();
+    return run;
+}
+
+// the same for one call: the file `name` is `oldData` or `newData`, the file "keep" is untouched; the last WRITE leaves the new state.
+// Returns the number of WRITEs
+int crashAfterEachWrite(const std::vector<u8>& start, const Step& begin, const std::string& name,
                         const OptData& oldData, const OptData& newData, const std::vector<u8>& keep)
 {
     McRom r;
     r.boot(bootFile("memcard.n32"), start);
-    begin(r);
-    std::vector<u8> last;
-    const int total = stepWrites(r, 0, [&](int k) {
-        INFO("crash after WRITE " << k);
-        const auto image = remount(r.image());
-        std::string rep;
-        const int chk = checkCard(image, &rep);
-        INFO(rep);
-        REQUIRE(chk == 0);
+    const auto run = crashAfterEachWriteOf(r, { begin }, [&](const std::vector<u8>& image, int) {
         const auto file = exportFile(image, GAME_ID, name);
         REQUIRE((file == oldData || file == newData));
         REQUIRE(exportFile(image, GAME_ID, "keep").value() == keep);
-        last = image;
-        return true;
     });
-    REQUIRE(exportFile(last, GAME_ID, name) == newData);       // the last WRITE leaves the new state
-    for (int f = 0; f < 600 && !r.done(0); ++f) {
-        r.c.runFrame();
-    }
-    REQUIRE(r.done(0));
-    REQUIRE(r.result(0) == 0);
-    REQUIRE(exportFile(r.image(), GAME_ID, name) == newData);
-    return total;
+    REQUIRE(exportFile(run.last, GAME_ID, name) == newData);       // the last WRITE leaves the new state
+    REQUIRE(run.results[0] == 0);
+    REQUIRE(exportFile(run.finalImage, GAME_ID, name) == newData);
+    return run.writes;
 }
 
 } // namespace
@@ -3868,4 +3898,366 @@ TEST_CASE("handles and threads: a create never closed, its thread gone", "[memca
     REQUIRE(checkCard(image) == 0);
     REQUIRE_FALSE(exportFile(image, GAME_ID, "t").has_value());
     REQUIRE(exportFile(image, GAME_ID, "SAVE2").has_value());
+}
+
+//----- robustness of streams (13 5): sizes, crashes, threads, stack, card changes during mc_close
+
+namespace
+{
+
+// `data` in calls of `piece` bytes with mc_write; every call must return its length
+void streamPieces(McRom& r, u32 h, const std::vector<u8>& data, size_t from, size_t to, size_t piece)
+{
+    for (size_t off = from; off < to; off += piece) {
+        const size_t n = std::min(piece, to - off);
+        REQUIRE(writeH(r, h, sliceOf(data, off, n)) == static_cast<i32>(n));
+    }
+}
+
+} // namespace
+
+TEST_CASE("robustness: streaming 1 MiB", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const size_t total = 1024 * 1024 + 1;
+    const auto data = pattern(total, 120);
+
+    for (const bool pieces : { false, true }) {
+        INFO((pieces ? "first 64 KiB in pieces of 4,097 bytes" : "16 calls of 64 KiB and one of 1 byte"));
+        const auto start = cardWithFiles();
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        REQUIRE(create(r, "big", 1) == 0);
+        size_t done = 0;
+        if (pieces) {
+            streamPieces(r, 0, data, 0, 65536, 4097);
+            done = 65536;
+        }
+        streamPieces(r, 0, data, done, 1024 * 1024, 65536);
+        streamPieces(r, 0, data, 1024 * 1024, total, 1);
+        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        REQUIRE(handleField(r, 0, HS_MODE) == 0);
+
+        const auto image = r.image();
+        std::string rep;
+        const int chk = checkCard(image, &rep);
+        INFO(rep);
+        REQUIRE(chk == 0);
+        REQUIRE(freeBlocks(image) == freeBlocks(start) - 257);
+        const auto back = exportFile(image, GAME_ID, "big");
+        REQUIRE(back.has_value());
+        REQUIRE(back->size() == total);
+        REQUIRE(*back == data);
+
+        fillBuf(r, 16);
+        REQUIRE(load(r, "big", static_cast<u32>(total)) == static_cast<i32>(total));
+        REQUIRE(r.readBytes(LOAD_BUF, static_cast<u32>(total)) == data);
+    }
+}
+
+TEST_CASE("robustness: crash after each block write of a stream", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto oldData = pattern(3 * 4096, 1);
+    const auto keep = pattern(5000, 9);
+    const auto start = makeCard(16, { { GAME_ID, "f", 1, oldData }, { GAME_ID, "keep", 1, keep } });
+    const auto p1 = pattern(5000, 130);
+    const auto p2 = pattern(5000, 131);
+    auto newData = p1;
+    newData.insert(newData.end(), p2.begin(), p2.end());
+    const auto aData = pattern(300, 132);
+
+    for (const bool withSave : { false, true }) {
+        INFO((withSave ? "with an mc_save of a between the two writes" : "create, write, write, close"));
+        std::vector<Step> steps;
+        steps.push_back([&](McRom& r) {
+            r.writeName(HANDLE_NAME, "f");
+            r.start(0, SYS_MC_CREATE, HANDLE_NAME, 1);
+        });
+        steps.push_back([&](McRom& r) {
+            r.writeBytes(HANDLE_BUF, p1);
+            r.start(0, SYS_MC_WRITE, 0, HANDLE_BUF, static_cast<u32>(p1.size()));
+        });
+        if (withSave) {
+            steps.push_back([&](McRom& r) {
+                r.writeName(SAVE_NAME, "a");
+                r.writeBytes(SAVE_BUF, aData);
+                r.start(0, SYS_MC_SAVE, SAVE_NAME, 1, SAVE_BUF, static_cast<u32>(aData.size()));
+            });
+        }
+        steps.push_back([&](McRom& r) {
+            r.writeBytes(HANDLE_BUF, p2);
+            r.start(0, SYS_MC_WRITE, 0, HANDLE_BUF, static_cast<u32>(p2.size()));
+        });
+        steps.push_back([&](McRom& r) { r.start(0, SYS_MC_CLOSE, 0); });
+
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        const auto run = crashAfterEachWriteOf(r, steps, [&](const std::vector<u8>& image, int) {
+            const auto f = exportFile(image, GAME_ID, "f");
+            REQUIRE((f == OptData(oldData) || f == OptData(newData)));
+            REQUIRE(exportFile(image, GAME_ID, "keep").value() == keep);
+            const auto a = exportFile(image, GAME_ID, "a");
+            REQUIRE((!a.has_value() || *a == aData));
+            REQUIRE((withSave || !a.has_value()));
+        });
+        REQUIRE(run.writes > 4);
+        for (const i32 res : run.results) {
+            REQUIRE(res >= 0);
+        }
+        REQUIRE(run.results.back() == 0);
+        REQUIRE(r.result(0) == 0);
+        REQUIRE(exportFile(run.last, GAME_ID, "f") == OptData(newData));
+        REQUIRE(exportFile(run.last, GAME_ID, "keep").value() == keep);
+        REQUIRE(exportFile(run.last, GAME_ID, "a") == (withSave ? OptData(aData) : std::nullopt));
+        REQUIRE(exportFile(run.finalImage, GAME_ID, "f") == OptData(newData));
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+}
+
+TEST_CASE("robustness: two threads stream at once", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto x = pattern(40 * 1024, 140);
+    const auto y = pattern(40 * 1024, 141);
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithFiles());
+
+    const auto bothDone = [&] {
+        for (int f = 0; f < 3000 && !(r.done(0) && r.done(1)); ++f) {
+            r.c.runFrame();
+        }
+        REQUIRE(r.done(0));
+        REQUIRE(r.done(1));
+    };
+
+    r.writeName(HANDLE_NAME, "x");
+    r.writeName(HANDLE_NAME + 0x100, "y");
+    r.start(0, SYS_MC_CREATE, HANDLE_NAME, 1);
+    r.start(1, SYS_MC_CREATE, HANDLE_NAME + 0x100, 1);
+    bothDone();
+    const i32 hx = r.result(0);
+    const i32 hy = r.result(1);
+    REQUIRE(hx >= 0);
+    REQUIRE(hy >= 0);
+    REQUIRE(hx != hy);
+
+    const u32 bufX = HANDLE_BUF;
+    const u32 bufY = HANDLE_BUF + 0x20000;
+    for (size_t off = 0; off < x.size(); off += 10 * 1024) {
+        r.writeBytes(bufX, sliceOf(x, off, 10 * 1024));
+        r.writeBytes(bufY, sliceOf(y, off, 10 * 1024));
+        r.start(0, SYS_MC_WRITE, static_cast<u32>(hx), bufX, 10 * 1024);
+        r.start(1, SYS_MC_WRITE, static_cast<u32>(hy), bufY, 10 * 1024);
+        bothDone();
+        REQUIRE(r.result(0) == 10 * 1024);
+        REQUIRE(r.result(1) == 10 * 1024);
+    }
+    r.start(0, SYS_MC_CLOSE, static_cast<u32>(hx));
+    r.start(1, SYS_MC_CLOSE, static_cast<u32>(hy));
+    bothDone();
+    REQUIRE(r.result(0) == 0);
+    REQUIRE(r.result(1) == 0);
+
+    const auto image = r.image();
+    std::string rep;
+    const int chk = checkCard(image, &rep);
+    INFO(rep);
+    REQUIRE(chk == 0);
+    REQUIRE(exportFile(image, GAME_ID, "x").value() == x);
+    REQUIRE(exportFile(image, GAME_ID, "y").value() == y);
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+}
+
+TEST_CASE("robustness: kernel stack depth of mc_write and mc_close", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithFiles());
+    const u32 base = vc::ROMRAM_KSTACKS;
+    const u32 limit = vc::KSTACK_TOP(0) - TRAP_FRAME_BYTES;
+    for (u32 a = base; a < limit; a += 4) {
+        r.c.getMemory().write32(a, 0xDEAD'BEEF);
+    }
+    const auto big = pattern(64 * 1024, 142);
+    REQUIRE(create(r, "SAVE1", 1) == 0);                    // a replace: the close drops the old file
+    REQUIRE(writeH(r, 0, big) == static_cast<i32>(big.size()));
+    REQUIRE(closeH(r, 0) == 0);
+    REQUIRE(*exportFile(r.image(), GAME_ID, "SAVE1") == big);
+    REQUIRE(openH(r, "SAVE1") == 0);
+    REQUIRE(readH(r, 0, 0, 65536) == 65536);
+    REQUIRE(closeH(r, 0) == 0);
+    u32 intact = 0;
+    while (base + intact < limit && r.read32(base + intact) == 0xDEAD'BEEF) {
+        intact += 4;
+    }
+    INFO(intact);
+    REQUIRE(intact >= 1024);
+}
+
+TEST_CASE("robustness: the card swapped or removed during the commit of mc_close", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    // The card model has no way to inject an IO error: only CHANGED (swap, removal) is covered here.
+    const auto oldData = pattern(3 * 4096, 1);
+    const auto keep = pattern(5000, 9);
+    const auto start = makeCard(16, { { GAME_ID, "f", 1, oldData }, { GAME_ID, "keep", 1, keep } });
+    const auto cardB = makeCard(16, { { GAME_ID, "f", 1, pattern(100, 5) } });
+    const auto p1 = pattern(5000, 150);
+    const auto p2 = pattern(5000, 151);
+    auto newData = p1;
+    newData.insert(newData.end(), p2.begin(), p2.end());
+
+    // cutAt = 0: no cut, only counts the WRITEs of the close
+    const auto scenario = [&](int cutAt, bool remove) -> int {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        REQUIRE(create(r, "f", 1) == 0);
+        REQUIRE(writeH(r, 0, p1) == 5000);
+        REQUIRE(writeH(r, 0, p2) == 5000);
+        r.start(0, SYS_MC_CLOSE, 0);
+        bool cut = false;
+        const int writes = stepWrites(r, 0, [&](int k) {
+            if (k != cutAt) {
+                return true;
+            }
+            if (remove) {
+                r.c.getMemcard().queueRemove();
+            } else {
+                REQUIRE(r.c.getMemcard().queueInsert(cardB.data(), cardB.size(), false));
+            }
+            r.c.getMemcard().frameBoundary();
+            cut = true;
+            return false;
+        });
+        for (int f = 0; f < 600 && !r.done(0); ++f) {
+            r.c.runFrame();
+        }
+        REQUIRE(r.done(0));
+        if (cutAt == 0) {
+            REQUIRE(r.result(0) == 0);
+            return writes;
+        }
+        REQUIRE(cut);
+        INFO("cut after WRITE " << cutAt << (remove ? ", removed" : ", swapped"));
+        const i32 res = r.result(0);
+        REQUIRE((res == ERR_CHANGED || res == 0));
+        REQUIRE(handleField(r, 0, HS_MODE) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == (res == 0 ? 1u : 0u));
+
+        const auto* removed = r.c.getMemcard().takeRemoved();
+        REQUIRE(removed != nullptr);
+        const auto fixed = fixCard(*removed);
+        std::string rep;
+        const int chk = checkCard(fixed, &rep);
+        INFO(rep);
+        REQUIRE(chk == 0);
+        const auto f = exportFile(fixed, GAME_ID, "f");
+        REQUIRE((f == OptData(oldData) || f == OptData(newData)));
+        REQUIRE(exportFile(fixed, GAME_ID, "keep").value() == keep);
+
+        if (remove) {
+            const std::vector<u8> back = *removed;
+            REQUIRE(r.c.getMemcard().queueInsert(back.data(), back.size(), false));
+            for (int fr = 0; fr < 3; ++fr) {
+                r.c.runFrame();
+            }
+        } else {
+            REQUIRE(firstDiff(r.image(), cardB) == -1);     // the new card is untouched
+        }
+        callInfo(r);                                        // the card is mounted again
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 1);
+        if (remove) {
+            const auto image = r.image();
+            REQUIRE(checkCard(image) == 0);
+            const auto g = exportFile(image, GAME_ID, "f");
+            REQUIRE((g == OptData(oldData) || g == OptData(newData)));
+        } else {
+            REQUIRE(firstDiff(r.image(), cardB) == -1);
+        }
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        return writes;
+    };
+
+    const int total = scenario(0, false);
+    REQUIRE(total >= 3);
+    for (int k = 1; k <= total; ++k) {
+        scenario(k, false);
+        scenario(k, true);
+    }
+}
+
+TEST_CASE("stale handles: a CHANGED read handle stays CHANGED when its slot is dropped", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto cardB = makeCard(16, { { GAME_ID, "x", 1, pattern(BIG, 160) } });
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithX(pattern(BIG, 161)));
+    REQUIRE(openH(r, "x") == 0);
+    swapCard(r, cardB);
+    REQUIRE(save(r, "x", 1, pattern(50, 162)) == 0);        // mounts (CHANGED), then drops x of the new card
+    REQUIRE(handleField(r, 0, HS_STALE) == static_cast<u32>(ERR_CHANGED));
+    REQUIRE(readH(r, 0, 0, 100) == ERR_CHANGED);
+    REQUIRE(closeH(r, 0) == 0);
+    REQUIRE(*exportFile(r.image(), GAME_ID, "x") == pattern(50, 162));
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+}
+
+TEST_CASE("stale handles: an open write handle is untouched by a drop", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto p1 = pattern(5000, 170);
+    const auto p2 = pattern(3000, 171);
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithFiles());
+    REQUIRE(create(r, "s", 1) == 0);
+    REQUIRE(writeH(r, 0, p1) == 5000);
+
+    REQUIRE(save(r, "SAVE1", 1, pattern(40, 172)) == 0);    // replace of another file
+    REQUIRE(handleField(r, 0, HS_STALE) == 0);
+    REQUIRE(del(r, "SAVE2") == 0);                          // delete of another file
+    REQUIRE(handleField(r, 0, HS_STALE) == 0);
+    REQUIRE(save(r, "s", 1, pattern(60, 173)) == 0);        // a file named s on the card, then replaced and deleted
+    REQUIRE(handleField(r, 0, HS_STALE) == 0);
+    REQUIRE(save(r, "s", 1, pattern(70, 174)) == 0);
+    REQUIRE(handleField(r, 0, HS_STALE) == 0);
+    REQUIRE(del(r, "s") == 0);
+    REQUIRE(handleField(r, 0, HS_STALE) == 0);
+
+    REQUIRE(writeH(r, 0, p2) == 3000);
+    REQUIRE(closeH(r, 0) == 0);
+    auto all = p1;
+    all.insert(all.end(), p2.begin(), p2.end());
+    const auto image = r.image();
+    std::string rep;
+    const int chk = checkCard(image, &rep);
+    INFO(rep);
+    REQUIRE(chk == 0);
+    REQUIRE(*exportFile(image, GAME_ID, "s") == all);
+    REQUIRE(*exportFile(image, GAME_ID, "SAVE1") == pattern(40, 172));
+    REQUIRE_FALSE(exportFile(image, GAME_ID, "SAVE2").has_value());
+    REQUIRE(r.read32(CR_MUTEX) == 0);
 }

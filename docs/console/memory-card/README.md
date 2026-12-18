@@ -7,14 +7,14 @@ The console reads and writes the card one block at a time through the memory car
 The host (`vchost`) keeps the card file and writes it back when the program asks for it (FLUSH), when the card is removed, and at quit.
 The `n32card` tool formats, lists, checks and repairs cards, and imports, exports and removes files.
 
-The device, DMA channel 1, the libvc calls, `vchost`, `n32card` and the boot ROM syscalls `mc_info`, `mc_save`, `mc_load`, `mc_delete` and `mc_list` are built. The streaming calls (`mc_create`, `mc_write`, `mc_open`, `mc_read`, `mc_close`) are not built yet.
+The device, DMA channel 1, the libvc calls, `vchost`, `n32card` and the boot ROM syscalls are built: `mc_info`, `mc_save`, `mc_load`, `mc_delete`, `mc_list`, and the streaming calls `mc_create`, `mc_write`, `mc_open`, `mc_read` and `mc_close`.
 
 ## Pages
 
 | Page | Content |
 |------|---------|
 | [Format](format.md) | Block layout, header, serial number, FAT, directory entry, crash-safe write order, check |
-| [Syscalls](syscalls.md) | The five calls of the boot ROM: arguments, results, order of the errors, info struct and list entry, card changes |
+| [Syscalls](syscalls.md) | The ten calls of the boot ROM: arguments, results, order of the errors, info struct and list entry, handles and streams, card changes |
 | [Device](device.md) | Registers, page buffer, commands, error codes, CRC unit, card changes, reset, `HW_MEMCARD`, timing |
 
 ## See also

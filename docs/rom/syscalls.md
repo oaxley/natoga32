@@ -53,14 +53,19 @@ Example:
 | `0x102` | [`mc_load`](../console/memory-card/syscalls.md#mc_load-0x102) | `a0` = name, `a1` = buffer, `a2` = max length, `a3` = `src` | The size, or `MC_ERR_*` |
 | `0x103` | [`mc_delete`](../console/memory-card/syscalls.md#mc_delete-0x103) | `a0` = name | 0, or `MC_ERR_*` |
 | `0x104` | [`mc_list`](../console/memory-card/syscalls.md#mc_list-0x104) | `a0` = index, `a1` = pointer to a 64-byte entry, `a2` = `src` | 0, or `MC_ERR_*` |
-| `0x105` to `0x1FF` | free (the streaming calls `0x105`-`0x109` are not in this ROM) | | `BAD SYSCALL` |
+| `0x105` | [`mc_create`](../console/memory-card/syscalls.md#mc_create-0x105) | `a0` = name, `a1` = type | A handle (0 to 3), or `MC_ERR_*` |
+| `0x106` | [`mc_write`](../console/memory-card/syscalls.md#mc_write-0x106) | `a0` = handle, `a1` = buffer, `a2` = length | The length, or `MC_ERR_*` |
+| `0x107` | [`mc_open`](../console/memory-card/syscalls.md#mc_open-0x107) | `a0` = name, `a1` = `src` | A handle (0 to 3), or `MC_ERR_*` |
+| `0x108` | [`mc_read`](../console/memory-card/syscalls.md#mc_read-0x108) | `a0` = handle, `a1` = offset, `a2` = buffer, `a3` = length | The bytes read, or `MC_ERR_*` |
+| `0x109` | [`mc_close`](../console/memory-card/syscalls.md#mc_close-0x109) | `a0` = handle | 0, or `MC_ERR_*` |
+| `0x10A` to `0x1FF` | free | | `BAD SYSCALL` |
 
 | Name in `n32sys.inc` | Value |
 |----------------------|-------|
 | `SYS_NR_INFO` | `0x000` |
 | `SYS_NR_LOAD_MODULE` | `0x010` |
 | `SYS_NR_LOAD_MPUC` | `0x011` |
-| `SYS_NR_MC_INFO` to `SYS_NR_MC_LIST` | `0x100` to `0x104` |
+| `SYS_NR_MC_INFO` to `SYS_NR_MC_CLOSE` | `0x100` to `0x109` |
 
 ### Dispatch
 
@@ -78,13 +83,13 @@ The ROM header field `+0x10` points to this table. Games cannot read it: U canno
 | Group | Calls | Content |
 |-------|-------|---------|
 | 0 | 18 (`0x000` to `0x011`) | `sys_info` at 0, `load_module` at `0x10`, `load_mpuc` at `0x11`. The other 15 slots are empty |
-| 1 | 5 (`0x100` to `0x104`) | `mc_info`, `mc_save`, `mc_load`, `mc_delete`, `mc_list` |
+| 1 | 10 (`0x100` to `0x109`) | `mc_info`, `mc_save`, `mc_load`, `mc_delete`, `mc_list`, `mc_create`, `mc_write`, `mc_open`, `mc_read`, `mc_close` |
 
 The call is a `BAD SYSCALL` when bits 12 to 31 are not 0, the group is 2 or more, the index is not below the number of calls of the group, or the slot is empty.
 
 ### Reserved numbers
 
-The memory card calls `0x105` to `0x109` (streaming files) are not built: group 1 has 5 calls. See [memory card syscalls](../console/memory-card/syscalls.md).
+The numbers `0x10A` and above in group 1 are free. See [memory card syscalls](../console/memory-card/syscalls.md).
 
 ## Fatal errors
 
@@ -121,7 +126,7 @@ Each word is written with the rights of the game: `a0` must be a multiple of 4.
 | `+0x04` | 4 | `SYS_INFO_FEATURES` | Features, see below |
 | `+0x08` | 32 | `SYS_INFO_NAME` | Casual name of the ROM, padded with zeros, from the [ROM header](README.md#rom-header) |
 | `+0x28` | 4 | `SYS_INFO_MAX_SYS` | Highest system and cartridge call number: `0x011` |
-| `+0x2C` | 4 | `SYS_INFO_MAX_MC` | Highest memory card call number: `0x104` |
+| `+0x2C` | 4 | `SYS_INFO_MAX_MC` | Highest memory card call number: `0x109` |
 | `+0x30` | 16 | `SYS_INFO_RESERVED` | 0 |
 
 `SYS_INFO_SIZE` is 64.
