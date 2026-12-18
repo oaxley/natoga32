@@ -359,7 +359,12 @@ mc_write_done:
     mv a0, s7
     j mc_write_end
 mc_write_no_block:
+    li t0, CR_CARD                      ; CS_FREE was wrong: unmount, so the next mount
+    sw zero, CS_MOUNTED(t0)             ; reloads the caches and stales the handle
     li a0, MC_ERR_IO
+; A CHANGED or IO error leaves the handle unmarked here: the card is unmounted
+; (the card change or the failed command did it), so the next call's full mount
+; stales the handle (mc_stale_all) before the handle can be used.
 mc_write_end:
     lw ra, 44(sp)
     lw s0, 40(sp)
@@ -569,9 +574,11 @@ mc_read_end:
 
 ;----- mc_close (0x109, 13 3.15): a0 = handle
 ; Order: mutex, handle number and mode not free (ARG; no card access). The
-; handle is then always freed. A stale handle and a read handle: 0, the card is
-; not read. A write handle: mount; if the handle became stale (a full mount
-; stales every handle, so every mount error too): 0. Else the commit, in the
+; handle is then always freed. A read handle, stale or not: 0, the card is not
+; read. A write handle already stale: freed, its stale code (MC_ERR_CHANGED:
+; the file was not saved), no mount. Else mount; if the handle became stale (a
+; full mount stales every handle, so every mount error too): freed, MC_ERR_CHANGED,
+; not the mount's own error. Else the commit, in the
 ; order of 3.13 (the handle is already free, so mc_finish does not count it):
 ; (1) header dirty; (2) the staged bytes (size & 0xFFF) -> page buffer, the rest
 ; of the page buffer from CR_ZERO, MC_CRC = HS_CRC, MC_LENGTH = the staged
@@ -605,14 +612,13 @@ mc_close:
     add s0, t1, t0
     lw t2, HS_MODE(s0)
     beqz t2, mc_close_end               ; free
-    li a0, 0
-    lw t1, HS_STALE(s0)
-    bnez t1, mc_close_free
     li t1, HM_WRITE
-    bne t2, t1, mc_close_free           ; a read handle
+    bne t2, t1, mc_close_free           ; a read handle: 0, stale or not
+    lw t1, HS_STALE(s0)
+    bnez t1, mc_close_stale
     call mc_mount
     lw t1, HS_STALE(s0)
-    bnez t1, mc_close_free              ; a full mount staled it: 0, whatever the mount said
+    bnez t1, mc_close_stale             ; a full mount staled it: its code, whatever the mount said
 
     ; the commit: the handle is freed first
     sw zero, HS_MODE(s0)
@@ -695,6 +701,10 @@ mc_close_finish:
     call mc_finish
     j mc_close_end
 
+mc_close_stale:
+    mv a0, t1                           ; MC_ERR_CHANGED: the file was not saved
+    sw zero, HS_MODE(s0)
+    j mc_close_end
 mc_close_free:
     li a0, 0
     sw zero, HS_MODE(s0)

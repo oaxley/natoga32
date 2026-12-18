@@ -153,10 +153,10 @@ Each block costs a read of 10,000 cycles, even for a few bytes of it.
 ### mc_close (0x109)
 
 Closes a handle and returns 0.
-Errors: `ARG` (a handle number above 3, a free handle), and `CHANGED` or `IO` during the commit of a write handle (see below). Except for `ARG`, the handle is always freed, whatever the result.
+Errors: `ARG` (a handle number above 3, a free handle), `CHANGED` for a stale write handle, and `CHANGED` or `IO` during the commit of a write handle (see below). Except for `ARG`, the handle is always freed, whatever the result.
 - A read handle: freed, 0. The card is not touched. This is also the result if the handle is stale.
 - A write handle: the file is committed to the card, in the order of [Format](format.md): the last block, the FAT blocks, the directory entry (the one reserved by `mc_create`), the old file of the same name freed, the header (dirty flag cleared) and a FLUSH. A crash at any moment leaves the old file or the new file, never neither.
-- A stale write handle: freed, 0, the file is not written (the card changed, so there is nothing to commit to). See [Stale handles](#stale-handles).
+- A stale write handle: freed, returns `MC_ERR_CHANGED`, the file is not written (the card changed, so there is nothing to commit to). The game must know that the file was not saved. The call mounts the card first, and if that mount makes the handle stale it returns `MC_ERR_CHANGED` too, not the error of the mount. See [Stale handles](#stale-handles).
 - If the card changes or a card command fails during the commit, the call returns `MC_ERR_CHANGED` or `MC_ERR_IO`. The handle is freed and the card is unmounted. The card that was removed is repaired by its next mount: the old file is still valid, or the new one is.
 
 The commit needs no new block and no new directory entry, so a close of a handle cannot return `FULL` or `DIR_FULL`.
@@ -173,7 +173,7 @@ A card can change while a handle is open, and a file can be replaced or deleted.
 - `MC_ERR_STALE`: the file of a read handle was replaced or deleted (by `mc_save`, `mc_delete` or the close of a stream of the same name). Only the read handles open on that file are stale. The other handles keep working.
 - A write handle is not affected by the replace or the delete of another file, or of a file of the same name: its file is not on the card yet. It is committed at its close (the last close wins).
 - A handle that is stale stays stale. If it was `CHANGED`, a later replace of a file of the same name does not change its code.
-- `mc_read` and `mc_write` check the number and the mode of the handle first, then mount the card, then give the stale code. `mc_close` of a stale handle returns 0 and does not mount the card.
+- `mc_read` and `mc_write` check the number and the mode of the handle first, then mount the card, then give the stale code. `mc_close` of a stale read handle returns 0 and does not mount the card. `mc_close` of a stale write handle returns `MC_ERR_CHANGED` and frees it; the file is not written.
 
 ### Crash and the dirty flag
 
@@ -195,7 +195,7 @@ What the game sees:
 - `mc_save`, `mc_delete`: the old file is still valid on the card that was removed, or the new one is (the order of the writes). Nothing was written on the new card.
 - `mc_load`: the buffer may be partly written. Do not use it.
 - `mc_create`: the call returns `MC_ERR_CHANGED` and no handle is made.
-- `mc_write`: the handle is stale (`CHANGED`) and the bytes are not on the new card. `mc_close` then frees it with 0.
+- `mc_write`: the handle is stale (`CHANGED`) and the bytes are not on the new card. `mc_close` then frees it and returns `MC_ERR_CHANGED`: the file is not saved.
 - `mc_read`: the buffer may be partly written. Do not use it. The handle is `CHANGED`.
 - `mc_close` (commit): the call returns `MC_ERR_CHANGED`. The old file is valid on the card that was removed, or the new file is.
 - The next call mounts what is in the slot (and sends the ACK): `MC_ERR_NO_CARD` if the slot is empty, the new card otherwise. Cached data of the old card is never used.

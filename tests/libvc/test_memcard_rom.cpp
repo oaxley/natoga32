@@ -2888,6 +2888,30 @@ TEST_CASE("mc_write: FULL is all or nothing", "[memcard][rom]")
     REQUIRE(writeH(q, 0, pattern(3 * 4096 - 100, 5)) == 3 * 4096 - 100);
 }
 
+TEST_CASE("mc_write: a free count that is too high is IO and unmounts the card", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto card = makeCard(16, { { GAME_ID, "filler", 1, pattern(4074u * 4096u, 2) } });
+    McRom r;
+    r.boot(bootFile("memcard.n32"), card);
+    REQUIRE(create(r, "w") == 0);
+    REQUIRE(writeH(r, 0, pattern(3 * 4096, 5)) == 3 * 4096);
+    REQUIRE(r.read32(CR_CARD + CS_FREE) == 0);
+    r.c.getMemory().write32(CR_CARD + CS_FREE, 5);              // wrong: no block is free
+    REQUIRE(writeH(r, 0, pattern(1, 6)) == ERR_IO);
+    REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+    REQUIRE(handleField(r, 0, HS_STALE) == 0);                  // staled by the next mount
+    REQUIRE(writeH(r, 0, pattern(1, 7)) == ERR_CHANGED);
+    REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 1);
+    REQUIRE(r.read32(CR_CARD + CS_FREE) == 3);
+    REQUIRE(handleField(r, 0, HS_STALE) == static_cast<u32>(ERR_CHANGED));
+    REQUIRE(closeH(r, 0) == ERR_CHANGED);
+}
+
 TEST_CASE("mc_write: a card change makes the handle stale at the next mount", "[memcard][rom]")
 {
     if (!mcInfoReady()) {
@@ -3238,7 +3262,7 @@ TEST_CASE("mc_close: a stale handle or a read handle is freed without touching t
         SKIP("boot ROM, boot test games or n32card not built");
     }
 
-    SECTION("card changed: 0, nothing written") {
+    SECTION("card changed: CHANGED, freed, nothing written") {
         const auto start = cardWithFiles();
         McRom r;
         r.boot(bootFile("memcard.n32"), start);
@@ -3249,7 +3273,7 @@ TEST_CASE("mc_close: a stale handle or a read handle is freed without touching t
         for (int f = 0; f < 3; ++f) {
             r.c.runFrame();
         }
-        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE(closeH(r, 0) == ERR_CHANGED);
         REQUIRE(handleField(r, 0, HS_MODE) == 0);
         REQUIRE(firstDiff(r.image(), other) == -1);
         REQUIRE_FALSE(r.c.getMemcard().takeFlush());
@@ -3257,7 +3281,7 @@ TEST_CASE("mc_close: a stale handle or a read handle is freed without touching t
         REQUIRE(closeH(r, 0) == ERR_ARG);
     }
 
-    SECTION("card removed: the mount fails, the handle is stale, 0") {
+    SECTION("card removed: the mount fails, the handle is stale, CHANGED") {
         McRom r;
         r.boot(bootFile("memcard.n32"), cardWithFiles());
         REQUIRE(create(r, "s", 1) == 0);
@@ -3265,10 +3289,32 @@ TEST_CASE("mc_close: a stale handle or a read handle is freed without touching t
         for (int f = 0; f < 3; ++f) {
             r.c.runFrame();
         }
-        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE(closeH(r, 0) == ERR_CHANGED);
         REQUIRE(handleField(r, 0, HS_MODE) == 0);
         REQUIRE_FALSE(r.c.getMemcard().takeFlush());
         REQUIRE(r.read32(CR_MUTEX) == 0);
+        REQUIRE(closeH(r, 0) == ERR_ARG);
+    }
+
+    SECTION("a write handle already stale: CHANGED, freed, no mount") {
+        const auto start = cardWithFiles();
+        McRom r;
+        r.boot(bootFile("memcard.n32"), start);
+        REQUIRE(create(r, "s", 1) == 0);
+        REQUIRE(writeH(r, 0, pattern(10, 62)) == 10);
+        const auto other = makeCard(16, {});
+        REQUIRE(r.c.getMemcard().queueInsert(other.data(), other.size(), false));
+        for (int f = 0; f < 3; ++f) {
+            r.c.runFrame();
+        }
+        REQUIRE(writeH(r, 0, pattern(10, 63)) == ERR_CHANGED);
+        REQUIRE(handleField(r, 0, HS_STALE) == static_cast<u32>(ERR_CHANGED));
+        REQUIRE(closeH(r, 0) == ERR_CHANGED);
+        REQUIRE(handleField(r, 0, HS_MODE) == 0);
+        REQUIRE(firstDiff(r.image(), other) == -1);
+        REQUIRE_FALSE(r.c.getMemcard().takeFlush());
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        REQUIRE(closeH(r, 0) == ERR_ARG);
     }
 
     SECTION("a read handle: 0, the card is not read") {
@@ -3787,7 +3833,7 @@ TEST_CASE("stale handles: a stale handle stays stale after a new mount", "[memca
     REQUIRE(closeH(r, 0) == 0);
 }
 
-TEST_CASE("stale handles: a card swapped, both kinds of handle are CHANGED and closed without a write", "[memcard][rom]")
+TEST_CASE("stale handles: a card swapped, both kinds of handle are CHANGED; the write handle closes CHANGED, without a write", "[memcard][rom]")
 {
     if (!mcInfoReady()) {
         SKIP("boot ROM, boot test games or n32card not built");
@@ -3803,7 +3849,7 @@ TEST_CASE("stale handles: a card swapped, both kinds of handle are CHANGED and c
     swapCard(r, other);
     REQUIRE(readH(r, 0, 0, 100) == ERR_CHANGED);
     REQUIRE(writeH(r, 1, pattern(10, 103)) == ERR_CHANGED);
-    REQUIRE(closeH(r, 1) == 0);
+    REQUIRE(closeH(r, 1) == ERR_CHANGED);                   // the write handle: the file was not saved
     REQUIRE(closeH(r, 0) == 0);
     REQUIRE(handleField(r, 0, HS_MODE) == 0);
     REQUIRE(handleField(r, 1, HS_MODE) == 0);
@@ -3842,8 +3888,8 @@ TEST_CASE("stale handles: the card removed", "[memcard][rom]")
         REQUIRE(r.read32(CR_MUTEX) == 0);
     }
 
-    SECTION("mc_close of an open create is 0") {
-        REQUIRE(closeH(r, 1) == 0);
+    SECTION("mc_close of an open create is CHANGED, of a read handle 0") {
+        REQUIRE(closeH(r, 1) == ERR_CHANGED);
         REQUIRE(handleField(r, 1, HS_MODE) == 0);
         REQUIRE(closeH(r, 0) == 0);
         REQUIRE(r.read32(CR_MUTEX) == 0);
