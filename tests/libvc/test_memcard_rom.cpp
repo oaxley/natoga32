@@ -3237,16 +3237,25 @@ TEST_CASE("mc_close: a stale handle or a read handle is freed without touching t
         }
         REQUIRE(closeH(r, 0) == 0);
         REQUIRE(handleField(r, 0, HS_MODE) == 0);
+        REQUIRE_FALSE(r.c.getMemcard().takeFlush());
+        REQUIRE(r.read32(CR_MUTEX) == 0);
     }
 
     SECTION("a read handle: 0, the card is not read") {
+        const auto start = cardWithFiles();
         McRom r;
-        r.boot(bootFile("memcard.n32"), cardWithFiles());
-        r.c.getMemory().write32(CR_HANDLES + 64 + HS_MODE, 2);
-        REQUIRE(closeH(r, 1) == 0);
-        REQUIRE(handleField(r, 1, HS_MODE) == 0);
-        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
-        REQUIRE(closeH(r, 1) == ERR_ARG);
+        r.boot(bootFile("memcard.n32"), start);
+        REQUIRE(openH(r, "SAVE2") == 0);
+        REQUIRE(handleField(r, 0, HS_MODE) == 2);
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 1);
+        r.c.getMemcard().queueRemove();
+        for (int f = 0; f < 3; ++f) {
+            r.c.runFrame();
+        }
+        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE(handleField(r, 0, HS_MODE) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        REQUIRE(closeH(r, 0) == ERR_ARG);
     }
 }
 
@@ -3280,4 +3289,329 @@ TEST_CASE("mc_close: the header keeps the dirty flag CS_WAS_DIRTY says", "[memca
         REQUIRE(closeH(r, 0) == 0);
         REQUIRE((r.image()[6] & 1) == 1);
     }
+}
+
+//----- mc_open (0x107), mc_read (0x108) (13 3.15)
+
+namespace
+{
+
+constexpr size_t BIG = 3 * 4096 + 100;
+
+// the card has "x" of `size` bytes (blocks 19 and up) and, after it, the other files
+std::vector<u8> cardWithX(const std::vector<u8>& data)
+{
+    return makeCard(16, { { GAME_ID, "x", 1, data }, { MCRD_1, "x", 1, pattern(70, 9) }, { GAME_ID, "e", 1, {} } });
+}
+
+void fillOut(McRom& r, size_t n)
+{
+    r.writeBytes(HANDLE_OUT, std::vector<u8>(n + 16, FILL));
+}
+
+} // namespace
+
+TEST_CASE("mc_open, mc_read: a file of 3 blocks and 100 bytes, in one call and in pieces", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto data = pattern(BIG, 81);
+    const auto img = cardWithX(data);
+    McRom r;
+    r.boot(bootFile("memcard.n32"), img);
+    const i32 h = openH(r, "x");
+    REQUIRE(h == 0);
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+    REQUIRE(handleField(r, 0, HS_MODE) == 2);
+    REQUIRE(handleField(r, 0, HS_STALE) == 0);
+    REQUIRE(handleField(r, 0, HS_SIZE) == BIG);
+    REQUIRE(handleField(r, 0, HS_FIRST) == 19);
+    REQUIRE(handleField(r, 0, HS_SLOT) == 0);
+    REQUIRE(handleField(r, 1, HS_MODE) == 0);
+
+    std::vector<u8> out;
+    SECTION("all in one call") {
+        fillOut(r, BIG);
+        REQUIRE(readH(r, 0, 0, static_cast<u32>(BIG), &out) == static_cast<i32>(BIG));
+        REQUIRE(out == data);
+        REQUIRE(r.readBytes(HANDLE_OUT + BIG, 16) == std::vector<u8>(16, FILL));
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("pieces of 1000 at increasing offsets") {
+        std::vector<u8> all;
+        for (size_t off = 0; off < BIG; off += 1000) {
+            const size_t want = std::min<size_t>(1000, BIG - off);
+            REQUIRE(readH(r, 0, static_cast<u32>(off), 1000, &out) == static_cast<i32>(want));
+            all.insert(all.end(), out.begin(), out.end());
+        }
+        REQUIRE(all == data);
+    }
+
+    SECTION("a piece that crosses a block") {
+        REQUIRE(readH(r, 0, 4000, 200, &out) == 200);
+        REQUIRE(out == sliceOf(data, 4000, 200));
+        REQUIRE(readH(r, 0, 4096, 4096, &out) == 4096);
+        REQUIRE(out == sliceOf(data, 4096, 4096));
+        REQUIRE(readH(r, 0, 5, 3 * 4096, &out) == 3 * 4096);
+        REQUIRE(out == sliceOf(data, 5, 3 * 4096));
+        REQUIRE(readH(r, 0, 3 * 4096 - 1, 3, &out) == 3);
+        REQUIRE(out == sliceOf(data, 3 * 4096 - 1, 3));
+    }
+
+    SECTION("past the end: the bytes up to the end, then 0") {
+        fillOut(r, 1000);
+        REQUIRE(readH(r, 0, 12300, 1000, &out) == 88);
+        REQUIRE(out == sliceOf(data, 12300, 88));
+        REQUIRE(r.readBytes(HANDLE_OUT + 88, 16) == std::vector<u8>(16, FILL));
+        REQUIRE(readH(r, 0, static_cast<u32>(BIG), 10, &out) == 0);
+        REQUIRE(readH(r, 0, static_cast<u32>(BIG) + 1, 10, &out) == 0);
+        REQUIRE(r.readBytes(HANDLE_OUT + 88, 16) == std::vector<u8>(16, FILL));
+    }
+
+    SECTION("lengths and offsets near 2^32: 0, the buffer untouched") {
+        fillOut(r, 0x2000);
+        REQUIRE(readH(r, 0, 0xFFFF'F000u, 0x2000, &out) == 0);
+        REQUIRE(readH(r, 0, 0xFFFF'FFFFu, 0xFFFF'FFFFu, &out) == 0);
+        REQUIRE(r.readBytes(HANDLE_OUT, 0x2000) == std::vector<u8>(0x2000, FILL));
+        REQUIRE(readH(r, 0, 12000, 0xFFFF'FFFFu, &out) == static_cast<i32>(BIG - 12000));
+        REQUIRE(out == sliceOf(data, 12000, BIG - 12000));
+    }
+
+    SECTION("length 0 never reads or writes the buffer") {
+        REQUIRE(r.call(0, SYS_MC_READ, 0, 10, vc::ROMRAM_STATE, 0, 3000) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+
+    // reading never changes the card
+    REQUIRE(r.image() == img);
+    REQUIRE_FALSE(r.c.getMemcard().takeFlush());
+}
+
+TEST_CASE("mc_open, mc_read: an empty file", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithX(pattern(10, 1)));
+    REQUIRE(openH(r, "e") == 0);
+    REQUIRE(handleField(r, 0, HS_SIZE) == 0);
+    fillOut(r, 16);
+    REQUIRE(readH(r, 0, 0, 100) == 0);
+    REQUIRE(readH(r, 0, 5, 100) == 0);
+    REQUIRE(r.readBytes(HANDLE_OUT, 16) == std::vector<u8>(16, FILL));
+    REQUIRE(closeH(r, 0) == 0);
+}
+
+TEST_CASE("mc_open: owners, src and errors", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto data = pattern(BIG, 82);
+    const auto img = cardWithX(data);
+
+    SECTION("src 1 is the file of the first MCRD ID") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), img);
+        REQUIRE(openH(r, "x", 1) == 0);
+        REQUIRE(handleField(r, 0, HS_SIZE) == 70);
+        std::vector<u8> out;
+        REQUIRE(readH(r, 0, 0, 100, &out) == 70);
+        REQUIRE(out == pattern(70, 9));
+    }
+
+    SECTION("src 3: REFUSED, no mount, no handle") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), img);
+        REQUIRE(openH(r, "x", 3) == ERR_REFUSED);
+        REQUIRE(openH(r, "x", 0xFFFF'FFFFu) == ERR_REFUSED);
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+        REQUIRE(handleField(r, 0, HS_MODE) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("the name is read first: ARG before REFUSED") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), img);
+        REQUIRE(openH(r, "", 3) == ERR_ARG);
+        REQUIRE(openH(r, std::string(33, 'a')) == ERR_ARG);
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("a cart without an ID: NO_ID before anything") {
+        McRom r;
+        r.boot(memcardCart(0, {}), img);
+        REQUIRE(openH(r, "x") == ERR_NO_ID);
+        REQUIRE(openH(r, "", 5) == ERR_NO_ID);
+        REQUIRE(r.call(0, SYS_MC_OPEN, vc::ROMRAM_STATE, 0) == ERR_NO_ID);
+        REQUIRE(r.read32(CR_CARD + CS_MOUNTED) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("a missing name, another owner's file: NOT_FOUND, no handle") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), img);
+        REQUIRE(openH(r, "nope") == ERR_NOT_FOUND);
+        REQUIRE(openH(r, "xx") == ERR_NOT_FOUND);
+        REQUIRE(openH(r, "x", 2) == ERR_NOT_FOUND);
+        REQUIRE(handleField(r, 0, HS_MODE) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("four handles, then NO_HANDLE") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), img);
+        for (u32 h = 0; h < 4; ++h) {
+            REQUIRE(openH(r, "x") == static_cast<i32>(h));
+        }
+        REQUIRE(openH(r, "x") == ERR_NO_HANDLE);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        REQUIRE(closeH(r, 2) == 0);
+        REQUIRE(openH(r, "e") == 2);
+    }
+
+    SECTION("no card, unformatted card") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"));
+        REQUIRE(openH(r, "x") == ERR_NO_CARD);
+        McRom f;
+        f.boot(bootFile("memcard.n32"), std::vector<u8>(16u * 1024 * 1024, 0));
+        REQUIRE(openH(f, "x") == ERR_FORMAT);
+        REQUIRE(f.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("a file being written by the game is NOT_FOUND") {
+        McRom r;
+        r.boot(bootFile("memcard.n32"), img);
+        REQUIRE(create(r, "w") == 0);
+        REQUIRE(writeH(r, 0, pattern(10, 1)) == 10);
+        REQUIRE(openH(r, "w") == ERR_NOT_FOUND);
+        REQUIRE(handleField(r, 1, HS_MODE) == 0);
+        REQUIRE(openH(r, "x") == 1);
+    }
+}
+
+TEST_CASE("mc_open: a broken chain on a clean card is CORRUPT at open", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    struct Case { const char* what; u32 block; u32 value; };
+    const Case cases[] = {
+        { "link below the data", 19, 5 },
+        { "link to a free block", 19, 0 },
+        { "loop back", 20, 19 },
+        { "end too early", 19, 0xFFFF },
+        { "end of the chain too late", 22, 23 },
+    };
+    for (const auto& c : cases) {
+        INFO(c.what);
+        auto img = cardWithX(pattern(BIG, 83));
+        Edit e{ img };
+        e.fat(c.block, c.value);
+        e.dirty(false);
+        McRom r;
+        r.boot(bootFile("memcard.n32"), img);
+        REQUIRE(openH(r, "x") == ERR_CORRUPT);
+        REQUIRE(handleField(r, 0, HS_MODE) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        REQUIRE(r.image() == img);
+    }
+}
+
+TEST_CASE("mc_read: no CRC, a flipped byte is read; mc_load says CORRUPT", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto data = pattern(BIG, 84);
+    auto img = cardWithX(data);
+    img[20 * 4096 + 7] ^= 0x40;
+    McRom r;
+    r.boot(bootFile("memcard.n32"), img);
+    REQUIRE(openH(r, "x") == 0);
+    std::vector<u8> out;
+    REQUIRE(readH(r, 0, 0, static_cast<u32>(BIG), &out) == static_cast<i32>(BIG));
+    auto expected = data;
+    expected[4096 + 7] ^= 0x40;
+    REQUIRE(out == expected);
+    REQUIRE(load(r, "x", 0x10000) == ERR_CORRUPT);
+}
+
+TEST_CASE("mc_read, mc_write: the handle checks and the modes", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithX(pattern(BIG, 85)));
+    REQUIRE(openH(r, "x") == 0);
+    REQUIRE(create(r, "w") == 1);
+
+    SECTION("mc_read: 4, 0xFFFFFFFF, a free handle, a write handle are ARG") {
+        REQUIRE(r.call(0, SYS_MC_READ, 4, 0, HANDLE_OUT, 10, 3000) == ERR_ARG);
+        REQUIRE(r.call(0, SYS_MC_READ, 0xFFFF'FFFFu, 0, HANDLE_OUT, 10, 3000) == ERR_ARG);
+        REQUIRE(r.call(0, SYS_MC_READ, 2, 0, HANDLE_OUT, 10, 3000) == ERR_ARG);
+        REQUIRE(r.call(0, SYS_MC_READ, 1, 0, HANDLE_OUT, 10, 3000) == ERR_ARG);
+        REQUIRE(r.call(0, SYS_MC_READ, 1, 0, vc::ROMRAM_STATE, 0, 3000) == ERR_ARG);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        REQUIRE(handleField(r, 1, HS_SIZE) == 0);
+    }
+
+    SECTION("mc_write on a read handle is ARG") {
+        REQUIRE(r.call(0, SYS_MC_WRITE, 0, HANDLE_BUF, 10, 0, 3000) == ERR_ARG);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("a closed read handle is ARG") {
+        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE(r.call(0, SYS_MC_READ, 0, 0, HANDLE_OUT, 10, 3000) == ERR_ARG);
+    }
+}
+
+TEST_CASE("mc_read: a card change makes the read handle stale", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto img = cardWithX(pattern(BIG, 86));
+    McRom r;
+    r.boot(bootFile("memcard.n32"), img);
+    REQUIRE(openH(r, "x") == 0);
+    REQUIRE(r.c.getMemcard().queueInsert(img.data(), img.size(), false));
+    for (int f = 0; f < 3; ++f) {
+        r.c.runFrame();
+    }
+    fillOut(r, 100);
+    REQUIRE(readH(r, 0, 0, 100) == ERR_CHANGED);
+    REQUIRE(handleField(r, 0, HS_STALE) == static_cast<u32>(ERR_CHANGED));
+    REQUIRE(handleField(r, 0, HS_MODE) == 2);
+    REQUIRE(r.readBytes(HANDLE_OUT, 16) == std::vector<u8>(16, FILL));
+    REQUIRE(readH(r, 0, 0, 100) == ERR_CHANGED);            // stays stale until the close
+    REQUIRE(closeH(r, 0) == 0);
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+}
+
+TEST_CASE("mc_read: a buffer the game cannot write: DMA REFUSED", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithX(pattern(BIG, 87)));
+    REQUIRE(openH(r, "x") == 0);
+    r.start(0, SYS_MC_READ, 0, 0, vc::ROMRAM_STATE, 100);
+    expectCrash(r, "CAUSE  04  DMA REFUSED", vc::ROMRAM_STATE);
 }

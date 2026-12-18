@@ -507,9 +507,9 @@ syscall_group1:
     .word mc_list                       ; 0x104
     .word mc_create                     ; 0x105
     .word mc_write                      ; 0x106
-    .word mc_stub                       ; 0x107 mc_open
-    .word mc_stub                       ; 0x108 mc_read
-    .word mc_close                      ; 0x109 mc_close
+    .word mc_open                       ; 0x107
+    .word mc_read                       ; 0x108
+    .word mc_close                      ; 0x109
 
 msg_bad_syscall:
     .string "BAD SYSCALL"

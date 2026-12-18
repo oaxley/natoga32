@@ -199,10 +199,26 @@ mc_next_seq_end:
     addi sp, sp, 16
     ret
 
+;----- mc_copy_name(a0 = from, a1 = to): a name, Card RAM to Card RAM
+; Copies MC_NAME_MAX bytes, word by word (both addresses word aligned).
+; Keeps a0-a5. Uses t0-t3
+
+mc_copy_name:
+    mv t0, a0
+    mv t1, a1
+    addi t2, t1, MC_NAME_MAX
+mc_copy_name_next:
+    lw t3, 0(t0)
+    sw t3, 0(t1)
+    addi t0, t0, 4
+    addi t1, t1, 4
+    bne t1, t2, mc_copy_name_next
+    ret
+
 ;----- mc_put_entry(a0 = slot, a1 = type, a2 = first block, a3 = size, a4 = sequence, a5 = CRC)
 ; 13 3.13 step 4: the slot gets a valid entry of the game's own ID (date and
 ; reserved: 0) and the name in CR_NAME; its directory block is marked changed.
-; Keeps a0-a5. Uses t0-t4 (calls mc_free_entry)
+; Keeps a0-a5. Uses t0-t6 (calls mc_free_entry, mc_copy_name)
 
 mc_put_entry:
     addi sp, sp, -16
@@ -223,15 +239,13 @@ mc_put_entry:
     sw t2, (MC_ENT_OWNER + 4)(t0)
     sw a4, MC_ENT_SEQ(t0)
     sw a5, MC_ENT_CRC(t0)
-    li t1, CR_NAME
-    addi t2, t0, MC_ENT_NAME
-    addi t3, t2, MC_NAME_MAX
-mc_put_entry_name:
-    lw t4, 0(t1)
-    sw t4, 0(t2)
-    addi t1, t1, 4
-    addi t2, t2, 4
-    bne t2, t3, mc_put_entry_name
+    mv t5, a0
+    mv t6, a1
+    li a0, CR_NAME
+    addi a1, t0, MC_ENT_NAME
+    call mc_copy_name
+    mv a0, t5
+    mv a1, t6
     lw ra, 12(sp)
     addi sp, sp, 16
     ret

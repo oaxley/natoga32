@@ -8,7 +8,7 @@
 ; @author   Sebastien LEGRAND
 ; @license  MIT License
 ;
-; @brief    NATOGA32 boot ROM: memory card handles and streams: mc_create, mc_write, mc_close (13 3.15)
+; @brief    NATOGA32 boot ROM: memory card handles and streams: mc_create, mc_write, mc_open, mc_read, mc_close (13 3.15)
 ;
 ; Included from memcard.s (see its file order). Card RAM is M only: MPRV = 0
 ; unless a routine says otherwise. The 4 handles are in Card RAM (CR_HANDLES,
@@ -71,13 +71,6 @@ mc_stale_all_skip:
     addi t0, t0, MC_HANDLE_SIZE
     j mc_stale_all_next
 mc_stale_all_end:
-    ret
-
-;----- mc_stub: a call that is not there yet
-; returns MC_ERR_ARG. Uses a0
-
-mc_stub:
-    li a0, MC_ERR_ARG
     ret
 
 ;----- mc_create (0x105, 13 3.15): a0 = name, a1 = type
@@ -146,15 +139,9 @@ mc_create:
     sw zero, HS_LAST(s0)
     sw zero, HS_CRC(s0)
     sw s1, HS_TYPE(s0)
-    li t1, CR_NAME
-    addi t2, s0, HS_NAME
-    addi t3, t2, MC_NAME_MAX
-mc_create_name:
-    lw t4, 0(t1)
-    sw t4, 0(t2)
-    addi t1, t1, 4
-    addi t2, t2, 4
-    bne t2, t3, mc_create_name
+    li a0, CR_NAME
+    addi a1, s0, HS_NAME
+    call mc_copy_name
     mv a0, s2
 
 mc_create_end:
@@ -362,6 +349,200 @@ mc_write_end:
     addi sp, sp, 48
     j mc_return
 
+;----- mc_open (0x107, 13 3.15): a0 = name, a1 = src
+; Order, like mc_load: NO_ID (no lock), then under the mutex the name (ARG),
+; src (REFUSED), NO_HANDLE (no card access), then the mount, the file
+; (NOT_FOUND) and its chain (mc_chain mode 0: a broken chain is CORRUPT, so
+; mc_read can follow the FAT without bounds checks). The CRC is not checked
+; (design 16). The handle: mode read, not stale, the file's slot, size, first
+; block and type. A file the game is writing is not valid, so not found.
+; Saved: s0 name -> entry, s1 owner low, s2 owner high, s3 owner result, s4
+; handle number -> handle address.
+; Uses a0-a5, t0-t6
+; returns the handle number (0-3) or an error
+
+mc_open:
+    addi sp, sp, -32
+    sw ra, 28(sp)
+    sw s0, 24(sp)
+    sw s1, 20(sp)
+    sw s2, 16(sp)
+    sw s3, 12(sp)
+    sw s4, 8(sp)
+    mv s0, a0
+    mv a0, a1
+    call mc_owner
+    mv s3, a0                           ; 0, NO_ID or REFUSED
+    mv s1, a1
+    mv s2, a2
+    li t0, MC_ERR_NO_ID
+    beq s3, t0, mc_open_args
+    call mc_lock
+    mv a0, s0
+    call mc_read_name
+    bnez a0, mc_open_end
+    mv a0, s3                           ; REFUSED after the name
+    bnez s3, mc_open_end
+    call mc_handle_free
+    bltz a0, mc_open_end                ; NO_HANDLE: the card is not read
+    mv s4, a0
+    call mc_mount
+    bnez a0, mc_open_end
+    mv a1, s1
+    mv a2, s2
+    call mc_find
+    bgez a0, mc_open_found
+    li a0, MC_ERR_NOT_FOUND
+    j mc_open_end
+mc_open_found:
+    mv s3, a0                           ; the slot
+    slli a0, a0, 6
+    li t0, CR_DIR
+    add s0, a0, t0                      ; the entry
+    lhu a0, MC_ENT_FIRST(s0)
+    lw a1, MC_ENT_SIZE(s0)
+    li a2, 0
+    call mc_chain
+    bnez a0, mc_open_corrupt
+
+    slli t0, s4, MC_HANDLE_SHIFT
+    li t1, CR_HANDLES
+    add t0, t0, t1
+    li t1, HM_READ
+    sw t1, HS_MODE(t0)
+    sw zero, HS_STALE(t0)
+    sw s3, HS_SLOT(t0)
+    lw t1, MC_ENT_SIZE(s0)
+    sw t1, HS_SIZE(t0)
+    lhu t1, MC_ENT_FIRST(s0)
+    sw t1, HS_FIRST(t0)
+    sw zero, HS_LAST(t0)
+    sw zero, HS_CRC(t0)
+    lbu t1, MC_ENT_TYPE(s0)
+    sw t1, HS_TYPE(t0)
+    mv a0, s4
+    j mc_open_end
+mc_open_corrupt:
+    li a0, MC_ERR_CORRUPT
+
+mc_open_end:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    lw s4, 8(sp)
+    addi sp, sp, 32
+    j mc_return
+mc_open_args:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    lw s4, 8(sp)
+    addi sp, sp, 32
+    ret
+
+;----- mc_read (0x108, 13 3.15): a0 = handle, a1 = offset, a2 = buffer, a3 = length
+; Order: mutex, handle number and mode read (ARG), mount, the handle's stale
+; code, then offset at or past the size or length 0: 0 (the buffer is not
+; touched). n = min(length, size - offset), no overflow. The block of offset is
+; found by following the FAT from HS_FIRST (the chain was checked by mc_open).
+; Per block: MC_LENGTH = 4096, READ, then DMA channel 1 page buffer
+; [offset & 0xFFF, ...) -> the game buffer (U rights). No CRC (design 16);
+; the READ changes MC_CRC, which mc_write restores from HS_CRC.
+; Saved: s0 handle address, s1 offset, s2 buffer, s3 bytes left, s4 block,
+; s5 n.
+; Uses a0-a5, t0-t6
+; returns the bytes read, or an error
+
+mc_read:
+    addi sp, sp, -32
+    sw ra, 28(sp)
+    sw s0, 24(sp)
+    sw s1, 20(sp)
+    sw s2, 16(sp)
+    sw s3, 12(sp)
+    sw s4, 8(sp)
+    sw s5, 4(sp)
+    mv s1, a1
+    mv s2, a2
+    mv s3, a3
+    call mc_lock
+    li a1, HM_READ
+    call mc_handle
+    bltz a0, mc_read_end
+    mv s0, a0
+    call mc_mount
+    bnez a0, mc_read_end
+    lw a0, HS_STALE(s0)
+    bnez a0, mc_read_end
+    li a0, 0
+    lw t0, HS_SIZE(s0)
+    bgeu s1, t0, mc_read_end            ; at or past the end
+    beqz s3, mc_read_end
+    sub t0, t0, s1                      ; bytes to the end
+    bleu s3, t0, mc_read_n
+    mv s3, t0
+mc_read_n:
+    mv s5, s3
+
+    ; the block of the offset
+    lw s4, HS_FIRST(s0)
+    srli s0, s1, 12                     ; blocks to skip
+mc_read_skip:
+    beqz s0, mc_read_piece
+    mv a0, s4
+    call mc_fat
+    mv s4, a0
+    addi s0, s0, -1
+    j mc_read_skip
+
+mc_read_piece:
+    li t0, MC_REGS
+    li t1, MC_BLOCK_SIZE
+    sw t1, MC_LENGTH(t0)
+    li a0, MC_CMD_READ
+    mv a1, s4
+    call mc_cmd
+    bnez a0, mc_read_end
+    slli a2, s1, 20
+    srli a2, a2, 20                     ; offset in the block
+    li a4, MC_BLOCK_SIZE
+    sub a4, a4, a2                      ; room in the block
+    bleu a4, s3, mc_read_len
+    mv a4, s3
+mc_read_len:
+    mv s0, a4                           ; bytes of the piece
+    li a0, DMA_CTL_START
+    li a1, 0
+    mv a3, s2
+    li a5, 1                            ; game buffer
+    call mc_dma
+    bnez a0, mc_read_end
+    add s1, s1, s0
+    add s2, s2, s0
+    sub s3, s3, s0
+    beqz s3, mc_read_done
+    mv a0, s4
+    call mc_fat
+    mv s4, a0
+    j mc_read_piece
+
+mc_read_done:
+    mv a0, s5
+mc_read_end:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    lw s4, 8(sp)
+    lw s5, 4(sp)
+    addi sp, sp, 32
+    j mc_return
+
 ;----- mc_close (0x109, 13 3.15): a0 = handle
 ; Order: mutex, handle number and mode not free (ARG; no card access). The
 ; handle is then always freed. A stale handle and a read handle: 0, the card is
@@ -371,7 +552,8 @@ mc_write_end:
 ; (1) header dirty; (2) the staged bytes (size & 0xFFF) -> page buffer, the rest
 ; of the page buffer from CR_ZERO, MC_CRC = HS_CRC, MC_LENGTH = the staged
 ; bytes, WRITE of the last block, its CRC (an empty or whole-block file: HS_CRC);
-; (3) the FAT blocks and the directory blocks the stream changed; (4) the name
+; (3) the FAT blocks the stream changed (the stream never changes a directory
+; block, and the reservation of the slot is not flushed); (4) the name
 ; to CR_NAME, the valid own entry of that name (old, last close wins), the
 ; sequence, the entry in the reserved slot, written; (5) old dropped; (6) header
 ; and FLUSH (mc_finish). The blocks and the slot are already taken (mc_create,
@@ -458,15 +640,9 @@ mc_close_meta:
     bnez a0, mc_close_end
 
     ; step 4: the entry in the reserved slot; the file it replaces
-    li t1, CR_NAME
-    addi t2, s0, HS_NAME
-    addi t3, t2, MC_NAME_MAX
-mc_close_name:
-    lw t4, 0(t2)
-    sw t4, 0(t1)
-    addi t1, t1, 4
-    addi t2, t2, 4
-    bne t2, t3, mc_close_name
+    addi a0, s0, HS_NAME
+    li a1, CR_NAME
+    call mc_copy_name
     li a0, 0
     call mc_owner
     call mc_find
