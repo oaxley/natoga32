@@ -57,7 +57,7 @@ The addresses and sizes of this page are constants in `sdk/n32hw.json`, see [n32
 | ROM RAM | `0x0020_0000` | `0x0021_FFFF` | 128 KiB | M only, never executable. Kernel stacks at its start, see [Traps](cpu/traps.md#kernel-stacks). Layout in [Boot ROM: ROM RAM](../rom/README.md#rom-ram). |
 | Cartridge Header (CH) | `0x0022_0000` | `0x0022_FFFF` | 64 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
 | Cartridge Window (CW) | `0x0023_0000` | `0x0026_FFFF` | 256 KiB | Read-only, not executable. See [Cartridge zones](#cartridge-zones). |
-| Card RAM | `0x0027_0000` | `0x0029_FFFF` | 192 KiB | M only, never executable. Work memory of the boot ROM for the memory card (caches of the card, open files); M may use it as a DMA source and destination. The ROM code that uses it is not built yet. See [Memory card device](memory-card/device.md). |
+| Card RAM | `0x0027_0000` | `0x0029_FFFF` | 192 KiB | M only, never executable. Work memory of the boot ROM for the memory card (caches of the card, open files); M may use it as a DMA source and destination. See [Memory card device](memory-card/device.md) and [Memory card syscalls](memory-card/syscalls.md). |
 | Audio RAM | `0x0030_0000` | `0x003F_FFFF` | 1 MiB | Data of the audio chip: tracks, instruments, samples, the echo buffer. Plain memory, never executable. See [Audio](audio.md#audio-ram). |
 | Video RAM | `0x0040_0000` | `0x007F_FFFF` | 4 MiB | Plain memory, read by the video chip at vblank. See [Video RAM](#video-ram). |
 | Heap | `0x0080_0000` | `0x00FF_FFFF` | 8 MiB | Plain memory. |

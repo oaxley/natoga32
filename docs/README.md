@@ -32,7 +32,9 @@ The project has four parts:
 - `n32pack`: builds a `.n32` cartridge from a JSON manifest, the chunks of `n32asm`, the MPU programs of `n32mpu` and asset files, and converts `.mod` and `.wav` files for the audio chip.
 - `n32card`: formats, lists, checks and repairs memory card images, and imports, exports and removes their files.
 
-Everything else (the boot ROM filesystem and its memory card syscalls, code modules) is not built and is not documented here.
+- A memory card filesystem in the boot ROM: mount and check of the card, whole-file calls (`mc_info`, `mc_save`, `mc_load`, `mc_delete`, `mc_list`) and streaming calls with 4 handles (`mc_create`, `mc_write`, `mc_open`, `mc_read`, `mc_close`), crash-safe. See [Memory card syscalls](console/memory-card/syscalls.md).
+
+Everything else (code modules) is not built and is not documented here.
 
 ## Pages
 
