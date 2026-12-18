@@ -133,3 +133,4 @@ mc_return:
 .include "memcard_mount.s"              ; card layouts, header check, mount
 .include "memcard_read.s"               ; mc_info, mc_list, mc_load
 .include "memcard_write.s"              ; mc_save, mc_delete
+.include "memcard_handle.s"             ; handles, mc_create, mc_write

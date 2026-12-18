@@ -459,7 +459,7 @@ sys_info_name:
     li a1, SYS_NR_LOAD_MPUC
     call rom_store_u32_u
     addi a0, s0, SYS_INFO_MAX_MC
-    li a1, SYS_NR_MC_LIST
+    li a1, SYS_NR_MC_CLOSE
     call rom_store_u32_u
 
     ; reserved: 0
@@ -505,6 +505,11 @@ syscall_group1:
     .word mc_load                       ; 0x102
     .word mc_delete                     ; 0x103
     .word mc_list                       ; 0x104
+    .word mc_create                     ; 0x105
+    .word mc_write                      ; 0x106
+    .word mc_stub                       ; 0x107 mc_open
+    .word mc_stub                       ; 0x108 mc_read
+    .word mc_stub                       ; 0x109 mc_close
 
 msg_bad_syscall:
     .string "BAD SYSCALL"

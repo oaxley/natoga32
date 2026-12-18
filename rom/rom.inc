@@ -188,7 +188,7 @@
 
 .equ SYS_GROUPS,        2               ; group 0 system / cartridge, group 1 memory card
 .equ SYS_GROUP0_COUNT,  SYS_NR_LOAD_MPUC + 1    ; 0x000-0x011
-.equ SYS_GROUP1_COUNT,  SYS_NR_MC_LIST - SYS_NR_MC_INFO + 1  ; 0x100-0x104
+.equ SYS_GROUP1_COUNT,  SYS_NR_MC_CLOSE - SYS_NR_MC_INFO + 1  ; 0x100-0x109
 
 ;----- Card RAM (13 3.11), at MMAP_CARD_RAM: M only, 192 KiB
 
@@ -205,7 +205,7 @@
 .equ CR_HEADER,         CARD_RAM + 0x23000      ; 4 KiB: header block cache (128 header bytes, rest 0)
 .equ CR_SEEN1,          CARD_RAM + 0x24000      ; 4 KiB: check, blocks used once (1 bit per block)
 .equ CR_SEEN2,          CARD_RAM + 0x25000      ; 4 KiB: check, blocks used more than once
-                                                ; 0x28000-0x2BFFF: reserved
+.equ CR_STAGE,          CARD_RAM + 0x28000      ; 16 KiB: staging blocks of the write handles (4 x 4 KiB)
 .equ MC_MUTEX_KEY,      CR_MUTEX
 
 ; card state, from CR_CARD
@@ -219,6 +219,22 @@
 .equ CS_DIRTY_SET,      0x1C                    ; bit i = FAT block 1 + i changed, bit 16 + i = directory block i changed
 .equ CS_WAS_DIRTY,      0x20
 .equ CS_DEV_ERR,        0x24                    ; last device or DMA error code, for the debugger
+
+; handles, from CR_HANDLES + h * MC_HANDLE_SIZE (13 3.15, B2 plan)
+.equ MC_HANDLE_SIZE,    64
+.equ MC_HANDLE_SHIFT,   6
+.equ HS_MODE,           0x00                    ; HM_*
+.equ HS_STALE,          0x04                    ; 0, MC_ERR_CHANGED or MC_ERR_STALE
+.equ HS_SLOT,           0x08                    ; write: the reserved slot; read: the file's slot
+.equ HS_SIZE,           0x0C                    ; write: bytes written; read: file size
+.equ HS_FIRST,          0x10                    ; first block
+.equ HS_LAST,           0x14                    ; write: last block taken, 0 = none
+.equ HS_CRC,            0x18                    ; write: MC_CRC after the last full block written
+.equ HS_TYPE,           0x1C
+.equ HS_NAME,           0x20                    ; 32 bytes, write only
+.equ HM_FREE,           0
+.equ HM_WRITE,          1
+.equ HM_READ,           2
 
 ; game state, from CR_GAME
 .equ GS_ID,             0x00                    ; 8 bytes: game ID, 0 = none

@@ -111,7 +111,8 @@ mc_check_header_end:
 
 ;----- mc_mount: the card is mounted, or mounts it (13 3.12 Mount)
 ; 0. mounted and not changed: nothing to do.
-; 1. changed: ACK, mounted = 0 (the handle table is B2: nothing to mark yet).
+; 1. changed: every open handle is stale (mc_stale_all, also for any full
+;    mount), ACK, mounted = 0.
 ; 2. no card: MC_ERR_NO_CARD.
 ; 3. READ block 0 into CR_HEADER, valid header or MC_ERR_FORMAT; write-protect
 ;    flag from the status.
@@ -133,12 +134,19 @@ mc_mount:
     li t0, MC_REGS
     lw t1, MC_STATUS(t0)
     andi t2, t1, MC_STATUS_CHANGED
-    bnez t2, mc_mount_ack
+    bnez t2, mc_mount_full
     lw t2, CS_MOUNTED(s0)
-    beqz t2, mc_mount_present
+    beqz t2, mc_mount_full
     li a0, 0
     j mc_mount_ret
-mc_mount_ack:
+
+    ; a full mount: every open handle is stale (the caches are read again)
+mc_mount_full:
+    call mc_stale_all
+    li t0, MC_REGS
+    lw t1, MC_STATUS(t0)
+    andi t2, t1, MC_STATUS_CHANGED
+    beqz t2, mc_mount_present
     li t2, MC_CMD_ACK
     sw t2, MC_COMMAND(t0)
     sw zero, CS_MOUNTED(s0)

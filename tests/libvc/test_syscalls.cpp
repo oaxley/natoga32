@@ -276,7 +276,7 @@ std::vector<u8> expectedInfo()
         info[0x08 + i] = static_cast<u8>(name[i]);
     }
     info[0x28] = 0x11;                      // highest system call: load_mpuc
-    info[0x2C] = 0x04;                      // highest memory card call: mc_list (0x104)
+    info[0x2C] = 0x09;                      // highest memory card call: mc_close (0x109)
     info[0x2D] = 0x01;
     return info;                            // reserved 0
 }
@@ -369,8 +369,8 @@ TEST_CASE("Boot ROM syscalls", "[rom][syscalls]") {
         checkBadCall({ 2, 0x001 });
     }
 
-    SECTION("BAD SYSCALL: 0x105, past the count of group 1") {
-        checkBadCall({ 3, 0x105 });
+    SECTION("BAD SYSCALL: 0x10A, past the count of group 1") {
+        checkBadCall({ 3, 0x10A });
     }
 
     SECTION("BAD SYSCALL: 0x1000, bits 12-31 not 0") {

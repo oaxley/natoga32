@@ -66,6 +66,20 @@ constexpr u32 CS_DIRTY_SET = 0x1C;
 constexpr u32 CS_WAS_DIRTY = 0x20;
 constexpr u32 CS_DEV_ERR = 0x24;
 
+constexpr u32 CR_STAGE = CARD_RAM + 0x28000;    // 4 staging blocks of 4 KiB, one per handle
+
+// a handle, from CR_HANDLES + h * 64 (rom/rom.inc)
+constexpr u32 MC_HANDLE_SIZE = 64;
+constexpr u32 HS_MODE = 0x00;
+constexpr u32 HS_STALE = 0x04;
+constexpr u32 HS_SLOT = 0x08;
+constexpr u32 HS_SIZE = 0x0C;
+constexpr u32 HS_FIRST = 0x10;
+constexpr u32 HS_LAST = 0x14;
+constexpr u32 HS_CRC = 0x18;
+constexpr u32 HS_TYPE = 0x1C;
+constexpr u32 HS_NAME = 0x20;
+
 constexpr u32 GS_ID = 0x00;
 constexpr u32 GS_MCRD_COUNT = 0x08;
 constexpr u32 GS_INIT = 0x0C;
@@ -467,5 +481,58 @@ struct McRom
         return data ? std::vector<u8>(data, data + size) : std::vector<u8>();
     }
 };
+
+//----- the stream calls (13 3.15): handles, mc_create, mc_write, mc_open, mc_read, mc_close
+
+constexpr u32 SYS_MC_CREATE = 0x105;
+constexpr u32 SYS_MC_WRITE = 0x106;
+constexpr u32 SYS_MC_OPEN = 0x107;
+constexpr u32 SYS_MC_READ = 0x108;
+constexpr u32 SYS_MC_CLOSE = 0x109;
+constexpr i32 ERR_NO_HANDLE = -7;
+constexpr i32 ERR_STALE = -14;
+
+constexpr u32 HANDLE_NAME = GAME_BUFFERS + 0x20000;     // a name per mailbox, 0x100 apart
+constexpr u32 HANDLE_BUF = GAME_BUFFERS + 0x40000;      // the bytes of mc_write
+constexpr u32 HANDLE_OUT = GAME_BUFFERS + 0x80000;      // the bytes of mc_read
+
+inline i32 create(McRom& r, const std::string& name, u32 type = 1, u32 mailbox = 0)
+{
+    r.writeName(HANDLE_NAME + mailbox * 0x100, name);
+    return r.call(mailbox, SYS_MC_CREATE, HANDLE_NAME + mailbox * 0x100, type, 0, 0, 3000);
+}
+
+// `data` is copied to HANDLE_BUF, then mc_write
+inline i32 writeH(McRom& r, u32 h, const std::vector<u8>& data, u32 mailbox = 0)
+{
+    r.writeBytes(HANDLE_BUF, data);
+    return r.call(mailbox, SYS_MC_WRITE, h, HANDLE_BUF, static_cast<u32>(data.size()), 0, 3000);
+}
+
+inline i32 openH(McRom& r, const std::string& name, u32 src = 0, u32 mailbox = 0)
+{
+    r.writeName(HANDLE_NAME + mailbox * 0x100, name);
+    return r.call(mailbox, SYS_MC_OPEN, HANDLE_NAME + mailbox * 0x100, src, 0, 0, 3000);
+}
+
+// mc_read into HANDLE_OUT; the bytes read are copied to `out` when the result is above 0
+inline i32 readH(McRom& r, u32 h, u32 offset, u32 len, std::vector<u8>* out = nullptr)
+{
+    const i32 n = r.call(0, SYS_MC_READ, h, offset, HANDLE_OUT, len, 3000);
+    if (out) {
+        *out = n > 0 ? r.readBytes(HANDLE_OUT, static_cast<u32>(n)) : std::vector<u8>();
+    }
+    return n;
+}
+
+inline i32 closeH(McRom& r, u32 h)
+{
+    return r.call(0, SYS_MC_CLOSE, h, 0, 0, 0, 3000);
+}
+
+inline u32 handleField(McRom& r, u32 h, u32 field)
+{
+    return r.read32(CR_HANDLES + h * MC_HANDLE_SIZE + field);
+}
 
 } // namespace mc

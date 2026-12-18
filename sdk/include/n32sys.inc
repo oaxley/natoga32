@@ -27,6 +27,12 @@
 .equ SYS_NR_MC_LOAD,        0x102       ; a0 = name, a1 = buffer, a2 = max length, a3 = src
 .equ SYS_NR_MC_DELETE,      0x103       ; a0 = name
 .equ SYS_NR_MC_LIST,        0x104       ; a0 = index, a1 = pointer to a 64-byte entry, a2 = src
+.equ SYS_NR_MC_CREATE,      0x105       ; a0 = name, a1 = type                       -> handle 0-3
+.equ SYS_NR_MC_WRITE,       0x106       ; a0 = handle, a1 = buffer, a2 = length      -> length
+.equ SYS_NR_MC_OPEN,        0x107       ; a0 = name, a1 = src                        -> handle 0-3
+.equ SYS_NR_MC_READ,        0x108       ; a0 = handle, a1 = offset, a2 = buffer, a3 = length -> bytes read
+.equ SYS_NR_MC_CLOSE,       0x109       ; a0 = handle                                -> 0
+.equ MC_HANDLES,            4           ; handles 0-3, shared by all threads of the game
 
 ; Cartridge loader errors (14 3.9): load_module, load_mpuc
 .equ LD_ERR_NO_CART,        -1          ; no valid cartridge (CART_STATUS != 3)

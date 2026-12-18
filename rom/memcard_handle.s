@@ -1,0 +1,363 @@
+; -*- coding: utf-8 -*-
+;
+; This source file is subject to the MIT License
+; that is bundled with this package in the file LICENSE.txt.
+; It is also available through the Internet at this address:
+; https://opensource.org/license/mit
+;
+; @author   Sebastien LEGRAND
+; @license  MIT License
+;
+; @brief    NATOGA32 boot ROM: memory card handles and streams: mc_create, mc_write (13 3.15)
+;
+; Included from memcard.s (see its file order). Card RAM is M only: MPRV = 0
+; unless a routine says otherwise. The 4 handles are in Card RAM (CR_HANDLES,
+; HS_* in rom.inc), shared by all threads of the game.
+
+;----- mc_handle(a0 = handle number, a1 = mode): the address of a handle
+; The handle must be below MC_HANDLES and have the mode a1 (HM_WRITE, HM_READ).
+; returns a0 = the address in the handle table (above 0), or MC_ERR_ARG.
+; Uses a0, t0-t2
+
+mc_handle:
+    li t0, MC_HANDLES
+    bgeu a0, t0, mc_handle_bad          ; unsigned: a huge number too
+    slli t1, a0, MC_HANDLE_SHIFT
+    li t0, CR_HANDLES
+    add t1, t1, t0
+    lw t2, HS_MODE(t1)
+    bne t2, a1, mc_handle_bad
+    mv a0, t1
+    ret
+mc_handle_bad:
+    li a0, MC_ERR_ARG
+    ret
+
+;----- mc_handle_free: the lowest free handle
+; returns a0 = its number, or MC_ERR_NO_HANDLE. Uses a0, t0-t2
+
+mc_handle_free:
+    li a0, 0
+    li t0, CR_HANDLES
+    li t1, MC_HANDLES
+mc_handle_free_next:
+    beq a0, t1, mc_handle_free_none
+    lw t2, HS_MODE(t0)
+    beqz t2, mc_handle_free_found
+    addi a0, a0, 1
+    addi t0, t0, MC_HANDLE_SIZE
+    j mc_handle_free_next
+mc_handle_free_none:
+    li a0, MC_ERR_NO_HANDLE
+mc_handle_free_found:
+    ret
+
+;----- mc_stale_all: a full mount, every open handle that is not stale is stale
+; The caches are read again: what a stream marked in the FAT cache is lost, and
+; the card may have changed. HS_STALE = MC_ERR_CHANGED. Uses t0-t2
+
+mc_stale_all:
+    li t0, CR_HANDLES
+    li t1, CR_HANDLES + MC_HANDLES * MC_HANDLE_SIZE
+mc_stale_all_next:
+    bgeu t0, t1, mc_stale_all_end
+    lw t2, HS_MODE(t0)
+    beqz t2, mc_stale_all_skip
+    lw t2, HS_STALE(t0)
+    bnez t2, mc_stale_all_skip
+    li t2, MC_ERR_CHANGED
+    sw t2, HS_STALE(t0)
+mc_stale_all_skip:
+    addi t0, t0, MC_HANDLE_SIZE
+    j mc_stale_all_next
+mc_stale_all_end:
+    ret
+
+;----- mc_stub: a call that is not there yet
+; returns MC_ERR_ARG. Uses a0
+
+mc_stub:
+    li a0, MC_ERR_ARG
+    ret
+
+;----- mc_create (0x105, 13 3.15): a0 = name, a1 = type
+; Order: NO_ID (no lock), mutex, name (ARG), type (ARG), NO_HANDLE (no card
+; access), then mount, WP, DIR_FULL. Step 1 of 3.13 is done here: the header is
+; written with the dirty flag (mc_set_dirty); the card stays dirty until the
+; last close. CS_MOUNTED stays 1: the header write changes neither cache. The
+; lowest free slot is reserved: state ENT_WRITING in the directory cache only
+; (not touched, not flushed). The handle: mode write, size 0, no block, CRC 0,
+; the type and the name.
+; Saved: s0 name -> handle address, s1 type, s2 handle number, s3 slot.
+; Uses a0-a5, t0-t6
+; returns the handle number (0-3) or an error
+
+mc_create:
+    addi sp, sp, -32
+    sw ra, 28(sp)
+    sw s0, 24(sp)
+    sw s1, 20(sp)
+    sw s2, 16(sp)
+    sw s3, 12(sp)
+    mv s0, a0
+    mv s1, a1
+    li a0, 0
+    call mc_owner
+    li t0, MC_ERR_NO_ID
+    beq a0, t0, mc_create_args
+    call mc_lock
+    mv a0, s0
+    call mc_read_name
+    bnez a0, mc_create_end
+    mv a0, s1
+    call mc_check_type
+    bnez a0, mc_create_end
+    call mc_handle_free
+    bltz a0, mc_create_end              ; NO_HANDLE: the card is not read
+    mv s2, a0
+    call mc_mount
+    bnez a0, mc_create_end
+    li t0, CR_CARD
+    lw t1, CS_WP(t0)
+    li a0, MC_ERR_WP
+    bnez t1, mc_create_end
+    call mc_free_slot
+    mv s3, a0
+    li a0, MC_ERR_DIR_FULL
+    bltz s3, mc_create_end
+    call mc_set_dirty
+    bnez a0, mc_create_end
+
+    ; the slot is reserved, the handle is taken
+    slli t0, s3, 6
+    li t1, CR_DIR
+    add t0, t0, t1
+    li t1, ENT_WRITING
+    sb t1, MC_ENT_STATE(t0)
+    slli t0, s2, MC_HANDLE_SHIFT
+    li t1, CR_HANDLES
+    add s0, t0, t1
+    li t1, HM_WRITE
+    sw t1, HS_MODE(s0)
+    sw zero, HS_STALE(s0)
+    sw s3, HS_SLOT(s0)
+    sw zero, HS_SIZE(s0)
+    sw zero, HS_FIRST(s0)
+    sw zero, HS_LAST(s0)
+    sw zero, HS_CRC(s0)
+    sw s1, HS_TYPE(s0)
+    li t1, CR_NAME
+    addi t2, s0, HS_NAME
+    addi t3, t2, MC_NAME_MAX
+mc_create_name:
+    lw t4, 0(t1)
+    sw t4, 0(t2)
+    addi t1, t1, 4
+    addi t2, t2, 4
+    bne t2, t3, mc_create_name
+    mv a0, s2
+
+mc_create_end:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    addi sp, sp, 32
+    j mc_return
+mc_create_args:
+    lw ra, 28(sp)
+    lw s0, 24(sp)
+    lw s1, 20(sp)
+    lw s2, 16(sp)
+    lw s3, 12(sp)
+    addi sp, sp, 32
+    ret
+
+;----- mc_write (0x106, 13 3.15): a0 = handle, a1 = buffer, a2 = length
+; Order: mutex, handle number and mode write (ARG), mount, the handle's stale
+; code, length 0 (0, the buffer is not read), FULL. All or nothing: need =
+; ceil((size + length) / 4096) - ceil(size / 4096) new blocks, an overflow of
+; size + length is FULL, need above CS_FREE is FULL and nothing is written.
+; The header is already dirty (mc_create): it is not written here, and the FAT
+; links stay in the cache. CS_MOUNTED stays 1.
+; Each piece (channel 1 only) is what fits in the block of the first staged
+; byte: staged = size & 0xFFF. When staged = 0 a new block is taken (the lowest
+; free one after HS_LAST, else from the start of the data), END, linked from the
+; previous one, CS_FREE - 1. Then staging -> page buffer [0, staged) (skipped
+; when staged = 0), game buffer -> page buffer [staged, staged + n) (U rights),
+; and either WRITE (the block is full: MC_CRC = HS_CRC before, HS_CRC = MC_CRC
+; after) or page buffer [staged, staged + n) -> staging.
+; An error from the card or the DMA leaves the card unmounted (mc_cmd, mc_dma);
+; a game pointer refused by the DMA is fatal.
+; Saved: s0 handle address, s1 buffer pointer, s2 bytes left, s3 staged bytes,
+; s4 bytes of the piece, s5 new block, s6 staging block, s7 length.
+; Uses a0-a5, t0-t6
+; returns the length, or an error
+
+mc_write:
+    addi sp, sp, -48
+    sw ra, 44(sp)
+    sw s0, 40(sp)
+    sw s1, 36(sp)
+    sw s2, 32(sp)
+    sw s3, 28(sp)
+    sw s4, 24(sp)
+    sw s5, 20(sp)
+    sw s6, 16(sp)
+    sw s7, 12(sp)
+    mv s0, a0
+    mv s1, a1
+    mv s2, a2
+    mv s7, a2
+    call mc_lock
+    mv a0, s0
+    li a1, HM_WRITE
+    call mc_handle
+    bltz a0, mc_write_end
+    mv s0, a0
+    li t0, CR_HANDLES
+    sub t0, s0, t0
+    slli t0, t0, 12 - MC_HANDLE_SHIFT   ; the staging block of the handle
+    li s6, CR_STAGE
+    add s6, s6, t0
+    call mc_mount
+    bnez a0, mc_write_end
+    lw a0, HS_STALE(s0)
+    bnez a0, mc_write_end
+    mv a0, s7
+    beqz s2, mc_write_end               ; length 0: 0
+
+    ; the room: new blocks needed, without overflow
+    lw t0, HS_SIZE(s0)
+    add t1, t0, s2                      ; the size after
+    li a0, MC_ERR_FULL
+    bltu t1, t0, mc_write_end
+    srli t2, t1, 12
+    slli t3, t1, 20                     ; the low 12 bits, in the top
+    snez t3, t3
+    add t2, t2, t3                      ; blocks after
+    srli t4, t0, 12
+    slli t3, t0, 20
+    snez t3, t3
+    add t4, t4, t3                      ; blocks now
+    sub t2, t2, t4
+    li t3, CR_CARD
+    lw t3, CS_FREE(t3)
+    bgtu t2, t3, mc_write_end
+
+mc_write_piece:
+    beqz s2, mc_write_done
+    lw t0, HS_SIZE(s0)
+    slli s3, t0, 20
+    srli s3, s3, 20                     ; staged = size & 0xFFF
+    li s4, MC_BLOCK_SIZE
+    sub s4, s4, s3                      ; room in the block
+    bleu s4, s2, mc_write_n
+    mv s4, s2
+mc_write_n:
+    bnez s3, mc_write_stage_in
+
+    ; a new block
+    lw a0, HS_LAST(s0)
+    beqz a0, mc_write_first
+    addi a0, a0, 1
+    call mc_find_free_block
+    bnez a0, mc_write_take
+mc_write_first:
+    li t0, CR_CARD
+    lw a0, CS_DATA_START(t0)
+    call mc_find_free_block
+    beqz a0, mc_write_no_block          ; the count said there was one
+mc_write_take:
+    mv s5, a0
+    li a1, FAT_END
+    call mc_set_fat
+    lw a0, HS_LAST(s0)
+    bnez a0, mc_write_link
+    sw s5, HS_FIRST(s0)
+    j mc_write_taken
+mc_write_link:
+    mv a1, s5
+    call mc_set_fat                     ; the previous block points to it
+mc_write_taken:
+    sw s5, HS_LAST(s0)
+    li t0, CR_CARD
+    lw t1, CS_FREE(t0)
+    addi t1, t1, -1
+    sw t1, CS_FREE(t0)
+    j mc_write_copy
+
+mc_write_stage_in:
+    li a0, DMA_CTL_START + DMA_CTL_DIR
+    mv a1, s6
+    li a2, 0
+    li a3, 0
+    mv a4, s3
+    li a5, 0
+    call mc_dma
+    bnez a0, mc_write_end
+
+mc_write_copy:
+    li a0, DMA_CTL_START + DMA_CTL_DIR
+    mv a1, s1
+    mv a2, s3
+    li a3, 0
+    mv a4, s4
+    li a5, 1                            ; game buffer
+    call mc_dma
+    bnez a0, mc_write_end
+    add t0, s3, s4
+    li t1, MC_BLOCK_SIZE
+    bne t0, t1, mc_write_stage_out
+
+    ; the block is full: WRITE, the CRC goes on
+    li t0, MC_REGS
+    lw t1, HS_CRC(s0)
+    sw t1, MC_CRC(t0)
+    li t1, MC_BLOCK_SIZE
+    sw t1, MC_LENGTH(t0)
+    li a0, MC_CMD_WRITE
+    lw a1, HS_LAST(s0)
+    call mc_cmd
+    bnez a0, mc_write_end
+    li t0, MC_REGS
+    lw t1, MC_CRC(t0)
+    sw t1, HS_CRC(s0)
+    j mc_write_next
+
+mc_write_stage_out:
+    li a0, DMA_CTL_START
+    li a1, 0
+    mv a2, s3
+    add a3, s6, s3
+    mv a4, s4
+    li a5, 0
+    call mc_dma
+    bnez a0, mc_write_end
+
+mc_write_next:
+    lw t0, HS_SIZE(s0)
+    add t0, t0, s4
+    sw t0, HS_SIZE(s0)
+    add s1, s1, s4
+    sub s2, s2, s4
+    j mc_write_piece
+
+mc_write_done:
+    mv a0, s7
+    j mc_write_end
+mc_write_no_block:
+    li a0, MC_ERR_IO
+mc_write_end:
+    lw ra, 44(sp)
+    lw s0, 40(sp)
+    lw s1, 36(sp)
+    lw s2, 32(sp)
+    lw s3, 28(sp)
+    lw s4, 24(sp)
+    lw s5, 20(sp)
+    lw s6, 16(sp)
+    lw s7, 12(sp)
+    addi sp, sp, 48
+    j mc_return
