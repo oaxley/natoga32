@@ -3615,3 +3615,257 @@ TEST_CASE("mc_read: a buffer the game cannot write: DMA REFUSED", "[memcard][rom
     r.start(0, SYS_MC_READ, 0, 0, vc::ROMRAM_STATE, 100);
     expectCrash(r, "CAUSE  04  DMA REFUSED", vc::ROMRAM_STATE);
 }
+
+//----- stale handles, handles that outlive their thread (13 3.15, design 14)
+
+namespace
+{
+
+// the card is swapped for `img` and the frames that apply it have run
+void swapCard(McRom& r, const std::vector<u8>& img)
+{
+    REQUIRE(r.c.getMemcard().queueInsert(img.data(), img.size(), false));
+    for (int f = 0; f < 3; ++f) {
+        r.c.runFrame();
+    }
+}
+
+} // namespace
+
+TEST_CASE("stale handles: a replaced or deleted file makes its read handles STALE", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithX(pattern(BIG, 90)));
+    REQUIRE(openH(r, "x") == 0);
+
+    SECTION("mc_save of the same name") {
+        REQUIRE(save(r, "x", 1, pattern(50, 91)) == 0);
+        REQUIRE(handleField(r, 0, HS_STALE) == static_cast<u32>(ERR_STALE));
+        fillOut(r, 100);
+        REQUIRE(readH(r, 0, 0, 100) == ERR_STALE);
+        REQUIRE(r.readBytes(HANDLE_OUT, 16) == std::vector<u8>(16, FILL));
+        REQUIRE(handleField(r, 0, HS_MODE) == 2);
+        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE(handleField(r, 0, HS_MODE) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+        REQUIRE(closeH(r, 0) == ERR_ARG);
+        REQUIRE(*exportFile(r.image(), GAME_ID, "x") == pattern(50, 91));
+    }
+
+    SECTION("mc_delete") {
+        REQUIRE(del(r, "x") == 0);
+        REQUIRE(readH(r, 0, 0, 100) == ERR_STALE);
+        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE(handleField(r, 0, HS_MODE) == 0);
+        REQUIRE(checkCard(r.image()) == 0);
+    }
+
+    SECTION("a created file of the same name, closed") {
+        REQUIRE(create(r, "x", 1) == 1);
+        REQUIRE(writeH(r, 1, pattern(300, 92)) == 300);
+        REQUIRE(readH(r, 0, 0, 100) == 100);                // not yet: the old file is still there
+        REQUIRE(closeH(r, 1) == 0);
+        REQUIRE(handleField(r, 0, HS_STALE) == static_cast<u32>(ERR_STALE));
+        REQUIRE(readH(r, 0, 0, 100) == ERR_STALE);
+        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE(*exportFile(r.image(), GAME_ID, "x") == pattern(300, 92));
+    }
+
+    SECTION("another file dropped: the handle is untouched") {
+        REQUIRE(del(r, "e") == 0);
+        REQUIRE(handleField(r, 0, HS_STALE) == 0);
+        REQUIRE(readH(r, 0, 0, 100) == 100);
+    }
+}
+
+TEST_CASE("stale handles: only the replaced file's handles", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto f = pattern(BIG, 93);
+    const auto g = pattern(5000, 94);
+    McRom r;
+    r.boot(bootFile("memcard.n32"), makeCard(16, { { GAME_ID, "f", 1, f }, { GAME_ID, "g", 1, g } }));
+    REQUIRE(openH(r, "f") == 0);
+    REQUIRE(openH(r, "g") == 1);
+    REQUIRE(openH(r, "g") == 2);
+    REQUIRE(save(r, "g", 1, pattern(10, 95)) == 0);
+    std::vector<u8> out;
+    REQUIRE(readH(r, 0, 0, static_cast<u32>(f.size()), &out) == static_cast<i32>(f.size()));
+    REQUIRE(out == f);
+    REQUIRE(readH(r, 1, 0, 100) == ERR_STALE);
+    REQUIRE(readH(r, 2, 0, 100) == ERR_STALE);
+    REQUIRE(handleField(r, 0, HS_STALE) == 0);
+    REQUIRE(closeH(r, 1) == 0);
+    REQUIRE(closeH(r, 2) == 0);
+    REQUIRE(closeH(r, 0) == 0);
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+}
+
+TEST_CASE("stale handles: a stale read handle returns its code at any offset and length", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto img = cardWithX(pattern(BIG, 96));
+    McRom r;
+    r.boot(bootFile("memcard.n32"), img);
+    REQUIRE(openH(r, "x") == 0);
+    REQUIRE(openH(r, "x") == 1);
+
+    SECTION("card swapped: CHANGED") {
+        swapCard(r, makeCard(16, { { GAME_ID, "y", 1, pattern(10, 1) } }));
+        REQUIRE(readH(r, 0, static_cast<u32>(BIG), 10) == ERR_CHANGED);     // offset = size
+        REQUIRE(readH(r, 0, static_cast<u32>(BIG) + 5, 10) == ERR_CHANGED);
+        REQUIRE(readH(r, 0, 0xFFFF'F000u, 0x2000) == ERR_CHANGED);
+        REQUIRE(readH(r, 0, 0, 0) == ERR_CHANGED);
+        REQUIRE(readH(r, 1, 10, 0) == ERR_CHANGED);
+    }
+
+    SECTION("replaced: STALE") {
+        REQUIRE(save(r, "x", 1, pattern(20, 97)) == 0);
+        REQUIRE(readH(r, 0, static_cast<u32>(BIG), 10) == ERR_STALE);
+        REQUIRE(readH(r, 0, static_cast<u32>(BIG) + 5, 10) == ERR_STALE);
+        REQUIRE(readH(r, 0, 0, 0) == ERR_STALE);
+        REQUIRE(readH(r, 1, 5, 0) == ERR_STALE);
+        REQUIRE(readH(r, 1, 30, 10) == ERR_STALE);
+    }
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+}
+
+TEST_CASE("stale handles: a stale handle stays stale after a new mount", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto img = cardWithX(pattern(BIG, 98));
+    McRom r;
+    r.boot(bootFile("memcard.n32"), img);
+    REQUIRE(openH(r, "x") == 0);
+    REQUIRE(save(r, "x", 1, pattern(20, 99)) == 0);
+    swapCard(r, img);
+    REQUIRE(readH(r, 0, 0, 10) == ERR_STALE);               // not CHANGED
+    REQUIRE(handleField(r, 0, HS_STALE) == static_cast<u32>(ERR_STALE));
+    REQUIRE(closeH(r, 0) == 0);
+}
+
+TEST_CASE("stale handles: a card swapped, both kinds of handle are CHANGED and closed without a write", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto start = cardWithX(pattern(BIG, 100));
+    const auto other = makeCard(16, { { GAME_ID, "o", 1, pattern(700, 101) } });
+    McRom r;
+    r.boot(bootFile("memcard.n32"), start);
+    REQUIRE(openH(r, "x") == 0);
+    REQUIRE(create(r, "s", 1) == 1);
+    REQUIRE(writeH(r, 1, pattern(5000, 102)) == 5000);
+    swapCard(r, other);
+    REQUIRE(readH(r, 0, 0, 100) == ERR_CHANGED);
+    REQUIRE(writeH(r, 1, pattern(10, 103)) == ERR_CHANGED);
+    REQUIRE(closeH(r, 1) == 0);
+    REQUIRE(closeH(r, 0) == 0);
+    REQUIRE(handleField(r, 0, HS_MODE) == 0);
+    REQUIRE(handleField(r, 1, HS_MODE) == 0);
+    REQUIRE(firstDiff(r.image(), other) == -1);
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+
+    const auto* removed = r.c.getMemcard().takeRemoved();
+    REQUIRE(removed != nullptr);
+    const auto fixed = fixCard(*removed);
+    REQUIRE(checkCard(fixed) == 0);
+    REQUIRE_FALSE(exportFile(fixed, GAME_ID, "s").has_value());
+    REQUIRE(*exportFile(fixed, GAME_ID, "x") == pattern(BIG, 100));
+}
+
+TEST_CASE("stale handles: the card removed", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithX(pattern(BIG, 104)));
+    REQUIRE(openH(r, "x") == 0);
+    REQUIRE(create(r, "s", 1) == 1);
+    r.c.getMemcard().queueRemove();
+    for (int f = 0; f < 3; ++f) {
+        r.c.runFrame();
+    }
+
+    SECTION("mc_read on a valid read handle is NO_CARD; a bad handle is ARG before the mount") {
+        REQUIRE(readH(r, 0, 0, 100) == ERR_NO_CARD);
+        REQUIRE(r.call(0, SYS_MC_READ, 4, 0, HANDLE_OUT, 10, 3000) == ERR_ARG);
+        REQUIRE(r.call(0, SYS_MC_READ, 3, 0, HANDLE_OUT, 10, 3000) == ERR_ARG);     // a free handle
+        REQUIRE(r.call(0, SYS_MC_READ, 1, 0, HANDLE_OUT, 10, 3000) == ERR_ARG);     // a write handle
+        REQUIRE(r.call(0, SYS_MC_READ, 0xFFFF'FFFFu, 0, HANDLE_OUT, 10, 3000) == ERR_ARG);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+
+    SECTION("mc_close of an open create is 0") {
+        REQUIRE(closeH(r, 1) == 0);
+        REQUIRE(handleField(r, 1, HS_MODE) == 0);
+        REQUIRE(closeH(r, 0) == 0);
+        REQUIRE(r.read32(CR_MUTEX) == 0);
+    }
+}
+
+TEST_CASE("handles and threads: a stream written by two threads", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    const auto a = pattern(5000, 110);
+    const auto b = pattern(5000, 111);
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithFiles());
+    REQUIRE(create(r, "t", 1, 1) == 0);                     // thread 1
+    REQUIRE(writeH(r, 0, a, 1) == 5000);
+    REQUIRE(r.call(1, 0xFFFF'FFFFu, 0) == 0);               // thread 1 ends
+    REQUIRE(r.read32(MAILBOX + MAILBOX_SIZE + MB_DONE) == 3);
+    REQUIRE(handleField(r, 0, HS_MODE) == 1);
+    REQUIRE(handleField(r, 0, HS_STALE) == 0);
+
+    REQUIRE(writeH(r, 0, b) == 5000);                       // thread 0 goes on
+    REQUIRE(closeH(r, 0) == 0);
+    auto all = a;
+    all.insert(all.end(), b.begin(), b.end());
+    const auto image = r.image();
+    REQUIRE(checkCard(image) == 0);
+    REQUIRE(*exportFile(image, GAME_ID, "t") == all);
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+}
+
+TEST_CASE("handles and threads: a create never closed, its thread gone", "[memcard][rom]")
+{
+    if (!mcInfoReady()) {
+        SKIP("boot ROM, boot test games or n32card not built");
+    }
+
+    McRom r;
+    r.boot(bootFile("memcard.n32"), cardWithFiles());
+    REQUIRE(create(r, "t", 1, 1) == 0);
+    REQUIRE(writeH(r, 0, pattern(5000, 112), 1) == 5000);
+    REQUIRE(r.call(1, 0xFFFF'FFFFu, 0) == 0);
+    for (int f = 0; f < 5; ++f) {
+        r.c.runFrame();
+    }
+    REQUIRE(handleField(r, 0, HS_MODE) == 1);               // a thread's death frees nothing
+    REQUIRE(r.read32(CR_MUTEX) == 0);
+
+    const auto image = remount(r.image());                  // reset and remount
+    REQUIRE(checkCard(image) == 0);
+    REQUIRE_FALSE(exportFile(image, GAME_ID, "t").has_value());
+    REQUIRE(exportFile(image, GAME_ID, "SAVE2").has_value());
+}

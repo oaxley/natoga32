@@ -73,6 +73,30 @@ mc_stale_all_skip:
 mc_stale_all_end:
     ret
 
+;----- mc_stale_slot(a0 = slot): the file of that slot is dropped (replaced or deleted)
+; Every read handle open on the slot and not stale gets MC_ERR_STALE (spec 3.15).
+; Called by mc_drop before it frees the entry. a0 is kept. Uses t0-t3
+
+mc_stale_slot:
+    li t0, CR_HANDLES
+    li t1, CR_HANDLES + MC_HANDLES * MC_HANDLE_SIZE
+mc_stale_slot_next:
+    bgeu t0, t1, mc_stale_slot_end
+    lw t2, HS_MODE(t0)
+    li t3, HM_READ
+    bne t2, t3, mc_stale_slot_skip
+    lw t2, HS_SLOT(t0)
+    bne t2, a0, mc_stale_slot_skip
+    lw t2, HS_STALE(t0)
+    bnez t2, mc_stale_slot_skip
+    li t2, MC_ERR_STALE
+    sw t2, HS_STALE(t0)
+mc_stale_slot_skip:
+    addi t0, t0, MC_HANDLE_SIZE
+    j mc_stale_slot_next
+mc_stale_slot_end:
+    ret
+
 ;----- mc_create (0x105, 13 3.15): a0 = name, a1 = type
 ; Order: NO_ID (no lock), mutex, name (ARG), type (ARG), NO_HANDLE (no card
 ; access), then mount, WP, DIR_FULL. Step 1 of 3.13 is done here: the header is

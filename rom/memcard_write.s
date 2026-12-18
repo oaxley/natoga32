@@ -130,9 +130,10 @@ mc_set_dirty_end:
 
 ;----- mc_drop(a0 = slot): a file removed, entry first, then its blocks (fs.go drop)
 ; The entry is zeroed and written; the chain is freed in the FAT cache (it stops
-; at anything that is not a data link, like freeChain) and written. Saved:
+; at anything that is not a data link, like freeChain) and written. The read
+; handles open on the slot are made stale first (mc_stale_slot). Saved:
 ; s0 block, s1 steps left, s2 FAT entry.
-; returns a0 = 0, MC_ERR_CHANGED or MC_ERR_IO. Uses a0-a5, t0-t4
+; returns a0 = 0, MC_ERR_CHANGED or MC_ERR_IO. Uses a0-a5, t0-t4 (mc_stale_slot: t0-t3)
 
 mc_drop:
     addi sp, sp, -16
@@ -140,6 +141,7 @@ mc_drop:
     sw s0, 8(sp)
     sw s1, 4(sp)
     sw s2, 0(sp)
+    call mc_stale_slot                  ; a0 is kept
     slli t0, a0, 6
     li t1, CR_DIR
     add t0, t0, t1
