@@ -8,7 +8,7 @@ The disk format is in [Format](format.md); the device behind the calls is in [De
 ## Rules
 
 - The calling convention is the one of the other calls: `a7` = number, `a0` to `a3` = arguments, result in `a0`. A result of 0 or more is a success; a negative result is an error `MC_ERR_*`.
-- A game is known by its game ID, the `game_id` of its cartridge header. Its files are the files whose owner is this ID. A game writes, replaces and deletes only its own files; it reads its own files or the files of the games in its `MCRD` list. A game with ID 0 gets `MC_ERR_NO_ID` from every call except `mc_info`.
+- A game is known by its game ID, the `game_id` of its cartridge header. Its files are the files whose owner is this ID. A game writes, replaces and deletes only its own files; it reads its own files or the files of the games in its `MCRD` list. A game with ID 0 gets `MC_ERR_NO_ID` from every call that takes a name or a `src` (`mc_save`, `mc_load`, `mc_delete`, `mc_list`, `mc_create`, `mc_open`). It cannot get a handle, so `mc_write`, `mc_read` and `mc_close` return `MC_ERR_ARG`.
 - A name is a zero-terminated string of 1 to 32 bytes before the 0; otherwise the call returns `MC_ERR_ARG`.
 - A type is 1 to 4 (`MC_TYPE_SAVE`, `MC_TYPE_REPLAY`, `MC_TYPE_SETTINGS`, `MC_TYPE_USER`) or `0x80` to `0xFF`; otherwise `MC_ERR_ARG`.
 - `src` (the read calls): `MC_SRC_OWN` (0) = the game's own files; 1 to 16 = the game of entry `src - 1` of its `MCRD` list. Another value, or an entry that does not exist, returns `MC_ERR_REFUSED`.
@@ -20,7 +20,7 @@ The disk format is in [Format](format.md); the device behind the calls is in [De
 
 A call checks in this order, and returns the first error:
 
-1. Argument errors: `MC_ERR_NO_ID` (except `mc_info`), `MC_ERR_ARG` (name, type, handle number, handle mode), `MC_ERR_REFUSED`. A call with bad arguments never mounts the card.
+1. Argument errors: `MC_ERR_NO_ID` (calls with a name or a `src`), `MC_ERR_ARG` (name, type, handle number, handle mode), `MC_ERR_REFUSED`. A call with bad arguments never mounts the card.
 2. `MC_ERR_NO_HANDLE` (`mc_create` and `mc_open` only). It is checked before the card is touched.
 3. The mount: `MC_ERR_NO_CARD`, `MC_ERR_CHANGED`, `MC_ERR_FORMAT`, `MC_ERR_IO`.
 4. The stale code of the handle (`mc_write`, `mc_read`).
@@ -122,16 +122,16 @@ A game also uses a stream for a file that it builds as it goes.
 
 Opens a new file for writing and returns its handle. The file has the given name and type and is empty.
 Nothing is visible on the card until `mc_close`: the old file of the same name (if any) stays valid, and `mc_load`, `mc_open` and `mc_list` do not see the new file.
-Errors, in order: `NO_ID`, `ARG` (name, type), `NO_HANDLE`, mount errors, `WP`, `DIR_FULL`.
+Errors, in order: `NO_ID`, `ARG` (name, type), `NO_HANDLE`, mount errors, `WP`, `DIR_FULL`, then `CHANGED` or `IO` when the dirty flag is written. On an error no handle is made.
 The call reserves the lowest free directory entry for the file now. This is the only call of a stream that can return `DIR_FULL`: `mc_close` always has its entry. A file that is replaced needs one entry for each of the two files until the close.
 The call also sets the dirty flag of the card (step 1 of the write order of [Format](format.md)). The flag stays set until the last write handle is closed.
 
 ### mc_write (0x106)
 
 Adds `a2` bytes from `a1` at the end of the file and returns `a2`. A length of 0 returns 0 and never reads the buffer.
-Errors, in order: `ARG` (handle number, handle mode), mount errors, the stale code of the handle, `FULL`.
+Errors, in order: `ARG` (handle number, handle mode), mount errors, the stale code of the handle, `FULL`, then `CHANGED` or `IO` during the block writes (the handle is then stale).
 The call is all or nothing. Before it moves a byte it counts the new blocks it needs. If there are not enough free blocks (or if the size of the file would pass 2^32 - 1), it returns `MC_ERR_FULL`, writes nothing, and the handle stays open with the bytes it already has. The game can then close the handle (the file is kept with the bytes written so far) or write less.
-The blocks are taken when the first byte of a block is written, not at the close: a file of `n` bytes owns `ceil(n / 4096)` blocks as soon as the bytes are written. So `FULL` can only come from `mc_write` (and `mc_create`), never from `mc_close`.
+The blocks are taken when the first byte of a block is written, not at the close: a file of `n` bytes owns `ceil(n / 4096)` blocks as soon as the bytes are written. So among the stream calls `FULL` can only come from `mc_write`, never from `mc_create` or `mc_close`.
 Whole blocks go to the card at once. The last partial block waits in a staging block of Card RAM, one per handle, and goes to the card at `mc_close`. A call of any size works: pieces of 1 byte or 64 KiB give the same file.
 The CRC of the file is computed as the bytes go. Each block written costs 40,000 cycles, as in `mc_save`.
 
@@ -153,7 +153,7 @@ Each block costs a read of 10,000 cycles, even for a few bytes of it.
 ### mc_close (0x109)
 
 Closes a handle and returns 0.
-Errors: only `ARG` (a handle number above 3, a free handle). Then the handle is always freed, whatever the result.
+Errors: `ARG` (a handle number above 3, a free handle), and `CHANGED` or `IO` during the commit of a write handle (see below). Except for `ARG`, the handle is always freed, whatever the result.
 - A read handle: freed, 0. The card is not touched. This is also the result if the handle is stale.
 - A write handle: the file is committed to the card, in the order of [Format](format.md): the last block, the FAT blocks, the directory entry (the one reserved by `mc_create`), the old file of the same name freed, the header (dirty flag cleared) and a FLUSH. A crash at any moment leaves the old file or the new file, never neither.
 - A stale write handle: freed, 0, the file is not written (the card changed, so there is nothing to commit to). See [Stale handles](#stale-handles).
@@ -194,7 +194,8 @@ What the game sees:
 
 - `mc_save`, `mc_delete`: the old file is still valid on the card that was removed, or the new one is (the order of the writes). Nothing was written on the new card.
 - `mc_load`: the buffer may be partly written. Do not use it.
-- `mc_write`, `mc_create`: the handle is stale (`CHANGED`) and the bytes are not on the new card. `mc_close` then frees it with 0.
+- `mc_create`: the call returns `MC_ERR_CHANGED` and no handle is made.
+- `mc_write`: the handle is stale (`CHANGED`) and the bytes are not on the new card. `mc_close` then frees it with 0.
 - `mc_read`: the buffer may be partly written. Do not use it. The handle is `CHANGED`.
 - `mc_close` (commit): the call returns `MC_ERR_CHANGED`. The old file is valid on the card that was removed, or the new file is.
 - The next call mounts what is in the slot (and sends the ACK): `MC_ERR_NO_CARD` if the slot is empty, the new card otherwise. Cached data of the old card is never used.

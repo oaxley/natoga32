@@ -479,7 +479,6 @@ They are skipped when the ROM is not built.
 
 ## Not built
 
-- The memory card: no `mc_boot_init` at boot, no memory card syscalls.
 - No Home menu, no card manager, no interrupt handler for games.
 
 ## See also
