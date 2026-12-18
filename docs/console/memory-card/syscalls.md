@@ -152,7 +152,7 @@ Each block costs a read of 10,000 cycles, even for a few bytes of it.
 
 ### mc_close (0x109)
 
-Closes a handle and returns 0.
+Closes a handle and returns 0. For a write handle, 0 means the file is on the card.
 Errors: `ARG` (a handle number above 3, a free handle), `CHANGED` for a stale write handle, and `CHANGED` or `IO` during the commit of a write handle (see below). Except for `ARG`, the handle is always freed, whatever the result.
 - A read handle: freed, 0. The card is not touched. This is also the result if the handle is stale.
 - A write handle: the file is committed to the card, in the order of [Format](format.md): the last block, the FAT blocks, the directory entry (the one reserved by `mc_create`), the old file of the same name freed, the header (dirty flag cleared) and a FLUSH. A crash at any moment leaves the old file or the new file, never neither.
