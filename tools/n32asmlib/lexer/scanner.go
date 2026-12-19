@@ -143,8 +143,16 @@ func (l *Lexer) scanToken() {
 		l.scanDirective(startRow, startCol)
 
 	case '\\':
-		// Macro parameter reference: \name
-		if isAlpha(l.peek()) {
+		// Macro parameter reference: \name, or \@ (number unique to each
+		// expansion), \@: when a colon follows straight after
+		if l.peek() == '@' {
+			l.advance()
+			if l.match(':') {
+				l.addToken(token.MACRO_PARAM, "@:", startRow, startCol)
+			} else {
+				l.addToken(token.MACRO_PARAM, "@", startRow, startCol)
+			}
+		} else if isAlpha(l.peek()) {
 			l.scanMacroParam(startRow, startCol)
 		} else {
 			l.unexpected(startRow, startCol)

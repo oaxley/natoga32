@@ -376,3 +376,33 @@ func TestDollarWithoutBracket(t *testing.T) {
 		}
 	}
 }
+
+// \@ is a MACRO_PARAM "@", or "@:" when a colon follows straight after
+func TestLexerUniqueNumber(t *testing.T) {
+	tests := []struct {
+		src   string
+		types []token.Type
+		vals  []string
+	}{
+		{`ok\@:`, []token.Type{token.IDENT, token.MACRO_PARAM, token.EOF}, []string{"ok", "@:", ""}},
+		{`\@`, []token.Type{token.MACRO_PARAM, token.EOF}, []string{"@", ""}},
+		{`j ok\@`, []token.Type{token.IDENT, token.IDENT, token.MACRO_PARAM, token.EOF}, []string{"j", "ok", "@", ""}},
+	}
+	for _, tt := range tests {
+		l := New(tt.src)
+		toks := l.Tokenize()
+		if err := l.Err(); err != nil {
+			t.Errorf("%q: %v", tt.src, err)
+			continue
+		}
+		if len(toks) != len(tt.types) {
+			t.Errorf("%q: %d tokens %v, want %d", tt.src, len(toks), toks, len(tt.types))
+			continue
+		}
+		for i := range toks {
+			if toks[i].Type != tt.types[i] || toks[i].Value != tt.vals[i] {
+				t.Errorf("%q token %d: %v %q, want %v %q", tt.src, i, toks[i].Type, toks[i].Value, tt.types[i], tt.vals[i])
+			}
+		}
+	}
+}

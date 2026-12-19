@@ -321,6 +321,27 @@ func TestRecursiveMacro(t *testing.T) {
 	})
 }
 
+// \@ gives each expansion of a macro its own labels
+func TestMacroUniqueLabels(t *testing.T) {
+	n32asm := buildN32asm(t)
+	defer os.Remove(n32asm)
+
+	src := ".macro SKIP r\nbeqz \\r, s\\@\naddi \\r, \\r, 1\ns\\@:\n.endm\n.rom\nSKIP a0\nSKIP a1\n"
+	data, out, err := assembleSource(t, n32asm, src, "rom")
+	if err != nil {
+		t.Fatalf("assembling failed: %v\n%s", err, out)
+	}
+	want := []byte{
+		0x63, 0x04, 0x05, 0x00, // beqz a0, +8 (s0)
+		0x13, 0x05, 0x15, 0x00, // addi a0, a0, 1
+		0x63, 0x84, 0x05, 0x00, // beqz a1, +8 (s1)
+		0x93, 0x85, 0x15, 0x00, // addi a1, a1, 1
+	}
+	if !bytes.Equal(data, want) {
+		t.Errorf("% x, want % x", data, want)
+	}
+}
+
 // Every operator works in branch/jal targets and in immediates, and so does $.
 // Each source is padded so that the instruction under test is at 0x10.
 func TestExpressionOperands(t *testing.T) {

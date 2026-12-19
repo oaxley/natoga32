@@ -34,6 +34,7 @@ add_executable(vctests
     libvc/test_host_api.cpp
     libvc/test_bootrom.cpp
     libvc/test_syscalls.cpp
+    libvc/test_sdk.cpp
     libvc/test_memcard_rom.cpp
     libvc/test_crc32.cpp
     libvc/test_cartridge.cpp
@@ -174,6 +175,15 @@ if(Python3_Interpreter_FOUND)
         add_test(NAME rom_make_assets
             COMMAND ${Python3_EXECUTABLE} -m unittest -v test_make_assets
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/rom/tools)
+
+        # optional SDK font: sdk/tools/make_font.py converts the boot ROM font
+        # to a 4 bpp text font (16 3.10); it imports make_assets, so Pillow too
+        add_test(NAME sdk_make_font
+            COMMAND ${Python3_EXECUTABLE} -m unittest -v test_make_font
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/sdk/tools)
+        add_test(NAME sdk_font_up_to_date
+            COMMAND ${Python3_EXECUTABLE} make_font.py --check
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/sdk/tools)
     endif()
 endif()
 
@@ -328,6 +338,43 @@ if(TARGET vc_n32asm AND TARGET vc_n32pack)
     target_compile_definitions(vctests PRIVATE VC_BOOT_GAMES_DIR="${VC_BOOT_DIR}")
 endif()
 
+# SDK test programs (16 5.3): each tests/sdk/test_<name>.s is assembled with
+# sdk_test.inc, then loaded by vctests straight into a Console (sdk_loader.h);
+# n32pack is not needed
+if(TARGET vc_n32asm)
+    set(VC_SDK_TESTS_DIR ${CMAKE_CURRENT_BINARY_DIR}/sdk_tests)
+    file(GLOB VC_SDK_INCLUDES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/include/*.inc)
+    file(GLOB VC_SDK_LIB_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/lib/*.s)
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sdk/sdk_test.inc ${VC_SDK_TESTS_DIR}/sdk_test.inc COPYONLY)
+    set(VC_SDK_TEST_OUTPUTS)
+    function(vc_add_sdk_test name)
+        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sdk/test_${name}.s ${VC_SDK_TESTS_DIR}/test_${name}.s COPYONLY)
+        add_custom_command(
+            OUTPUT ${VC_SDK_TESTS_DIR}/test_${name}.rscv ${VC_SDK_TESTS_DIR}/test_${name}.sym
+            COMMAND ${VC_N32ASM_EXECUTABLE} test_${name}.s -I ${PROJECT_SOURCE_DIR}/sdk/include
+                    -I ${PROJECT_SOURCE_DIR}/sdk/lib -I ${VC_SDK_TESTS_DIR}
+                    -f rscv -o test_${name}.rscv --sym test_${name}.sym
+            WORKING_DIRECTORY ${VC_SDK_TESTS_DIR}
+            DEPENDS vc_n32asm ${VC_N32ASM_EXECUTABLE} ${VC_SDK_TESTS_DIR}/test_${name}.s
+                    ${VC_SDK_TESTS_DIR}/sdk_test.inc ${VC_SDK_INCLUDES} ${VC_SDK_LIB_SOURCES}
+            COMMENT "Assembling the SDK test program test_${name}"
+            VERBATIM
+        )
+        set(VC_SDK_TEST_OUTPUTS ${VC_SDK_TEST_OUTPUTS}
+            ${VC_SDK_TESTS_DIR}/test_${name}.rscv ${VC_SDK_TESTS_DIR}/test_${name}.sym PARENT_SCOPE)
+    endfunction()
+    vc_add_sdk_test(harness)
+    vc_add_sdk_test(harness_fail)
+    vc_add_sdk_test(debug)
+    vc_add_sdk_test(debug_ndebug)
+    vc_add_sdk_test(mem)
+    vc_add_sdk_test(fmt)
+    vc_add_sdk_test(text)
+    add_custom_target(sdk_test_programs ALL DEPENDS ${VC_SDK_TEST_OUTPUTS})
+    add_dependencies(vctests sdk_test_programs)
+    target_compile_definitions(vctests PRIVATE VC_SDK_TESTS_DIR="${VC_SDK_TESTS_DIR}")
+endif()
+
 # vchost headless runs (no SDL call when --frames is given)
 if(TARGET vchost)
     add_test(NAME vchost_missing_rom
@@ -469,5 +516,30 @@ if(TARGET vc_n32asm)
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sdk/hw_include_twice.s ${CMAKE_CURRENT_BINARY_DIR}/sdk/hw_include_twice.s COPYONLY)
     add_test(NAME hw_include_twice
         COMMAND ${VC_N32ASM_EXECUTABLE} hw_include_twice.s -o hw_include_twice.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # n32sdk.inc included twice, then n32hw.inc: the guards make it a no-op (16 3.1)
+    add_test(NAME sdk_n32sdk_inc_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/sdk/inc_twice.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -o inc_twice.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/debug.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_debug_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/debug.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o debug_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/mem.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_mem_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/mem.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o mem_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/fmt.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_fmt_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/fmt.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o fmt_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/text.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_text_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/text.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o text_alone.rscv
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
 endif()

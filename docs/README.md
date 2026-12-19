@@ -103,6 +103,16 @@ Everything else (code modules) is not built and is not documented here.
 | [Boot ROM syscalls](rom/syscalls.md) | The syscall convention, the numbers, the errors, `sys_info` and `load_mpuc` |
 | [ROM assets](rom/assets.md) | How the logo and the font are converted, and the jingle |
 
+### SDK
+
+| Page | Content |
+|------|---------|
+| [SDK](sdk/README.md) | The assembly library for games: build, files, name rules, calling convention, errors, `SDK_NDEBUG` |
+| [debug](sdk/debug.md) | `dbg_fail` and the `dbg_assert*` macros |
+| [mem](sdk/mem.md) | Memory copy, move, fill, compare, DMA copy, and strings |
+| [fmt](sdk/fmt.md) | Numbers as decimal or hex text |
+| [text](sdk/text.md) | The text terminal and the optional 8 x 8 font |
+
 ### Host
 
 | Page | Content |
