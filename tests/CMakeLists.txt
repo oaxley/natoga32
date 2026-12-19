@@ -338,6 +338,12 @@ if(TARGET vc_n32asm AND TARGET vc_n32pack)
     target_compile_definitions(vctests PRIVATE VC_BOOT_GAMES_DIR="${VC_BOOT_DIR}")
 endif()
 
+# demo cartridges (demos/), booted by vctests through the boot ROM
+if(TARGET demos)
+    add_dependencies(vctests demos)
+    target_compile_definitions(vctests PRIVATE VC_DEMOS_DIR="${VC_DEMOS_DIR}")
+endif()
+
 # SDK test programs (16 5.3): each tests/sdk/test_<name>.s is assembled with
 # sdk_test.inc, then loaded by vctests straight into a Console (sdk_loader.h);
 # n32pack is not needed
