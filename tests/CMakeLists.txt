@@ -175,6 +175,15 @@ if(Python3_Interpreter_FOUND)
         add_test(NAME rom_make_assets
             COMMAND ${Python3_EXECUTABLE} -m unittest -v test_make_assets
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/rom/tools)
+
+        # optional SDK font: sdk/tools/make_font.py converts the boot ROM font
+        # to a 4 bpp text font (16 3.10); it imports make_assets, so Pillow too
+        add_test(NAME sdk_make_font
+            COMMAND ${Python3_EXECUTABLE} -m unittest -v test_make_font
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/sdk/tools)
+        add_test(NAME sdk_font_up_to_date
+            COMMAND ${Python3_EXECUTABLE} make_font.py --check
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/sdk/tools)
     endif()
 endif()
 
