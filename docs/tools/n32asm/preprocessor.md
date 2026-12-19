@@ -227,8 +227,14 @@ s\@:
 
 - The number counts the expansions of every macro in the whole program, from 0, like GNU as.
 - `\@` joins the name right before it when there is no space between them: `ok\@:` gives the label `ok7:`, `j ok\@` the name `ok7`. Alone, `\@` is the number `7`. With a parameter, use `##`: `lab##\n##\@:`.
-- In nested macros, each expansion has its own number: the inner macro's `\@` is replaced when the inner call is expanded.
+- In nested macro calls, each expansion has its own number: the inner macro's `\@` is replaced when the inner call is expanded.
 - `\@` outside a macro body stops with `in.s:3: error: \@ outside a macro`.
+
+Limits:
+
+- Inside a `.for` loop in a macro body, every pass gets the same `\@`. To get one label per pass, add the loop variable: `x##i##\@:`.
+- A macro defined inside another macro's body reuses the number of the outer call: its `\@` is replaced when the outer macro is expanded, not when the inner one is called.
+- A name that starts with a dot is read as a directive, so `\@` does not join it: `.Lok\@:` does not give `.Lok7:`. Do not use dot names with `\@`.
 
 ## Token pasting
 

@@ -137,7 +137,7 @@ A word that is not an instruction shows as `.word 0x...`.
 | Page | Content |
 |------|---------|
 | [Syntax](syntax.md) | Comments, labels, numbers, expressions, registers, sections, data directives. |
-| [Preprocessor](preprocessor.md) | `.include`, `.define`, conditions, `.for`, `.dup`, macros, `##`, environment variables. |
+| [Preprocessor](preprocessor.md) | `.include`, `.define`, conditions, `.for`, `.dup`, macros, `\@` unique labels, `##`, environment variables. |
 | [Instructions](instructions.md) | Every instruction and pseudo-instruction. |
 | [Output formats](output-formats.md) | `rscv`, `rom`, `--sym` and `-O`. |
 | [Quick reference](quick-reference.md) | One-page tables. |

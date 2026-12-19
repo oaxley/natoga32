@@ -60,4 +60,4 @@ Standard RISC-V ILP32; see the header comment of `include/n32sdk.inc`.
 
 ## Documentation
 
-See `docs/sdk/`.
+See [`docs/sdk/`](../docs/sdk/README.md): one page per library file, the calling convention, the errors and `SDK_NDEBUG`.
