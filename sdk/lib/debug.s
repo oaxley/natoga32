@@ -18,6 +18,7 @@
 .include "n32sdk.inc"
 
 .text
+.align 2
 ;----- dbg_fail(a0 = msg): stops at an ebreak, for the debugger to show the
 ; message at a0. ra stays the caller's, as `call` set it. Never returns: if a
 ; debugger resumes, it breaks again.
