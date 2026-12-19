@@ -88,3 +88,8 @@ TEST_CASE("SDK debug NDEBUG", "[sdk]")
 {
     runSdkTest("debug_ndebug");
 }
+
+TEST_CASE("SDK mem", "[sdk]")
+{
+    runSdkTest("mem");
+}
