@@ -150,8 +150,9 @@ t__end\@:
 ;----- t_call_keep routine, id: calls `routine` with a0-a7 as set by the
 ; caller, then checks the calling convention (16 3.2):
 ;   id .. id + 11: s0-s11 kept, id + 12: sp kept,
-;   id + 13: the 256 bytes from sp - 512 to sp - 257 untouched (the routine
-;   used at most 256 bytes of stack).
+;   id + 13: the 256 bytes from sp - 512 to sp - 257 untouched: it detects
+;   stores into the 256 bytes just below the allowed 256-byte area (sp - 1 to
+;   sp - 256); a store deeper than sp - 512 is not seen.
 ; s0-s11 are set to T__KEEP_BASE + i before the call, so the macro saves them
 ; (and ra, sp) in t__keep and restores them after the checks: for the caller
 ; it changes only t4-t6, plus what the routine may change (a0-a7, t0-t6).
@@ -274,6 +275,7 @@ t__streq_ret:
 ; T_DONE = 1, then the thread sleeps on the vblank forever in M.
 .align 2
 t_trap:
+    ; test code only: a trap from M (mscratch = 0) is not handled
     csrrw sp, T__CSR_MSCRATCH, sp   ; sp = kernel stack, mscratch = user sp
     addi sp, sp, -16
     sw t0, 0(sp)

@@ -327,9 +327,12 @@ if(TARGET vc_n32asm AND TARGET vc_n32pack)
     add_custom_target(boot_test_games ALL DEPENDS ${VC_BOOT_CARTS})
     add_dependencies(vctests boot_test_games)
     target_compile_definitions(vctests PRIVATE VC_BOOT_GAMES_DIR="${VC_BOOT_DIR}")
+endif()
 
-    # SDK test programs (16 5.3): each tests/sdk/test_<name>.s is assembled with
-    # sdk_test.inc, then loaded by vctests straight into a Console (sdk_loader.h)
+# SDK test programs (16 5.3): each tests/sdk/test_<name>.s is assembled with
+# sdk_test.inc, then loaded by vctests straight into a Console (sdk_loader.h);
+# n32pack is not needed
+if(TARGET vc_n32asm)
     set(VC_SDK_TESTS_DIR ${CMAKE_CURRENT_BINARY_DIR}/sdk_tests)
     file(GLOB VC_SDK_INCLUDES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/include/*.inc)
     file(GLOB VC_SDK_LIB_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/lib/*.s)

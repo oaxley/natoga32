@@ -23,14 +23,24 @@ using namespace vc;
 namespace
 {
 
+// empty when n32asm was not built (no Go): the tests are skipped
 std::string sdkPath(const std::string& name, const char* ext)
 {
+#ifdef VC_SDK_TESTS_DIR
     return std::string(VC_SDK_TESTS_DIR) + "/test_" + name + ext;
+#else
+    (void)name;
+    (void)ext;
+    return {};
+#endif
 }
 
 // loads and runs tests/sdk/test_<name>.s; returns its result block
 sdktest::Result runProgram(const std::string& name)
 {
+    if (sdkPath(name, ".rscv").empty()) {
+        SKIP("SDK test programs not built (no n32asm)");
+    }
     Console c;
     REQUIRE(c.initialize());
     auto program = sdktest::load(c, sdkPath(name, ".rscv"), sdkPath(name, ".sym"));
