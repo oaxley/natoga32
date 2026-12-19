@@ -98,3 +98,8 @@ TEST_CASE("SDK fmt", "[sdk]")
 {
     runSdkTest("fmt");
 }
+
+TEST_CASE("SDK text", "[sdk]")
+{
+    runSdkTest("text");
+}
