@@ -19,7 +19,8 @@
 ;   60-67   txt_attr, putc cell value, wrap at COLS
 ;   70-79   \n, \r, tab
 ;   80-91   backspace, ignored codes, Latin-1
-;   92-95   txt_goto clamps
+;   92-97   txt_goto clamps: past the grid to the last column / row,
+;           negative to 0
 ;   100-125 scroll by TEXT_FIRST_ROW, txt_clear
 ;   130-141 txt_print_dec / udec / hex, txt_log, txt_puts
 ;   200-293 t_call_keep, 14 ids each, at 200, 220, 240, 260, 280
@@ -345,11 +346,13 @@ t_main:
     x_putc 0x20
     x_at 2, 5, 0x20, 91
 
-    ; ----- txt_goto clamps (ids 92-95)
+    ; ----- txt_goto clamps (ids 92-97)
     x_goto 100, 100
     x_cur X_COLS - 1, X_ROWS - 1, 92
-    x_goto -1, 3                            ; unsigned: clamped too
-    x_cur X_COLS - 1, 3, 94
+    x_goto -1, 3                            ; signed: negative col -> 0
+    x_cur 0, 3, 94
+    x_goto 5, -1                            ; negative row -> 0
+    x_cur 5, 0, 96
 
     ; ----- scroll (ids 100-125)
     call txt_clear
@@ -491,10 +494,10 @@ x_wrap_first:
     t_call_keep txt_print_hex, 260
     t_call_keep txt_init, 280
 
-    ; checks run: 4 + 24 + 4 + 7 + 8 + 10 + 12 + 4 + 26 + 12 + 5 * 14 = 181
+    ; checks run: 4 + 24 + 4 + 7 + 8 + 10 + 12 + 6 + 26 + 12 + 5 * 14 = 183
     la t0, t_result
     lw t1, T_RUN(t0)
-    t_eqi t1, 181, 400
+    t_eqi t1, 183, 400
     t_end
 
 .include "text.s"

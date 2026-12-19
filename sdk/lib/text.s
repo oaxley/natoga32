@@ -120,19 +120,26 @@ txt__clear_end:
     ret
 
 ;----- txt_goto(a0 = col, a1 = row): moves the cursor to (col, screen row).
-; Out-of-grid values (unsigned compare, so negative ones too) are clamped to
-; the last column / row. Changes t0, t1, a0, a1.
+; col and row are signed: a negative value is clamped to 0, a value past the
+; grid to the last column / row (so txt_goto(col - 1, row) at column 0 stays
+; at column 0). Changes t0, t1, a0, a1.
 .global txt_goto
 txt_goto:
     la t0, txt__cols
     lw t1, 0(t0)
     beqz t1, txt__goto_end
-    bltu a0, t1, txt__goto_col
+    bgez a0, txt__goto_col_max
+    li a0, 0
+txt__goto_col_max:
+    blt a0, t1, txt__goto_col
     addi a0, t1, -1
 txt__goto_col:
     la t0, txt__rows
     lw t1, 0(t0)
-    bltu a1, t1, txt__goto_row
+    bgez a1, txt__goto_row_max
+    li a1, 0
+txt__goto_row_max:
+    blt a1, t1, txt__goto_row
     addi a1, t1, -1
 txt__goto_row:
     la t0, txt__col
