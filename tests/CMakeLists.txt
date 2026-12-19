@@ -34,6 +34,7 @@ add_executable(vctests
     libvc/test_host_api.cpp
     libvc/test_bootrom.cpp
     libvc/test_syscalls.cpp
+    libvc/test_sdk.cpp
     libvc/test_memcard_rom.cpp
     libvc/test_crc32.cpp
     libvc/test_cartridge.cpp
@@ -326,6 +327,35 @@ if(TARGET vc_n32asm AND TARGET vc_n32pack)
     add_custom_target(boot_test_games ALL DEPENDS ${VC_BOOT_CARTS})
     add_dependencies(vctests boot_test_games)
     target_compile_definitions(vctests PRIVATE VC_BOOT_GAMES_DIR="${VC_BOOT_DIR}")
+
+    # SDK test programs (16 5.3): each tests/sdk/test_<name>.s is assembled with
+    # sdk_test.inc, then loaded by vctests straight into a Console (sdk_loader.h)
+    set(VC_SDK_TESTS_DIR ${CMAKE_CURRENT_BINARY_DIR}/sdk_tests)
+    file(GLOB VC_SDK_INCLUDES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/include/*.inc)
+    file(GLOB VC_SDK_LIB_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/lib/*.s)
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sdk/sdk_test.inc ${VC_SDK_TESTS_DIR}/sdk_test.inc COPYONLY)
+    set(VC_SDK_TEST_OUTPUTS)
+    function(vc_add_sdk_test name)
+        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sdk/test_${name}.s ${VC_SDK_TESTS_DIR}/test_${name}.s COPYONLY)
+        add_custom_command(
+            OUTPUT ${VC_SDK_TESTS_DIR}/test_${name}.rscv ${VC_SDK_TESTS_DIR}/test_${name}.sym
+            COMMAND ${VC_N32ASM_EXECUTABLE} test_${name}.s -I ${PROJECT_SOURCE_DIR}/sdk/include
+                    -I ${PROJECT_SOURCE_DIR}/sdk/lib -I ${VC_SDK_TESTS_DIR}
+                    -f rscv -o test_${name}.rscv --sym test_${name}.sym
+            WORKING_DIRECTORY ${VC_SDK_TESTS_DIR}
+            DEPENDS vc_n32asm ${VC_N32ASM_EXECUTABLE} ${VC_SDK_TESTS_DIR}/test_${name}.s
+                    ${VC_SDK_TESTS_DIR}/sdk_test.inc ${VC_SDK_INCLUDES} ${VC_SDK_LIB_SOURCES}
+            COMMENT "Assembling the SDK test program test_${name}"
+            VERBATIM
+        )
+        set(VC_SDK_TEST_OUTPUTS ${VC_SDK_TEST_OUTPUTS}
+            ${VC_SDK_TESTS_DIR}/test_${name}.rscv ${VC_SDK_TESTS_DIR}/test_${name}.sym PARENT_SCOPE)
+    endfunction()
+    vc_add_sdk_test(harness)
+    vc_add_sdk_test(harness_fail)
+    add_custom_target(sdk_test_programs ALL DEPENDS ${VC_SDK_TEST_OUTPUTS})
+    add_dependencies(vctests sdk_test_programs)
+    target_compile_definitions(vctests PRIVATE VC_SDK_TESTS_DIR="${VC_SDK_TESTS_DIR}")
 endif()
 
 # vchost headless runs (no SDL call when --frames is given)
