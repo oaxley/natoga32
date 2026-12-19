@@ -1,0 +1,11 @@
+{
+    "name": "SDK text demo",
+    "game_id": "0x2BF7C9A55DD09D86",
+    "date": "2026-12-19T00:00:00Z",
+    "regions": ["americas", "europe", "asia"],
+    "languages": ["english"],
+    "graphics_mode": 1,
+    "rscv": "text.rscv",
+    "dsym": "text.sym",
+    "entry": "main"
+}

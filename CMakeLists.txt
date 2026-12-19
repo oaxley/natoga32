@@ -35,6 +35,9 @@ add_subdirectory(tools)
 # boot ROM (needs n32asm and Python+Pillow, must come before host and tests)
 add_subdirectory(rom)
 
+# demo cartridges built on the SDK (need n32asm and n32pack)
+add_subdirectory(demos)
+
 if(VC_BUILD_DEBUGGER)
     # the debugger needs the imgui target, provided by third_party/
     if(TARGET imgui)

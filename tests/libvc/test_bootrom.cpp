@@ -1019,6 +1019,44 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(cpu.peekCSR(CSR_MSCRATCH, 0) == ROM_STACK_TOP);
     }
 
+    SECTION("the text demo writes its screen through the SDK") {
+#ifdef VC_DEMOS_DIR
+        std::ifstream f(std::string(VC_DEMOS_DIR) + "/text.n32", std::ios::binary);
+        std::vector<u8> file(std::istreambuf_iterator<char>(f), {});
+#else
+        std::vector<u8> file;
+#endif
+        if (file.empty()) {
+            SKIP("demos not built");
+        }
+        REQUIRE(c.loadCartridge(file.data(), file.size()));
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        c.reset();
+        c.resume();
+        REQUIRE(runUntilRunning(200) < 200);
+        runFrames(c, 60);
+
+        // demos/text/main.s: mode 1, 8x8 glyphs, 40 x 24 cells, no scroll yet
+        const auto& mem = c.getMemory();
+        auto row = [&](u32 r, u32 n) {
+            std::string s;
+            for (u32 col = 0; col < n; ++col) {
+                s += static_cast<char>(mem.read16(VRAM_TEXT + (r * 40 + col) * 2) & 0xFF);
+            }
+            return s;
+        };
+        REQUIRE(c.getCPU().getState() != CPUState::Halted);
+        REQUIRE(c.getMemory().read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_RUNNING);
+        REQUIRE(row(0, 24) == "NATOGA32 SDK - text demo");
+        REQUIRE(mem.read16(VRAM_TEXT + (40 + 0) * 2) == 'n');                       // normal
+        REQUIRE(mem.read16(VRAM_TEXT + (40 + 7) * 2) == ('i' | 0x2000));            // inverse
+        REQUIRE(mem.read16(VRAM_TEXT + (40 + 15) * 2) == ('b' | 0x1000));           // blink
+        REQUIRE(mem.read16(VRAM_TEXT + (40 + 21) * 2) == ('y' | 0x0100));           // palette 1
+        REQUIRE(row(2, 6) == "frame ");
+        REQUIRE(row(4, 22) == "log line 0 at frame 29");
+        REQUIRE(mem.read32(VRAM_FONTS + 'A' * 32) != 0);                            // font copied
+    }
+
     SECTION("a second fault after the crash screen halts the CPU") {
         REQUIRE(rom.size() > 0x114);
         rom[0x110] = rom[0x111] = rom[0x112] = rom[0x113] = 0x00;
