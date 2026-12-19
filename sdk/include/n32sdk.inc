@@ -50,4 +50,49 @@
 ; Time (16 3.14)
 .equ TIME_TICKS_PER_MS,     TIMER_FREQUENCY_HZ / 1000   ; time CSR ticks per millisecond
 
+; Debug asserts (16 3.15). On failure they call dbg_fail (lib/debug.s) with
+; a0 = msg, so the game must include debug.s. With .define SDK_NDEBUG (before
+; the include of this file) they produce no code.
+; Each changes nothing when true; a0, ra on failure (no return).
+
+;----- dbg_assert reg, msg: fails when reg = 0.
+.macro dbg_assert reg, msg
+.ifndef SDK_NDEBUG
+    bnez \reg, dbg__ok\@
+    la a0, \msg
+    call dbg_fail
+dbg__ok\@:
+.endif
+.endm
+
+;----- dbg_assert_eq a, b, msg: fails when a != b.
+.macro dbg_assert_eq a, b, msg
+.ifndef SDK_NDEBUG
+    beq \a, \b, dbg__ok\@
+    la a0, \msg
+    call dbg_fail
+dbg__ok\@:
+.endif
+.endm
+
+;----- dbg_assert_ne a, b, msg: fails when a = b.
+.macro dbg_assert_ne a, b, msg
+.ifndef SDK_NDEBUG
+    bne \a, \b, dbg__ok\@
+    la a0, \msg
+    call dbg_fail
+dbg__ok\@:
+.endif
+.endm
+
+;----- dbg_assert_ltu a, b, msg: fails unless a < b (unsigned).
+.macro dbg_assert_ltu a, b, msg
+.ifndef SDK_NDEBUG
+    bltu \a, \b, dbg__ok\@
+    la a0, \msg
+    call dbg_fail
+dbg__ok\@:
+.endif
+.endm
+
 .endif

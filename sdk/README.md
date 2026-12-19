@@ -6,7 +6,7 @@ Assembly library for NATOGA32 games, assembled with `n32asm`. There is no instal
 
 - Include `n32sdk.inc` at the top of the game's main file: a macro must be defined before its first use (an `.equ` may be used earlier).
 - Include the `sdk/lib/*.s` files the game needs at the end, after its own code.
-- A switch such as `.define SDK_NDEBUG` goes before the include of `n32sdk.inc`.
+- A switch such as `.define SDK_NDEBUG` goes before the include of `n32sdk.inc`. (The `dbg_assert*` macros check `SDK_NDEBUG` in their body, but n32asm expands macros after it has seen every `.define` of the file, so a switch cannot be turned on for only part of a file.)
 - Every SDK file has an include guard and includes what it needs itself: include any file, in any order, any number of times.
 
 ```asm

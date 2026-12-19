@@ -78,3 +78,13 @@ TEST_CASE("SDK harness reports failures", "[sdk]")
     REQUIRE(r.epc != 0);
     REQUIRE(r.failed == 2);     // the check, then the trap
 }
+
+TEST_CASE("SDK debug", "[sdk]")
+{
+    runSdkTest("debug");
+}
+
+TEST_CASE("SDK debug NDEBUG", "[sdk]")
+{
+    runSdkTest("debug_ndebug");
+}

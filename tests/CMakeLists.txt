@@ -356,6 +356,8 @@ if(TARGET vc_n32asm)
     endfunction()
     vc_add_sdk_test(harness)
     vc_add_sdk_test(harness_fail)
+    vc_add_sdk_test(debug)
+    vc_add_sdk_test(debug_ndebug)
     add_custom_target(sdk_test_programs ALL DEPENDS ${VC_SDK_TEST_OUTPUTS})
     add_dependencies(vctests sdk_test_programs)
     target_compile_definitions(vctests PRIVATE VC_SDK_TESTS_DIR="${VC_SDK_TESTS_DIR}")
@@ -507,5 +509,10 @@ if(TARGET vc_n32asm)
     add_test(NAME sdk_n32sdk_inc_alone
         COMMAND ${VC_N32ASM_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/sdk/inc_twice.s
                 -I ${PROJECT_SOURCE_DIR}/sdk/include -o inc_twice.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/debug.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_debug_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/debug.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o debug_alone.rscv
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
 endif()
