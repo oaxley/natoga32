@@ -210,6 +210,26 @@ A negative count stops with `in.s:2: error: .dup count cannot be negative (-1)`.
     cnt 3                   ; addi a0, a0, 3 / 2 / 1
 ```
 
+### Unique labels: `\@`
+
+In a macro body, `\@` is replaced by a number that is different for each expansion, so a macro called twice does not define the same label twice:
+
+```asm
+.macro SKIP r
+    beqz \r, s\@
+    addi \r, \r, 1
+s\@:
+.endm
+
+    SKIP a0                 ; beqz a0, s0 / addi / s0:
+    SKIP a1                 ; beqz a1, s1 / addi / s1:
+```
+
+- The number counts the expansions of every macro in the whole program, from 0, like GNU as.
+- `\@` joins the name right before it when there is no space between them: `ok\@:` gives the label `ok7:`, `j ok\@` the name `ok7`. Alone, `\@` is the number `7`. With a parameter, use `##`: `lab##\n##\@:`.
+- In nested macros, each expansion has its own number: the inner macro's `\@` is replaced when the inner call is expanded.
+- `\@` outside a macro body stops with `in.s:3: error: \@ outside a macro`.
+
 ## Token pasting
 
 `a##b` joins two tokens into one name.

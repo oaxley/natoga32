@@ -29,6 +29,7 @@ type Preprocessor struct {
 	includeDirs []string
 
 	macroExpansions int // macro calls expanded so far, see maxMacroExpansions
+	uniqueCount     int // next number given to \@, one per macro expansion
 
 	modifiers []string // given to the lexer of each included file
 	floats    bool     // float literals in included files, see SetFloats
@@ -186,6 +187,11 @@ func (p *Preprocessor) processPass(tokens []token.Token) ([]token.Token, bool, *
 				}
 				continue
 			}
+		}
+
+		// \@ is only replaced inside a macro body
+		if isUniqueParam(tok) {
+			return nil, false, nil, locationError(tok, "\\@ outside a macro")
 		}
 
 		// Handle token pasting (##)

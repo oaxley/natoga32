@@ -44,6 +44,7 @@ See [the overview](README.md).
 | `.if` `.ifdef` `.ifndef` `.else` `.endif` | Conditions. |
 | `.for i = a, b[, s]` ... `.endf` | Loop, `b` excluded. |
 | `.macro n p` ... `.endm` | Macro, `\p` in the body. |
+| `\@` | In a macro body: number unique to each expansion (`ok\@:` → `ok7:`). |
 | `.dup COUNT VALUE` | Repeat a value. |
 | `a##b` / `$[VAR]` | Paste / environment variable. |
 
