@@ -470,4 +470,9 @@ if(TARGET vc_n32asm)
     add_test(NAME hw_include_twice
         COMMAND ${VC_N32ASM_EXECUTABLE} hw_include_twice.s -o hw_include_twice.rscv
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # n32sdk.inc included twice, then n32hw.inc: the guards make it a no-op (16 3.1)
+    add_test(NAME sdk_n32sdk_inc_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/sdk/inc_twice.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -o inc_twice.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
 endif()
