@@ -93,3 +93,8 @@ TEST_CASE("SDK mem", "[sdk]")
 {
     runSdkTest("mem");
 }
+
+TEST_CASE("SDK fmt", "[sdk]")
+{
+    runSdkTest("fmt");
+}

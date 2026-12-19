@@ -359,6 +359,7 @@ if(TARGET vc_n32asm)
     vc_add_sdk_test(debug)
     vc_add_sdk_test(debug_ndebug)
     vc_add_sdk_test(mem)
+    vc_add_sdk_test(fmt)
     add_custom_target(sdk_test_programs ALL DEPENDS ${VC_SDK_TEST_OUTPUTS})
     add_dependencies(vctests sdk_test_programs)
     target_compile_definitions(vctests PRIVATE VC_SDK_TESTS_DIR="${VC_SDK_TESTS_DIR}")
@@ -520,5 +521,10 @@ if(TARGET vc_n32asm)
     add_test(NAME sdk_mem_alone
         COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/mem.s
                 -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o mem_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/fmt.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_fmt_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/fmt.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o fmt_alone.rscv
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
 endif()
