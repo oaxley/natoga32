@@ -13,6 +13,8 @@ The console latches the held state of every input device at each frame end (see 
 `input.s` includes `n32sdk.inc`.
 Every routine follows the SDK calling convention, uses no stack and does not give the CPU away.
 A zero `in_state` (as in `.bss` at the start) is a valid state: nothing held, no latch seen.
+So the first `in_update` reports as pressed every button already held, for example Start held through boot.
+If that matters, call `in_update` once at start-up, before the main loop.
 
 ```asm
 game_loop:

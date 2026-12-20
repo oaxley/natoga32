@@ -47,6 +47,8 @@ t_main:
     t_eqi s3, 0, 3
 
     ; ----- one frame (id 4): raw sleep.t, thread.s is not included (R1)
+    li t0, HW_VBLANK                ; line up on a frame start first: the
+    sleep.t t0, zero                ; next wait is then one whole frame
     call time_now
     mv s1, a0
     li t0, HW_VBLANK

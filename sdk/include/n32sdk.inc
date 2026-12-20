@@ -153,7 +153,7 @@ dbg__ok\@:
 ; registers, except the shift counts, which are numbers.
 
 ;----- fx__mulk rd, ra, rb, f: internal, fx_mul with f fixed (1-31).
-; Changes rd, t0. ra / rb must not be t0; rd may equal ra or rb.
+; Changes rd, t0. rd, ra and rb must not be t0; rd may equal ra or rb.
 .macro fx__mulk rd, ra, rb, f
     mulh t0, \ra, \rb
     mul \rd, \ra, \rb
@@ -163,19 +163,19 @@ dbg__ok\@:
 .endm
 
 ;----- fx_mul16 rd, ra, rb: rd = (ra x rb) >> 16, as fx_mul. Changes rd, t0.
-; ra / rb must not be t0; rd may equal ra or rb.
+; rd, ra and rb must not be t0; rd may equal ra or rb.
 .macro fx_mul16 rd, ra, rb
     fx__mulk \rd, \ra, \rb, 16
 .endm
 
 ;----- fx_mul12 rd, ra, rb: rd = (ra x rb) >> 12, as fx_mul. Changes rd, t0.
-; ra / rb must not be t0; rd may equal ra or rb.
+; rd, ra and rb must not be t0; rd may equal ra or rb.
 .macro fx_mul12 rd, ra, rb
     fx__mulk \rd, \ra, \rb, 12
 .endm
 
 ;----- fx_mul8 rd, ra, rb: rd = (ra x rb) >> 8, as fx_mul. Changes rd, t0.
-; ra / rb must not be t0; rd may equal ra or rb.
+; rd, ra and rb must not be t0; rd may equal ra or rb.
 .macro fx_mul8 rd, ra, rb
     fx__mulk \rd, \ra, \rb, 8
 .endm

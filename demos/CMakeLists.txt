@@ -11,7 +11,8 @@ endif()
 
 set(VC_DEMOS_DIR ${CMAKE_CURRENT_BINARY_DIR})
 set(VC_SDK_DIR ${PROJECT_SOURCE_DIR}/sdk)
-file(GLOB VC_SDK_FILES ${VC_SDK_DIR}/include/*.inc ${VC_SDK_DIR}/lib/*.s)
+file(GLOB VC_SDK_FILES CONFIGURE_DEPENDS ${VC_SDK_DIR}/include/*.inc ${VC_SDK_DIR}/lib/*.s
+    ${VC_SDK_DIR}/lib/*.inc)
 set(VC_DEMO_CARTS)
 
 # the SDK font files are copied next to the manifests: asset paths are relative

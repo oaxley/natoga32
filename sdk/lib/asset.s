@@ -48,7 +48,7 @@
 .align 2
 
 ;----- asset_count() -> a0 = number of assets (CART_INDX_COUNT), 0 with no
-; valid cartridge. Changes t0.
+; valid cartridge. Changes a0, t0.
 .global asset_count
 asset_count:
     li t0, ASSET__CART_REGS

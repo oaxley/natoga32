@@ -39,7 +39,7 @@ Build with both include directories:
 n32asm game.s -I sdk/include -I sdk/lib -o game.rscv
 ```
 
-Every SDK file has an include guard and includes the files it needs itself (`text.s` includes `fmt.s`, `mem.s` and `thread.s` include `debug.s`).
+Every SDK file has an include guard and includes the files it needs itself (`text.s` includes `fmt.s`, `mem.s`, `oam.s` and `thread.s` include `debug.s`).
 So a game can include any file, in any order, any number of times.
 
 ## Files
@@ -88,7 +88,7 @@ The SDK uses the standard RISC-V ILP32 convention:
 Threads are cooperative: code that does not run `yield.t`, `sleep.t` or `ecall` cannot be interrupted by another thread.
 The shared SDK state (text terminal, input and random state, and later heap) needs no lock, because the routines that touch it never give the CPU away.
 
-Only these routines give the CPU away: `mem_dma_copy`, `asset_start`, `asset_wait`, `asset_load*`, `oam_flush`, `oam_flush_wait`, `thr_yield`, `thr_sleep`, `thr_wait`, `thr_wait_frame`, `thr_wait_frames`, `thr_lock`, and, in the files marked "coming", every syscall macro.
+Only these routines give the CPU away: `mem_dma_copy`, `asset_start`, `asset_wait`, `asset_load*`, `oam_flush`, `oam_flush_wait`, `thr_yield`, `thr_sleep`, `thr_wait`, `thr_wait_frame`, `thr_wait_frames`, `thr_lock`, and, from SDK branch 3, every syscall macro.
 Every other SDK routine runs to its end without a thread switch.
 
 ## Errors

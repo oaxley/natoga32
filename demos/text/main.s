@@ -8,7 +8,7 @@
 ; @author   Sebastien LEGRAND
 ; @license  MIT License
 ;
-; @brief    Demo: the SDK text terminal (text.s, fmt.s, mem.s)
+; @brief    Demo: the SDK text terminal (text.s, fmt.s, asset.s, thread.s)
 ;
 ; Mode 1 (320 x 192), 8 x 8 glyphs: 40 x 24 cells.
 ;   row 0   title

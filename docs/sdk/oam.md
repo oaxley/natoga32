@@ -94,6 +94,7 @@ Copies `oam_shadow` to the OAM (`VRAM_OAM`, 16 KiB) with DMA channel 3. See [DMA
 - When the DMA refuses the start, it calls `dbg_fail("oam_flush: refused")` and does not return. This check stays with `SDK_NDEBUG`.
 
 A usual frame: change the shadow, `oam_flush`, then `thr_wait_frame`.
+Call `oam_flush` early in the frame's work, before the long jobs: a flush started too late, after most of the frame, shows the change one frame later.
 
 ### `oam_flush_wait`
 

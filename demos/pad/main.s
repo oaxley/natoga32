@@ -9,7 +9,7 @@
 ; @license  MIT License
 ;
 ; @brief    Demo: pad 0 moves a sprite (input.s, oam.s, fixed.s, rand.s,
-;           thread.s, time.s, asset.s, text.s)
+;           thread.s, time.s, asset.s, text.s, mem.s)
 ;
 ; Mode 1 (320 x 192), text layer (8 x 8 glyphs, 40 x 24 cells) and one 8 x 8
 ; sprite.

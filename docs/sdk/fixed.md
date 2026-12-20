@@ -87,7 +87,7 @@ The macros are in `n32sdk.inc`. Their operands are registers, except the shift c
 | `fx_conv rd, rs, from, to` | `rs` with `from` fraction bits, as `to` fraction bits | `rd` |
 
 - `fx_mul16`, `fx_mul12` and `fx_mul8` give the same result as `fx_mul`, inline (5 instructions).
-  `ra` and `rb` must not be `t0`. `rd` may be `ra` or `rb`.
+  `rd`, `ra` and `rb` must not be `t0`: the result is wrong, and the assembler does not check it. `rd` may be `ra` or `rb`.
 - `fx_to_int` rounds down: -1.5 in 16.16 (`-0x18000`) gives -2.
 - `fx_conv` is a `slli` by `to - from` when `to` > `from`, a `srai` by `from - to` (floor) when `from` > `to`, and a `mv` when they are equal.
   For example, `fx_conv a1, a0, 16, 8` turns 16.16 into 8.8.
