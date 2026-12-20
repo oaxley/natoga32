@@ -9,7 +9,7 @@
 ; @license  MIT License
 ;
 ; @brief    SDK test harness self-test: passing checks, an expected ebreak,
-;           t_call_keep of a routine that keeps the rules (16 5.3)
+;           t_call_keep of a routine that keeps the rules, t_no_yield (16 5.3)
 
 .include "sdk_test.inc"
 .include "n32sdk.inc"
@@ -33,6 +33,16 @@ h_routine:
     lw ra, 252(sp)
     lw s0, 0(sp)
     addi sp, sp, 256
+    ret
+
+; does not give the CPU away: returns a0 + 1
+x_plain:
+    addi a0, a0, 1
+    ret
+
+; gives the CPU away once
+x_yields:
+    yield.t
     ret
 
 .global t_main
@@ -73,8 +83,25 @@ h_resume:
     t_eqi a1, 0x1234, 35
     t_eqi s3, 0x33, 36              ; the caller's s3 is back
 
-    ; checks counted: 5 + 3 (t_fail_is) + 2 + 14 (t_call_keep) + 3 = 27
+    ; t_no_yield: a routine that keeps the CPU, its a0 is kept
+    t_spin_start
+    li a0, 5
+    t_no_yield x_plain, 60
+    t_eqi a0, 6, 61
+
+    ; a routine that yields: the spin thread ran
+    t_spin_start                    ; second use: no second spin thread
+    la t0, t__spin_count
+    lw t1, 0(t0)
+    call x_yields
+    la t0, t__spin_count
+    lw t2, 0(t0)
+    t_ne t1, t2, 62
+    sub t2, t2, t1
+    t_eqi t2, 1, 63                 ; one spin thread: one turn per yield
+
+    ; checks counted: 5 + 3 (t_fail_is) + 2 + 14 (t_call_keep) + 3 + 4 = 31
     la t0, t_result
     lw t1, T_RUN(t0)
-    t_eqi t1, 27, 37
+    t_eqi t1, 31, 37
     t_end

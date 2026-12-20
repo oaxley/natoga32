@@ -18,8 +18,9 @@
 ;
 ; Every check macro changes only t4, t5 and t6 (t_call_keep also lets the
 ; routine change what the calling convention allows: a0-a7, t0-t6; it keeps
-; s0-s11, sp and ra for the caller). Check ids should be 1 or more: T_FIRST = 0
-; means "no failure".
+; s0-s11, sp and ra for the caller; t_no_yield also changes ra and what the
+; routine changes; t_spin_start, not a check, changes t4-t6 and a0). Check ids
+; should be 1 or more: T_FIRST = 0 means "no failure".
 
 .ifndef T_SDK_TEST_INC
 .define T_SDK_TEST_INC
@@ -58,6 +59,12 @@ t__fails_saved:                 ; T_FAILS at the last t_expect_fail
     .space 4
 t__keep:                        ; t_call_keep: s0-s11, ra, sp of the caller
     .space 56
+t__spin_started:                ; 1 once t_spin_start has started t__spin
+    .space 4
+t__spin_count:                  ; turns of the spin thread
+    .space 4
+t__spin_before:                 ; t_no_yield: t__spin_count before the call
+    .space 4
 
 ;----- internal: count one check, t4 = 0 when it passed. Changes t4-t6.
 .macro t__count id
@@ -240,7 +247,52 @@ t__scanned\@:
     lw ra, 48(t6)
 .endm
 
+;----- t_spin_start: starts the spin thread t__spin once (new.t). It loops
+; forever: t__spin_count += 1, yield.t. A second use does nothing.
+; Changes t4-t6, a0.
+.macro t_spin_start
+    la t6, t__spin_started
+    lw t5, 0(t6)
+    bnez t5, t__spun\@
+    li t5, 1
+    sw t5, 0(t6)
+    la t4, t__spin
+    new.t a0, t4
+t__spun\@:
+.endm
+
+;----- t_no_yield routine, id: calls `routine` with a0-a7 as set by the
+; caller and checks it did not give the CPU away: t__spin_count is unchanged
+; (one check, id). Needs t_spin_start first, else the check always passes.
+; a0 and a1, the routine's results, are kept. Changes t4-t6, ra, and what
+; the routine changes.
+.macro t_no_yield routine, id
+    la t6, t__spin_count
+    lw t5, 0(t6)
+    la t6, t__spin_before
+    sw t5, 0(t6)
+    call \routine
+    la t6, t__spin_count
+    lw t4, 0(t6)
+    la t6, t__spin_before
+    lw t5, 0(t6)
+    sub t4, t4, t5
+    t__count \id
+.endm
+
 .text
+
+;----- t__spin: the spin thread of t_spin_start. Counts its turns in
+; t__spin_count, never touches t_result.
+.align 2
+t__spin:
+    la t0, t__spin_count
+t__spin_loop:
+    lw t1, 0(t0)
+    addi t1, t1, 1
+    sw t1, 0(t0)
+    yield.t
+    j t__spin_loop
 
 ;----- t__streq: compares the zero-terminated strings at t4 and t5.
 ; Called with `jal t6, t__streq`. Returns t4 = 0 when equal, 1 otherwise
