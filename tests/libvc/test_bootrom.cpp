@@ -1057,6 +1057,64 @@ TEST_CASE("Boot ROM", "[rom]") {
         REQUIRE(mem.read32(VRAM_FONTS + 'A' * 32) != 0);                            // font copied
     }
 
+    SECTION("the pad demo moves its sprite with the D-pad") {
+#ifdef VC_DEMOS_DIR
+        std::ifstream f(std::string(VC_DEMOS_DIR) + "/pad.n32", std::ios::binary);
+        std::vector<u8> file(std::istreambuf_iterator<char>(f), {});
+#else
+        std::vector<u8> file;
+#endif
+        if (file.empty()) {
+            SKIP("demos not built");
+        }
+        REQUIRE(c.loadCartridge(file.data(), file.size()));
+        REQUIRE(c.loadROM(rom.data(), rom.size()));
+        auto& in = c.getInput();
+        in.setPadConnected(0, true, false);
+        c.reset();
+        c.resume();
+        REQUIRE(runUntilRunning(200) < 200);
+        runFrames(c, 10);
+
+        // demos/pad/main.s: mode 1, 40 x 24 cells; OAM entry 0 is the sprite
+        const auto& mem = c.getMemory();
+        auto row = [&](u32 r, u32 n) {
+            std::string s;
+            for (u32 col = 0; col < n; ++col) {
+                s += static_cast<char>(mem.read16(VRAM_TEXT + (r * 40 + col) * 2) & 0xFF);
+            }
+            return s;
+        };
+        auto oamX = [&] { return mem.read32(VRAM_OAM) & 0x7FF; };
+        REQUIRE(c.getCPU().getState() != CPUState::Halted);
+        REQUIRE(mem.read32(ROMRAM_STATE + RS_BOOT_STATE) == BOOT_RUNNING);
+        REQUIRE(row(0, 23) == "NATOGA32 SDK - pad demo");
+        REQUIRE(mem.read32(VRAM_FONTS + 'A' * 32) != 0);                            // font loaded
+        REQUIRE(mem.read8(VRAM_SPRITES) == 1);                                      // block 0
+        const u32 lo = mem.read32(VRAM_OAM);
+        REQUIRE((lo & 0x200000) != 0);                                              // enabled
+        REQUIRE((lo & 0x3C000000) == 0);                                            // 8 x 8: size 0, shape 0
+        REQUIRE((mem.read32(VRAM_OAM + 4) >> 15) == 0);                             // block 0
+        const u32 x0 = oamX();
+        REQUIRE(x0 == 156);                                                         // (320 - 8) / 2
+        REQUIRE(mem.read16(VRAM_TEXT + 5 * 40 * 2) == 0);                           // no edge yet
+
+        in.setPadState(0, PAD_RIGHT, 0, 0, 0);
+        runFrames(c, 30);
+        const u32 x1 = oamX();
+        CAPTURE(x0, x1);
+        REQUIRE(x1 > x0);
+        REQUIRE(x1 <= 319 - 7);
+        REQUIRE(row(2, 12) == "held 0x00008");
+        REQUIRE(row(5, 13) == "pressed RIGHT");
+        REQUIRE(mem.read16(VRAM_TEXT + 6 * 40 * 2) == 0);                           // one edge only
+
+        in.setPadState(0, 0, 0, 0, 0);
+        runFrames(c, 3);
+        REQUIRE(row(6, 14) == "released RIGHT");
+        REQUIRE(c.getCPU().getState() != CPUState::Halted);
+    }
+
     SECTION("a second fault after the crash screen halts the CPU") {
         REQUIRE(rom.size() > 0x114);
         rom[0x110] = rom[0x111] = rom[0x112] = rom[0x113] = 0x00;

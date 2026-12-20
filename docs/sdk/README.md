@@ -13,7 +13,7 @@ A game includes the SDK source files it needs, and only those are assembled into
 | `sdk/include/` | `n32hw.inc`, `n32sys.inc`, `n32sdk.inc`: constants, error codes and macros, no code |
 | `sdk/lib/` | The routines, one `.s` file per area |
 | `sdk/assets/` | Optional assets: the 8 x 8 text font and its palette |
-| `sdk/tools/` | `make_font.py`, which builds the font assets |
+| `sdk/tools/` | `make_font.py`, which builds the font assets; `make_sin.py`, which writes the sine table `sdk/lib/fx_sin.inc` |
 
 ## Building with the SDK
 
@@ -39,7 +39,7 @@ Build with both include directories:
 n32asm game.s -I sdk/include -I sdk/lib -o game.rscv
 ```
 
-Every SDK file has an include guard and includes the files it needs itself (`text.s` includes `fmt.s`, `mem.s` includes `debug.s`).
+Every SDK file has an include guard and includes the files it needs itself (`text.s` includes `fmt.s`, `mem.s`, `oam.s` and `thread.s` include `debug.s`).
 So a game can include any file, in any order, any number of times.
 
 ## Files
@@ -48,20 +48,22 @@ So a game can include any file, in any order, any number of times.
 |------|----------|---------|------|
 | `include/n32hw.inc` | hardware names | Hardware constants, generated from `sdk/n32hw.json` (do not edit) | [n32hwgen](../tools/n32hwgen.md) |
 | `include/n32sys.inc` | `SYS_`, `LD_ERR_`, `MC_ERR_`, `MC_INFO_`, `MC_ENTRY_`, `MC_FLAG_` | Syscall numbers and their error codes | [Boot ROM syscalls](../rom/syscalls.md) |
-| `include/n32sdk.inc` | `SDK_`, `ASSET_`, `TIME_`, `dbg_assert` | SDK error codes, time constant, `dbg_assert*` macros | This page, [debug](debug.md) |
+| `include/n32sdk.inc` | `SDK_`, `ASSET_`, `TIME_`, `dbg_assert`, `fx_`, `time_read`, `thr_` | SDK error codes, asset type words, time constant, `dbg_assert*`, `fx_*`, `time_read` and `thr_*` macros | This page, [debug](debug.md), [fixed](fixed.md), [threads](threads.md) |
 | `lib/debug.s` | `dbg_`, `DBG_` | `dbg_fail` | [debug](debug.md) |
 | `lib/mem.s` | `mem_`, `str_` | Memory copy, move, fill, compare, DMA copy; strings | [mem](mem.md) |
 | `lib/fmt.s` | `fmt_` | Numbers as decimal or hex text | [fmt](fmt.md) |
 | `lib/text.s` | `txt_`, `TXT_` | Text terminal on the text layer | [text](text.md) |
 | `lib/heap.s`, `arena.s`, `pool.s` | `heap_`, `arena_`, `pool_`, `HEAP_`, `ARENA_`, `POOL_` | Memory allocators | coming |
-| `lib/asset.s` | `asset_` | Cartridge asset loads | coming |
-| `lib/oam.s` | `oam_` | Sprite table | coming |
-| `lib/input.s` | `in_`, `IN_` | Inputs | coming |
-| `lib/time.s`, `thread.s` | `time_`, `thr_` | Time and threads | coming |
-| `lib/fixed.s` | `fx_` | Fixed-point maths | coming |
-| `lib/rand.s` | `rand_` | Random numbers | coming |
+| `lib/asset.s` | `asset_` | Cartridge asset loads | [asset](asset.md) |
+| `lib/oam.s` | `oam_` | Sprite table | [oam](oam.md) |
+| `lib/input.s` | `in_`, `IN_` | Buttons and keys with edges | [input](input.md) |
+| `lib/time.s`, `thread.s` | `time_`, `thr_` | Time and threads, mutex | [threads](threads.md) |
+| `lib/fixed.s`, `fx_sin.inc` | `fx_` | Fixed-point maths; the sine table (generated) | [fixed](fixed.md) |
+| `lib/rand.s` | `rand_` | Random numbers | [rand](rand.md) |
 
-`n32sdk.inc` also reserves the macro names `sys_`, `mc_`, `time_read`, `thr_`, `heap_init_default` and `fx_` for the files marked "coming".
+`n32sdk.inc` also reserves the macro names `sys_`, `mc_` and `heap_init_default` for the files marked "coming".
+
+The [demos](../../demos/README.md) use the SDK: `text` (text terminal, font loaded from the cartridge) and `pad` (input, sprite table, fixed point, random numbers, threads).
 
 ## Name rules
 
@@ -84,9 +86,9 @@ The SDK uses the standard RISC-V ILP32 convention:
 ### Giving the CPU away
 
 Threads are cooperative: code that does not run `yield.t`, `sleep.t` or `ecall` cannot be interrupted by another thread.
-The shared SDK state (text terminal, and later heap, input and random state) needs no lock, because the routines that touch it never give the CPU away.
+The shared SDK state (text terminal, input and random state, and later heap) needs no lock, because the routines that touch it never give the CPU away.
 
-Only these routines give the CPU away: `mem_dma_copy`, and, in the files marked "coming", `asset_start`, `asset_wait`, `asset_load*`, `oam_flush`, `oam_flush_wait`, `thr_yield`, `thr_sleep`, `thr_wait`, `thr_wait_frame`, `thr_wait_frames`, `thr_lock` and every syscall macro.
+Only these routines give the CPU away: `mem_dma_copy`, `asset_start`, `asset_wait`, `asset_load*`, `oam_flush`, `oam_flush_wait`, `thr_yield`, `thr_sleep`, `thr_wait`, `thr_wait_frame`, `thr_wait_frames`, `thr_lock`, and, from SDK branch 3, every syscall macro.
 Every other SDK routine runs to its end without a thread switch.
 
 ## Errors
@@ -126,3 +128,8 @@ So a `.define SDK_NDEBUG` placed later in the file also removes the checks used 
 | [mem](mem.md) | `mem_*` and `str_*` |
 | [fmt](fmt.md) | `fmt_udec`, `fmt_dec`, `fmt_hex` |
 | [text](text.md) | The text terminal `txt_*` and the optional font |
+| [fixed](fixed.md) | Fixed-point maths `fx_*` and the sine table |
+| [rand](rand.md) | Random numbers `rand_*` |
+| [threads](threads.md) | Time `time_*`, threads `thr_*` and the mutex |
+| [oam](oam.md) | The shadow sprite table `oam_*` |
+| [asset](asset.md) | Cartridge assets `asset_*` and the `ASSET_TYPE_*` words |

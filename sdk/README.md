@@ -58,6 +58,10 @@ Every prefix, lower and upper case, is reserved: a game must not define names th
 
 Standard RISC-V ILP32; see the header comment of `include/n32sdk.inc`.
 
+## Examples
+
+The cartridges in [`demos/`](../demos/README.md) are built on the SDK: `text` uses the text terminal and loads its font as cartridge assets, `pad` moves a sprite with pad 0 (`input.s`, `oam.s`, `fixed.s`, `rand.s`, `thread.s`, `asset.s`).
+
 ## Documentation
 
 See [`docs/sdk/`](../docs/sdk/README.md): one page per library file, the calling convention, the errors and `SDK_NDEBUG`.

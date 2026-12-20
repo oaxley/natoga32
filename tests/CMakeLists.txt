@@ -185,6 +185,15 @@ if(Python3_Interpreter_FOUND)
             COMMAND ${Python3_EXECUTABLE} make_font.py --check
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/sdk/tools)
     endif()
+
+    # SDK sine table: sdk/tools/make_sin.py writes sdk/lib/fx_sin.inc (16 3.16);
+    # the committed file equals its output
+    add_test(NAME sdk_make_sin
+        COMMAND ${Python3_EXECUTABLE} -m unittest -v test_make_sin
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/sdk/tools)
+    add_test(NAME sdk_make_sin_check
+        COMMAND ${Python3_EXECUTABLE} make_sin.py --check
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/sdk/tools)
 endif()
 
 # Catch2 tests auto-discovery
@@ -350,7 +359,8 @@ endif()
 if(TARGET vc_n32asm)
     set(VC_SDK_TESTS_DIR ${CMAKE_CURRENT_BINARY_DIR}/sdk_tests)
     file(GLOB VC_SDK_INCLUDES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/include/*.inc)
-    file(GLOB VC_SDK_LIB_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/lib/*.s)
+    file(GLOB VC_SDK_LIB_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/lib/*.s
+        ${PROJECT_SOURCE_DIR}/sdk/lib/*.inc)
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sdk/sdk_test.inc ${VC_SDK_TESTS_DIR}/sdk_test.inc COPYONLY)
     set(VC_SDK_TEST_OUTPUTS)
     function(vc_add_sdk_test name)
@@ -376,6 +386,16 @@ if(TARGET vc_n32asm)
     vc_add_sdk_test(mem)
     vc_add_sdk_test(fmt)
     vc_add_sdk_test(text)
+    vc_add_sdk_test(fixed)
+    vc_add_sdk_test(rand)
+    vc_add_sdk_test(time)
+    vc_add_sdk_test(thread)
+    vc_add_sdk_test(input)
+    vc_add_sdk_test(input_race)
+    vc_add_sdk_test(oam)
+    vc_add_sdk_test(oam_ndebug)
+    vc_add_sdk_test(asset)
+    vc_add_sdk_test(asset_nocart)
     add_custom_target(sdk_test_programs ALL DEPENDS ${VC_SDK_TEST_OUTPUTS})
     add_dependencies(vctests sdk_test_programs)
     target_compile_definitions(vctests PRIVATE VC_SDK_TESTS_DIR="${VC_SDK_TESTS_DIR}")
@@ -547,5 +567,40 @@ if(TARGET vc_n32asm)
     add_test(NAME sdk_text_alone
         COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/text.s
                 -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o text_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/time.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_time_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/time.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o time_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/thread.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_thread_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/thread.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o thread_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/input.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_input_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/input.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o input_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/fixed.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_fixed_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/fixed.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o fixed_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/rand.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_rand_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/rand.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o rand_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/oam.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_oam_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/oam.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o oam_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/asset.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_asset_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/asset.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o asset_alone.rscv
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
 endif()

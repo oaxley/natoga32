@@ -1,0 +1,15 @@
+{
+    "name": "SDK pad demo",
+    "game_id": "0x6C1E4A93B27D05F8",
+    "date": "2026-12-20T00:00:00Z",
+    "regions": ["americas", "europe", "asia"],
+    "languages": ["english"],
+    "graphics_mode": 1,
+    "rscv": "pad.rscv",
+    "dsym": "pad.sym",
+    "entry": "main",
+    "assets": [
+        { "name": "FONT", "type": "FNTS", "file": "font8x8.bin" },
+        { "name": "FONT_PAL", "type": "FPAL", "file": "font.pal" }
+    ]
+}

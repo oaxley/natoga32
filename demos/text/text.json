@@ -7,5 +7,9 @@
     "graphics_mode": 1,
     "rscv": "text.rscv",
     "dsym": "text.sym",
-    "entry": "main"
+    "entry": "main",
+    "assets": [
+        { "name": "FONT", "type": "FNTS", "file": "font8x8.bin" },
+        { "name": "FONT_PAL", "type": "FPAL", "file": "font.pal" }
+    ]
 }
