@@ -124,6 +124,7 @@ To use it:
 3. Set `TEXT_CTRL` to that font, glyph size 8 x 8 (`TEXT_CTRL_SIZE_8`), 4bpp, and the enable bit, then call `txt_init`.
 
 With attribute 0 (palette 0), text is white on a transparent background.
+The [text demo](../../demos/README.md) does this.
 
 ## See also
 

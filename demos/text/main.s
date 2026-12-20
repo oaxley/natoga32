@@ -16,17 +16,18 @@
 ;   row 2   frame counter, decimal and hex, redrawn every frame
 ;   row 4-  a log line every 30 frames; at the bottom the whole screen scrolls
 ;
-; The SDK font is copied by the CPU from .rodata (.incbin): the SDK asset
-; loader comes later.
+; The SDK font and its palette are cartridge assets (FNTS, FPAL in text.json),
+; loaded by DMA with asset.s.
 ;
-; Build:
-;   n32asm main.s -I sdk/include -I sdk/lib -B sdk/assets -f rscv -o text.rscv --sym text.sym
+; Build (text.json, font8x8.bin and font.pal in the current directory):
+;   n32pack -inc assets.inc text.json
+;   n32asm main.s -I . -I sdk/include -I sdk/lib -f rscv -o text.rscv --sym text.sym
 ;   n32pack -o text.n32 text.json
 
 .include "n32sdk.inc"
+.include "assets.inc"
 
 .equ VREGS,         IO_BASE + IO_SLOT_VIDEO * IO_SLOT_SIZE
-.equ FONT_SIZE,     8192                    ; 256 glyphs x 32 bytes
 .equ PAL_SIZE,      32                      ; 16 colours, RGB565
 .equ LOG_TOP,       4                       ; first log row
 .equ LOG_EVERY,     30                      ; frames between log lines
@@ -36,12 +37,7 @@
 .equ ATTR_PAL2,     2 << TEXT_CELL_PAL_SHIFT
 
 .rodata
-.align 2
-font:
-    .incbin "font8x8.bin"
-font_pal:
-    .incbin "font.pal"
-
+.align 3
 s_title:    .asciz "NATOGA32 SDK - text demo"
 s_normal:   .asciz "normal "
 s_inverse:  .asciz "inverse"
@@ -58,16 +54,14 @@ s_empty:    .asciz ""
 .text
 .global main
 main:
-    ; font 0 and font palette 0 from the SDK font, palettes 1 and 2: index 1
-    ; yellow and cyan (RGB565)
-    li a0, VRAM_FONTS
-    la a1, font
-    li a2, FONT_SIZE
-    call mem_copy
-    li a0, VRAM_FONT_PAL
-    la a1, font_pal
-    li a2, PAL_SIZE
-    call mem_copy
+    ; font 0 and font palette 0 from the cartridge (each load waits for the
+    ; end of its copy), palettes 1 and 2: index 1 yellow and cyan (RGB565)
+    li a0, ASSET_FONT
+    li a1, 0
+    call asset_load_font
+    li a0, ASSET_FONT_PAL
+    li a1, VRAM_FONT_PAL
+    call asset_load_payload
     li t0, VRAM_FONT_PAL + PAL_SIZE
     li t1, 0xFFE0
     sh t1, 2(t0)                            ; palette 1, index 1
@@ -162,10 +156,10 @@ frame:
     addi s1, s1, 1
 
 wait:
-    li a0, HW_VBLANK
-    sleep.t a0, zero
+    call thr_wait_frame
     addi s0, s0, 1
     j frame
 
 .include "text.s"
-.include "mem.s"
+.include "asset.s"
+.include "thread.s"

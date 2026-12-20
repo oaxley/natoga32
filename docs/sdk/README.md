@@ -63,6 +63,8 @@ So a game can include any file, in any order, any number of times.
 
 `n32sdk.inc` also reserves the macro names `sys_`, `mc_` and `heap_init_default` for the files marked "coming".
 
+The [demos](../../demos/README.md) use the SDK: `text` (text terminal, font loaded from the cartridge) and `pad` (input, sprite table, fixed point, random numbers, threads).
+
 ## Name rules
 
 - Every prefix of the table, in lower and upper case, is reserved: a game must not define a name that starts with one.
@@ -86,7 +88,7 @@ The SDK uses the standard RISC-V ILP32 convention:
 Threads are cooperative: code that does not run `yield.t`, `sleep.t` or `ecall` cannot be interrupted by another thread.
 The shared SDK state (text terminal, input and random state, and later heap) needs no lock, because the routines that touch it never give the CPU away.
 
-Only these routines give the CPU away: `mem_dma_copy`, `oam_flush`, `oam_flush_wait`, `thr_yield`, `thr_sleep`, `thr_wait`, `thr_wait_frame`, `thr_wait_frames`, `thr_lock`, and, in the files marked "coming", `asset_start`, `asset_wait`, `asset_load*` and every syscall macro.
+Only these routines give the CPU away: `mem_dma_copy`, `asset_start`, `asset_wait`, `asset_load*`, `oam_flush`, `oam_flush_wait`, `thr_yield`, `thr_sleep`, `thr_wait`, `thr_wait_frame`, `thr_wait_frames`, `thr_lock`, and, in the files marked "coming", every syscall macro.
 Every other SDK routine runs to its end without a thread switch.
 
 ## Errors
