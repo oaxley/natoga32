@@ -388,6 +388,8 @@ if(TARGET vc_n32asm)
     vc_add_sdk_test(text)
     vc_add_sdk_test(fixed)
     vc_add_sdk_test(rand)
+    vc_add_sdk_test(time)
+    vc_add_sdk_test(thread)
     add_custom_target(sdk_test_programs ALL DEPENDS ${VC_SDK_TEST_OUTPUTS})
     add_dependencies(vctests sdk_test_programs)
     target_compile_definitions(vctests PRIVATE VC_SDK_TESTS_DIR="${VC_SDK_TESTS_DIR}")
@@ -559,5 +561,15 @@ if(TARGET vc_n32asm)
     add_test(NAME sdk_text_alone
         COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/text.s
                 -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o text_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/time.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_time_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/time.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o time_alone.rscv
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
+    # sdk/lib/thread.s assembled alone: it includes what it needs (16 3.1)
+    add_test(NAME sdk_thread_alone
+        COMMAND ${VC_N32ASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/sdk/lib/thread.s
+                -I ${PROJECT_SOURCE_DIR}/sdk/include -I ${PROJECT_SOURCE_DIR}/sdk/lib -o thread_alone.rscv
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/sdk)
 endif()

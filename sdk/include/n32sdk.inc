@@ -50,6 +50,39 @@
 ; Time (16 3.14)
 .equ TIME_TICKS_PER_MS,     TIMER_FREQUENCY_HZ / 1000   ; time CSR ticks per millisecond
 
+;----- time_read lo, hi, tmp: the 64-bit time CSR (3 MHz ticks) in hi:lo.
+; rdtimeh hi, rdtime lo, rdtimeh tmp; again while tmp != hi. Three distinct
+; registers. Changes lo, hi, tmp.
+.macro time_read lo, hi, tmp
+time__read\@:
+    rdtimeh \hi
+    rdtime \lo
+    rdtimeh \tmp
+    bne \tmp, \hi, time__read\@
+.endm
+
+; Threads (16 3.14). Routines in lib/thread.s.
+
+;----- thr_start entry, data: new.t a0, entry, data (registers). The new
+; thread starts at entry with a0 = data; a0 = its tid (1-7). No free slot is
+; a fatal trap (mcause 25). Changes a0.
+.macro thr_start entry, data
+    new.t a0, \entry, \data
+.endm
+
+;----- thr_start_l label, data: thr_start with an entry label. data is a
+; register, not t0. Changes a0, t0.
+.macro thr_start_l label, data
+    la t0, \label
+    new.t a0, t0, \data
+.endm
+
+;----- thr_enter: first line of a thread entry: tp = a0 (the data given to
+; thr_start). Changes tp.
+.macro thr_enter
+    mv tp, a0
+.endm
+
 ; Debug asserts (16 3.15). On failure they call dbg_fail (lib/debug.s) with
 ; a0 = msg, so the game must include debug.s. With .define SDK_NDEBUG (before
 ; the include of this file) they produce no code.

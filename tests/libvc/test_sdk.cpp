@@ -113,3 +113,13 @@ TEST_CASE("SDK rand", "[sdk]")
 {
     runSdkTest("rand");
 }
+
+TEST_CASE("SDK time", "[sdk]")
+{
+    runSdkTest("time");
+}
+
+TEST_CASE("SDK thread", "[sdk]")
+{
+    runSdkTest("thread");
+}
