@@ -56,7 +56,7 @@ So a game can include any file, in any order, any number of times.
 | `lib/heap.s`, `arena.s`, `pool.s` | `heap_`, `arena_`, `pool_`, `HEAP_`, `ARENA_`, `POOL_` | Memory allocators | coming |
 | `lib/asset.s` | `asset_` | Cartridge asset loads | coming |
 | `lib/oam.s` | `oam_` | Sprite table | coming |
-| `lib/input.s` | `in_`, `IN_` | Inputs | coming |
+| `lib/input.s` | `in_`, `IN_` | Buttons and keys with edges | [input](input.md) |
 | `lib/time.s`, `thread.s` | `time_`, `thr_` | Time and threads, mutex | [threads](threads.md) |
 | `lib/fixed.s`, `fx_sin.inc` | `fx_` | Fixed-point maths; the sine table (generated) | [fixed](fixed.md) |
 | `lib/rand.s` | `rand_` | Random numbers | [rand](rand.md) |
@@ -84,7 +84,7 @@ The SDK uses the standard RISC-V ILP32 convention:
 ### Giving the CPU away
 
 Threads are cooperative: code that does not run `yield.t`, `sleep.t` or `ecall` cannot be interrupted by another thread.
-The shared SDK state (text terminal, and later heap, input and random state) needs no lock, because the routines that touch it never give the CPU away.
+The shared SDK state (text terminal, input and random state, and later heap) needs no lock, because the routines that touch it never give the CPU away.
 
 Only these routines give the CPU away: `mem_dma_copy`, `thr_yield`, `thr_sleep`, `thr_wait`, `thr_wait_frame`, `thr_wait_frames`, `thr_lock`, and, in the files marked "coming", `asset_start`, `asset_wait`, `asset_load*`, `oam_flush`, `oam_flush_wait` and every syscall macro.
 Every other SDK routine runs to its end without a thread switch.
