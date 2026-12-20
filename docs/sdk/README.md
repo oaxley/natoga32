@@ -48,13 +48,13 @@ So a game can include any file, in any order, any number of times.
 |------|----------|---------|------|
 | `include/n32hw.inc` | hardware names | Hardware constants, generated from `sdk/n32hw.json` (do not edit) | [n32hwgen](../tools/n32hwgen.md) |
 | `include/n32sys.inc` | `SYS_`, `LD_ERR_`, `MC_ERR_`, `MC_INFO_`, `MC_ENTRY_`, `MC_FLAG_` | Syscall numbers and their error codes | [Boot ROM syscalls](../rom/syscalls.md) |
-| `include/n32sdk.inc` | `SDK_`, `ASSET_`, `TIME_`, `dbg_assert`, `fx_`, `time_read`, `thr_` | SDK error codes, time constant, `dbg_assert*`, `fx_*`, `time_read` and `thr_*` macros | This page, [debug](debug.md), [fixed](fixed.md), [threads](threads.md) |
+| `include/n32sdk.inc` | `SDK_`, `ASSET_`, `TIME_`, `dbg_assert`, `fx_`, `time_read`, `thr_` | SDK error codes, asset type words, time constant, `dbg_assert*`, `fx_*`, `time_read` and `thr_*` macros | This page, [debug](debug.md), [fixed](fixed.md), [threads](threads.md) |
 | `lib/debug.s` | `dbg_`, `DBG_` | `dbg_fail` | [debug](debug.md) |
 | `lib/mem.s` | `mem_`, `str_` | Memory copy, move, fill, compare, DMA copy; strings | [mem](mem.md) |
 | `lib/fmt.s` | `fmt_` | Numbers as decimal or hex text | [fmt](fmt.md) |
 | `lib/text.s` | `txt_`, `TXT_` | Text terminal on the text layer | [text](text.md) |
 | `lib/heap.s`, `arena.s`, `pool.s` | `heap_`, `arena_`, `pool_`, `HEAP_`, `ARENA_`, `POOL_` | Memory allocators | coming |
-| `lib/asset.s` | `asset_` | Cartridge asset loads | coming |
+| `lib/asset.s` | `asset_` | Cartridge asset loads | [asset](asset.md) |
 | `lib/oam.s` | `oam_` | Sprite table | [oam](oam.md) |
 | `lib/input.s` | `in_`, `IN_` | Buttons and keys with edges | [input](input.md) |
 | `lib/time.s`, `thread.s` | `time_`, `thr_` | Time and threads, mutex | [threads](threads.md) |
@@ -130,3 +130,4 @@ So a `.define SDK_NDEBUG` placed later in the file also removes the checks used 
 | [rand](rand.md) | Random numbers `rand_*` |
 | [threads](threads.md) | Time `time_*`, threads `thr_*` and the mutex |
 | [oam](oam.md) | The shadow sprite table `oam_*` |
+| [asset](asset.md) | Cartridge assets `asset_*` and the `ASSET_TYPE_*` words |

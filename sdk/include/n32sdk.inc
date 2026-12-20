@@ -47,6 +47,27 @@
 .equ SDK_ERR_ARG,           -32         ; bad argument
 .equ SDK_ERR_ASSET,         -33         ; no valid cartridge, id >= count, or not an asset
 
+; Asset chunk types (16 3.8): the 4 bytes of the type as a little-endian word,
+; as asset_type returns them.
+.equ ASSET_TYPE_TILS,       0x534C4954  ; "TILS" BG tiles
+.equ ASSET_TYPE_TMAP,       0x50414D54  ; "TMAP" BG map
+.equ ASSET_TYPE_TPAL,       0x4C415054  ; "TPAL" BG palette
+.equ ASSET_TYPE_TMAT,       0x54414D54  ; "TMAT" BG affine matrices
+.equ ASSET_TYPE_SPRS,       0x53525053  ; "SPRS" sprite pixels
+.equ ASSET_TYPE_SOAM,       0x4D414F53  ; "SOAM" OAM entries
+.equ ASSET_TYPE_SPAL,       0x4C415053  ; "SPAL" sprite palette
+.equ ASSET_TYPE_SMAT,       0x54414D53  ; "SMAT" sprite affine matrices
+.equ ASSET_TYPE_FNTS,       0x53544E46  ; "FNTS" font glyphs
+.equ ASSET_TYPE_FPAL,       0x4C415046  ; "FPAL" font palette
+.equ ASSET_TYPE_ATRK,       0x4B525441  ; "ATRK" audio track
+.equ ASSET_TYPE_AIFM,       0x4D464941  ; "AIFM" FM patch
+.equ ASSET_TYPE_APCM,       0x4D435041  ; "APCM" sample
+.equ ASSET_TYPE_MPUC,       0x4355504D  ; "MPUC" MPU programs
+.equ ASSET_TYPE_CODE,       0x45444F43  ; "CODE" code module
+.equ ASSET_TYPE_RSCV,       0x56435352  ; "RSCV" game program (no asset header)
+.equ ASSET_TYPE_DSYM,       0x4D595364  ; "dSYM" debug symbols (no asset header)
+.equ ASSET_TYPE_MCRD,       0x4452434D  ; "MCRD" memory card read list (no asset header)
+
 ; Time (16 3.14)
 .equ TIME_TICKS_PER_MS,     TIMER_FREQUENCY_HZ / 1000   ; time CSR ticks per millisecond
 

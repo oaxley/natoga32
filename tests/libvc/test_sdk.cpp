@@ -16,6 +16,7 @@
 #include <array>
 #include <string>
 
+#include "cartridge_builder.h"
 #include "console.h"
 #include "sdk_loader.h"
 
@@ -36,22 +37,26 @@ std::string sdkPath(const std::string& name, const char* ext)
 #endif
 }
 
-// loads and runs tests/sdk/test_<name>.s; returns its result block
-sdktest::Result runProgram(const std::string& name)
+// loads and runs tests/sdk/test_<name>.s, with `cart` inserted when given
+// (it must be valid: CART_STATUS = present | valid); returns its result block
+sdktest::Result runProgram(const std::string& name, const std::vector<u8>* cart = nullptr)
 {
     if (sdkPath(name, ".rscv").empty()) {
         SKIP("SDK test programs not built (no n32asm)");
     }
     Console c;
     REQUIRE(c.initialize());
-    auto program = sdktest::load(c, sdkPath(name, ".rscv"), sdkPath(name, ".sym"));
+    auto program = sdktest::load(c, sdkPath(name, ".rscv"), sdkPath(name, ".sym"), cart);
+    if (cart != nullptr) {
+        REQUIRE(c.getCartridgeStatus() == 3);
+    }
     return sdktest::runUntilDone(c, program);
 }
 
 // a test program that must pass: started, finished, no trap, no failed check
-void runSdkTest(const std::string& name)
+void runSdkTest(const std::string& name, const std::vector<u8>* cart = nullptr)
 {
-    auto r = runProgram(name);
+    auto r = runProgram(name, cart);
     INFO("test_" << name << ": run " << r.run << ", failed " << r.failed);
     REQUIRE(r.magic == sdktest::T_MAGIC_VALUE);
     REQUIRE(r.done == 1);
@@ -133,6 +138,40 @@ TEST_CASE("SDK oam", "[sdk]")
 TEST_CASE("SDK oam NDEBUG", "[sdk]")
 {
     runSdkTest("oam_ndebug");
+}
+
+namespace
+{
+
+// 8-byte asset header (all 0), then n bytes: byte i = (i & 0xFF) ^ x
+std::vector<u8> assetData(u32 n, u8 x)
+{
+    std::vector<u8> d(8 + n, 0);
+    for (u32 i = 0; i < n; ++i) {
+        d[8 + i] = static_cast<u8>(i ^ x);
+    }
+    return d;
+}
+
+} // namespace
+
+TEST_CASE("SDK asset", "[sdk]")
+{
+    // ids as the .equ of tests/sdk/test_asset.s; chunk 0 is the default RSCV
+    test::CartBuilder b;
+    b.chunks.push_back({"TILS", assetData(16, 0x00)});     // 1: 24 bytes
+    b.chunks.push_back({"TMAP", assetData(0, 0x00)});      // 2: header only
+    b.chunks.push_back({"TPAL", std::vector<u8>(4, 0x77)});  // 3: shorter than a header
+    b.chunks.push_back({"SPRS", assetData(256, 0x00)});    // 4
+    b.chunks.push_back({"FNTS", assetData(64, 0xF0)});     // 5
+    b.chunks.push_back({"TILS", assetData(256, 0x00)});    // 6: 2 tiles
+    const std::vector<u8> cart = b.build();
+    runSdkTest("asset", &cart);
+}
+
+TEST_CASE("SDK asset without cartridge", "[sdk]")
+{
+    runSdkTest("asset_nocart");
 }
 
 namespace

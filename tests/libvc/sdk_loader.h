@@ -141,12 +141,17 @@ struct Program
 };
 
 // resets the console, writes the sections, starts thread 0 in U at t_main
-// with mtvec = t_trap. No ROM and no cartridge are needed.
-inline Program load(vc::Console& c, const std::string& rscvPath, const std::string& symPath)
+// with mtvec = t_trap. No ROM is needed. With `cart`, that cartridge file is
+// inserted before the reset, so the device sees it during the test.
+inline Program load(vc::Console& c, const std::string& rscvPath, const std::string& symPath,
+                    const std::vector<u8>* cart = nullptr)
 {
     Program p{parseDsym(readFile(symPath))};
     auto sections = parseRscv(readFile(rscvPath));
 
+    if (cart != nullptr && !c.loadCartridge(cart->data(), cart->size())) {
+        throw std::runtime_error("cartridge refused by loadCartridge");
+    }
     c.reset();
     auto& mem = c.getMemory();
     for (const auto& s : sections) {

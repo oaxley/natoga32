@@ -110,8 +110,17 @@ To use it:
    ]
    ```
 
-2. At start-up, copy the font to one of the 4 fonts of `VRAM_FONTS` (font n at `VRAM_FONTS + n x 64 KiB`), and the palette to `VRAM_FONT_PAL` + 0 (4bpp font palette 0).
-   Until `asset.s` exists (SDK branch 2), the game copies them with its own code, for example with DMA channel 0, see [DMA](../console/dma.md).
+2. At start-up, copy the font to one of the 4 fonts of `VRAM_FONTS` with `asset_load_font`, and the palette to `VRAM_FONT_PAL` + 0 (4bpp font palette 0) with `asset_load_payload`, see [asset](asset.md):
+
+   ```asm
+       li a0, ASSET_FONT
+       li a1, 0                        ; font 0
+       call asset_load_font
+       li a0, ASSET_FONT_PAL
+       li a1, VRAM_FONT_PAL
+       call asset_load_payload
+   ```
+
 3. Set `TEXT_CTRL` to that font, glyph size 8 x 8 (`TEXT_CTRL_SIZE_8`), 4bpp, and the enable bit, then call `txt_init`.
 
 With attribute 0 (palette 0), text is white on a transparent background.
@@ -120,4 +129,5 @@ With attribute 0 (palette 0), text is white on a transparent background.
 
 - [SDK](README.md)
 - [fmt](fmt.md)
+- [asset](asset.md)
 - [Video chip: text layer](../console/video.md#text-layer)
