@@ -125,6 +125,16 @@ TEST_CASE("SDK thread", "[sdk]")
     runSdkTest("thread");
 }
 
+TEST_CASE("SDK oam", "[sdk]")
+{
+    runSdkTest("oam");
+}
+
+TEST_CASE("SDK oam NDEBUG", "[sdk]")
+{
+    runSdkTest("oam_ndebug");
+}
+
 namespace
 {
 
