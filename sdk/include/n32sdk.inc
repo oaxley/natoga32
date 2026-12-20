@@ -95,4 +95,61 @@ dbg__ok\@:
 .endif
 .endm
 
+; Fixed-point maths (16 3.16). Routines in lib/fixed.s. Operands are
+; registers, except the shift counts, which are numbers.
+
+;----- fx__mulk rd, ra, rb, f: internal, fx_mul with f fixed (1-31).
+; Changes rd, t0. ra / rb must not be t0; rd may equal ra or rb.
+.macro fx__mulk rd, ra, rb, f
+    mulh t0, \ra, \rb
+    mul \rd, \ra, \rb
+    srli \rd, \rd, \f
+    slli t0, t0, 32 - (\f)
+    or \rd, \rd, t0
+.endm
+
+;----- fx_mul16 rd, ra, rb: rd = (ra x rb) >> 16, as fx_mul. Changes rd, t0.
+; ra / rb must not be t0; rd may equal ra or rb.
+.macro fx_mul16 rd, ra, rb
+    fx__mulk \rd, \ra, \rb, 16
+.endm
+
+;----- fx_mul12 rd, ra, rb: rd = (ra x rb) >> 12, as fx_mul. Changes rd, t0.
+; ra / rb must not be t0; rd may equal ra or rb.
+.macro fx_mul12 rd, ra, rb
+    fx__mulk \rd, \ra, \rb, 12
+.endm
+
+;----- fx_mul8 rd, ra, rb: rd = (ra x rb) >> 8, as fx_mul. Changes rd, t0.
+; ra / rb must not be t0; rd may equal ra or rb.
+.macro fx_mul8 rd, ra, rb
+    fx__mulk \rd, \ra, \rb, 8
+.endm
+
+;----- fx_from_int rd, rs, f: rd = rs << f (integer to f fraction bits).
+; Changes rd.
+.macro fx_from_int rd, rs, f
+    slli \rd, \rs, \f
+.endm
+
+;----- fx_to_int rd, rs, f: rd = rs >> f, arithmetic (floor). Changes rd.
+.macro fx_to_int rd, rs, f
+    srai \rd, \rs, \f
+.endm
+
+;----- fx_conv rd, rs, from, to: rs with `from` fraction bits to `to`
+; fraction bits: slli when to > from, srai (floor) when from > to, mv when
+; equal. Changes rd.
+.macro fx_conv rd, rs, from, to
+.if (\to) > (\from)
+    slli \rd, \rs, (\to) - (\from)
+.else
+.if (\from) > (\to)
+    srai \rd, \rs, (\from) - (\to)
+.else
+    mv \rd, \rs
+.endif
+.endif
+.endm
+
 .endif

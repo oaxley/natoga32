@@ -185,6 +185,15 @@ if(Python3_Interpreter_FOUND)
             COMMAND ${Python3_EXECUTABLE} make_font.py --check
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/sdk/tools)
     endif()
+
+    # SDK sine table: sdk/tools/make_sin.py writes sdk/lib/fx_sin.inc (16 3.16);
+    # the committed file equals its output
+    add_test(NAME sdk_make_sin
+        COMMAND ${Python3_EXECUTABLE} -m unittest -v test_make_sin
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/sdk/tools)
+    add_test(NAME sdk_make_sin_check
+        COMMAND ${Python3_EXECUTABLE} make_sin.py --check
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/sdk/tools)
 endif()
 
 # Catch2 tests auto-discovery
@@ -350,7 +359,8 @@ endif()
 if(TARGET vc_n32asm)
     set(VC_SDK_TESTS_DIR ${CMAKE_CURRENT_BINARY_DIR}/sdk_tests)
     file(GLOB VC_SDK_INCLUDES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/include/*.inc)
-    file(GLOB VC_SDK_LIB_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/lib/*.s)
+    file(GLOB VC_SDK_LIB_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/lib/*.s
+        ${PROJECT_SOURCE_DIR}/sdk/lib/*.inc)
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sdk/sdk_test.inc ${VC_SDK_TESTS_DIR}/sdk_test.inc COPYONLY)
     set(VC_SDK_TEST_OUTPUTS)
     function(vc_add_sdk_test name)
@@ -376,6 +386,8 @@ if(TARGET vc_n32asm)
     vc_add_sdk_test(mem)
     vc_add_sdk_test(fmt)
     vc_add_sdk_test(text)
+    vc_add_sdk_test(fixed)
+    vc_add_sdk_test(rand)
     add_custom_target(sdk_test_programs ALL DEPENDS ${VC_SDK_TEST_OUTPUTS})
     add_dependencies(vctests sdk_test_programs)
     target_compile_definitions(vctests PRIVATE VC_SDK_TESTS_DIR="${VC_SDK_TESTS_DIR}")

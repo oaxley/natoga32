@@ -103,3 +103,13 @@ TEST_CASE("SDK text", "[sdk]")
 {
     runSdkTest("text");
 }
+
+TEST_CASE("SDK fixed", "[sdk]")
+{
+    runSdkTest("fixed");
+}
+
+TEST_CASE("SDK rand", "[sdk]")
+{
+    runSdkTest("rand");
+}

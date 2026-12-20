@@ -13,7 +13,7 @@ A game includes the SDK source files it needs, and only those are assembled into
 | `sdk/include/` | `n32hw.inc`, `n32sys.inc`, `n32sdk.inc`: constants, error codes and macros, no code |
 | `sdk/lib/` | The routines, one `.s` file per area |
 | `sdk/assets/` | Optional assets: the 8 x 8 text font and its palette |
-| `sdk/tools/` | `make_font.py`, which builds the font assets |
+| `sdk/tools/` | `make_font.py`, which builds the font assets; `make_sin.py`, which writes the sine table `sdk/lib/fx_sin.inc` |
 
 ## Building with the SDK
 
@@ -48,7 +48,7 @@ So a game can include any file, in any order, any number of times.
 |------|----------|---------|------|
 | `include/n32hw.inc` | hardware names | Hardware constants, generated from `sdk/n32hw.json` (do not edit) | [n32hwgen](../tools/n32hwgen.md) |
 | `include/n32sys.inc` | `SYS_`, `LD_ERR_`, `MC_ERR_`, `MC_INFO_`, `MC_ENTRY_`, `MC_FLAG_` | Syscall numbers and their error codes | [Boot ROM syscalls](../rom/syscalls.md) |
-| `include/n32sdk.inc` | `SDK_`, `ASSET_`, `TIME_`, `dbg_assert` | SDK error codes, time constant, `dbg_assert*` macros | This page, [debug](debug.md) |
+| `include/n32sdk.inc` | `SDK_`, `ASSET_`, `TIME_`, `dbg_assert`, `fx_` | SDK error codes, time constant, `dbg_assert*` and `fx_*` macros | This page, [debug](debug.md), [fixed](fixed.md) |
 | `lib/debug.s` | `dbg_`, `DBG_` | `dbg_fail` | [debug](debug.md) |
 | `lib/mem.s` | `mem_`, `str_` | Memory copy, move, fill, compare, DMA copy; strings | [mem](mem.md) |
 | `lib/fmt.s` | `fmt_` | Numbers as decimal or hex text | [fmt](fmt.md) |
@@ -58,10 +58,10 @@ So a game can include any file, in any order, any number of times.
 | `lib/oam.s` | `oam_` | Sprite table | coming |
 | `lib/input.s` | `in_`, `IN_` | Inputs | coming |
 | `lib/time.s`, `thread.s` | `time_`, `thr_` | Time and threads | coming |
-| `lib/fixed.s` | `fx_` | Fixed-point maths | coming |
-| `lib/rand.s` | `rand_` | Random numbers | coming |
+| `lib/fixed.s`, `fx_sin.inc` | `fx_` | Fixed-point maths; the sine table (generated) | [fixed](fixed.md) |
+| `lib/rand.s` | `rand_` | Random numbers | [rand](rand.md) |
 
-`n32sdk.inc` also reserves the macro names `sys_`, `mc_`, `time_read`, `thr_`, `heap_init_default` and `fx_` for the files marked "coming".
+`n32sdk.inc` also reserves the macro names `sys_`, `mc_`, `time_read`, `thr_` and `heap_init_default` for the files marked "coming".
 
 ## Name rules
 
@@ -126,3 +126,5 @@ So a `.define SDK_NDEBUG` placed later in the file also removes the checks used 
 | [mem](mem.md) | `mem_*` and `str_*` |
 | [fmt](fmt.md) | `fmt_udec`, `fmt_dec`, `fmt_hex` |
 | [text](text.md) | The text terminal `txt_*` and the optional font |
+| [fixed](fixed.md) | Fixed-point maths `fx_*` and the sine table |
+| [rand](rand.md) | Random numbers `rand_*` |
